@@ -267,7 +267,7 @@ function crewHtml(tid, c, byK, capT){
   var cap=capC(c,capT), segs=segsDe(c,byK), ppm=PX/capT, tot=segs.length? segs[segs.length-1].fim : 0, accPx=0, capPx=null;
   var blocks=segs.map(function(x){ var h=Math.max(MINH, x.t*ppm), late=x.fim>cap;
     if(capPx==null && x.fim>=cap) capPx=accPx+(x.t? (cap-x.ini)/x.t*h : 0); accPx+=h;
-    var sp=specCurta(x.j.s), inner='<b>'+(x.j.fin?'✓ ':'')+esc(ofDe(x.j))+(x.j.base?' (parte)':'')+'</b>'+(h<46? ' · '+hm(x.t) : '<span>'+hm(x.t)+(x.j.r.cliente&&h>=96?' · '+esc(x.j.r.cliente):'')+'</span>'+
+    var sp=specCurta(x.j.s), inner='<b><span class="eb-ck'+(x.j.fin?' on':'')+'" data-ck="'+esc(x.j.k)+'" role="checkbox" aria-checked="'+(!!x.j.fin)+'" title="Concretizada: clique para marcar ou desmarcar">'+(x.j.fin?'✓':'')+'</span>'+esc(ofDe(x.j))+(x.j.base?' (parte)':'')+'</b>'+(h<46? ' · '+hm(x.t) : '<span>'+hm(x.t)+(x.j.r.cliente&&h>=96?' · '+esc(x.j.r.cliente):'')+'</span>'+
       (h>=62?'<span class="sp">'+esc(sp.slice(0,h>=96?6:3).join(' · '))+'</span>':''));
     return '<div class="eb-blk'+(x.j.est?' est':'')+(late&&!x.j.fin?' late':'')+(x.j.fin?' done':'')+(temSpec(x.j.s)?'':' nospec')+'" style="height:'+h.toFixed(1)+'px;background-color:'+x.j.cor+'" data-unjob="'+esc(x.j.k)+'" data-ini="'+x.ini+'" data-fim="'+x.fim+'">'+inner+'</div>' }).join('');
   if(capPx==null) capPx=accPx+(cap-tot)*ppm;
@@ -349,6 +349,7 @@ A.register('cargas',{
         '<div class="panel" data-pool="1"><div class="ph"><h2>Bandeja · por atribuir <span class="small muted">('+livres.length+')</span></h2>'+
           '<div class="eb-vista" role="group" aria-label="Planear por"><button type="button" class="'+(vistaCli()?'':'on')+'" data-ebvista="of">Por OF</button><button type="button" class="'+(vistaCli()?'on':'')+'" data-ebvista="cli">Por cliente</button></div>'+'<span class="small muted">Cada OF fica aqui até ser posta numa equipa; sai do plano só quando é finalizada.</span>'+(nFora?'<span class="small muted">'+nFora+' já planeada'+(nFora>1?'s':'')+' noutro dia ou finalizada'+(nFora>1?'s':'')+'</span>':'')+'</div>'+
           (livres.length? '<div class="eb-jobs">'+(vistaCli()? clientesHtml(livres,multi) : livres.map(function(j){ return jobCard(j,multi) }).join(''))+'</div>' : '<p class="muted small" style="margin:0">Todas as entregas '+(multi?'do período':'do dia')+' estão atribuídas.</p>')+'</div>';
+    } else if(t==='ind'){ body=indicadoresEmb();
     } else if(t==='mapa'){
       var mp=MP.filter(function(m){return m.id===fv('ebMapa','')})[0]||MP[0];
       body=mp? '<div class="filters"><select data-f="ebMapa">'+selOpts(MP.map(function(m){return [m.id,m.nome+' · '+m.linhas.length+' linhas']}),mp.id)+'</select>'+(S.admin?'<button class="btn sm danger" id="ebDelM">Apagar este mapa</button>':'')+'</div>'+
@@ -363,7 +364,7 @@ A.register('cargas',{
         A.table(rows,[{l:'Cortante',v:function(c){return '<b>'+esc(c.cortante)+'</b>'}},{l:'Uds/h por pessoa',n:1,v:function(c){return fmt(c.udsHPs,0)}},{l:'Uds/h · 1 pessoa',n:1,v:function(c){return c.udsH1?fmt(c.udsH1,0):'–'}},{l:'Uds/h · 2 pessoas',n:1,v:function(c){return c.udsH2?fmt(c.udsH2,0):'–'}},{l:'Registos',n:1,v:function(c){return (c.registos||'–')+(c.medApp?' <span class="pill info">'+c.medApp+' na app</span>':'')+(c.manual?' <span class="pill mute">fixo</span>':'')}},{l:'Horas medidas',n:1,v:function(c){return c.horas?fmt(c.horas,0)+' h':'–'}}],{click:1,empty:'Ainda sem velocidades. Importe a base de uptimes por cortante.'});
     }
     return A.head({c:C,mod:MOD,title:'Planeamento de cargas e pessoas',p:'Carregue o mapa de entregas, ponha as equipas em cada turno (06–14h, 14–22h, 22–06h) e distribua as entregas — à mão, a arrastar, ou com a sugestão automática pelos uptimes.',acts:acts})+
-      A.tabs('emb',[['plano','Plano do dia'],['mapa','Mapa de entregas'],['vel','Velocidades por cortante']],t)+body;
+      A.tabs('emb',[['plano','Plano do dia'],['ind','Indicadores'],['mapa','Mapa de entregas'],['vel','Velocidades por cortante']],t)+body;
   },
   bind:function(r){
     if($('ebImp')) $('ebImp').onclick=importMapa;
@@ -490,6 +491,9 @@ A.register('cargas',{
           function(box){ $('hhX').onclick=A.closeModal; box.querySelectorAll('[data-hh]').forEach(function(t){ t.onclick=function(){ var v=+t.dataset.hh; if(v) c.min=v; else delete c.min; A.closeModal(); save(T) } }) }) } });
       r.querySelectorAll('[data-delcrew]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var p=b.dataset.delcrew.split('|'), T=turnosDe(E.plano); T[p[0]]=T[p[0]].filter(function(c){return c.id!==p[1]}); save(T) } });
       r.querySelectorAll('[data-unjob]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var j=E.byK[b.dataset.unjob]; if(j) ofMenu(j) } });
+      /* marcar OF concretizada com um clique (o supervisor "pisca" o que foi feito): alimenta os indicadores do embalamento */
+      r.querySelectorAll('[data-ck]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var k=b.dataset.ck, fin=Object.assign({},E.X.fin||{});
+        if(fin[k]) delete fin[k]; else fin[k]={em:A.nowIso(), por:S.uid||'', porNome:S.names[S.uid]||'', dia:E.data}; saveX({fin:fin}); localRender(E.plano) } });
       if($('ebSug')) $('ebSug').onclick=function(){ var T=distribuir(E.js,turnosDe(E.plano),E.cap,E.FIN); if(!T){ A.toast('Arraste primeiro as equipas (1, 2 ou 4 pessoas) para os turnos.'); return } save(T,{auto:true}); A.toast('Distribuição sugerida — ajuste à mão se precisar.') };
       if($('ebClr')) $('ebClr').onclick=function(){ var T=turnosDe(E.plano), tirados=[]; TURNOS.forEach(function(x){ T[x[0]].forEach(function(c){ (c.jobs||[]).forEach(function(k){ if(!E.FIN[k]) tirados.push(k) }); c.jobs=(c.jobs||[]).filter(function(k){ return E.FIN[k] }) }) }); juntarLivres(T, tirados); save(T) };
       if($('ebClrAll')) $('ebClrAll').onclick=function(){ if(this.dataset.ok!=='1'){this.dataset.ok='1';this.textContent='Confirmar';return} save({t1:[],t2:[],t3:[]}) };
@@ -625,6 +629,56 @@ function imprimirPlano(E, planos, ts, comSpecs, resp){
     '.logo{height:11mm;align-self:center;margin-right:1mm}footer{margin-top:2mm;font-size:8pt;color:var(--muted)}footer .val{display:flex;justify-content:space-between;gap:6mm;font-size:10pt;color:var(--fg);border-top:.3mm solid var(--line);padding-top:2mm;margin-bottom:1.5mm}@media screen{body{background:var(--surface-2);padding:6mm}.folha{background:#fff;padding:6mm;box-shadow:0 1px 4px rgba(0,0,0,.15)}}';
   var w=window.open('','_blank'); if(!w){ A.toast('O browser bloqueou a janela de impressão: permita pop-ups para o FLOW.'); return }
   w.document.write('<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Plano de embalamento</title><style>'+css+'</style></head><body>'+folhas.join('')+'<script>window.onload=function(){ window.print() }<\/script></body></html>'); w.document.close();
+}
+/* ---------- indicadores do embalamento ----------
+   Medida comum: horas·pessoa teóricas de cada OF = quantidade ÷ uds/h por pessoa (tabela de velocidades / specs).
+   Disponível = Σ pessoas × horas de cada equipa (sem o cais). Concretizado = horas teóricas das OF marcadas como feitas (✓).
+   Produtividade do turno = concretizado ÷ disponível: 100% = produziu ao ritmo da tabela; acima = mais rápido; abaixo = mais lento ou parado. */
+var TN_COR={t1:'var(--s1)', t2:'var(--s3)', t3:'var(--s5)'};
+function dadosIndicadores(de, ate){
+  var MP={}; mapas().forEach(function(m){ MP[m.id]=m }); var cache={}, R=[];
+  A.list('emb_planos').filter(function(p){ return p.turnos && p.mapa && p.data>=de && p.data<=ate && MP[p.mapa] }).forEach(function(p){
+    var c0=cache[p.mapa]; if(!c0){ var m=MP[p.mapa], ds=m.linhas.map(function(r){ return r.data }).sort(), X=A.get('emb_planos',A.idKey('x_'+m.id))||{}, byK={};
+      jobs(m, ds[0], ds[ds.length-1], X.split).forEach(function(j){ byK[j.k]=j }); c0=cache[p.mapa]={byK:byK, fin:X.fin||{}} }
+    var cap=p.cap||capCfg();
+    TURNOS.forEach(function(t){ (p.turnos[t[0]]||[]).forEach(function(c, ci){ var dispH=c.cais? 0 : capC(c,cap)/60*c.n, plan=0, feito=0, nP=0, nF=0, uds=0, pal=0;
+      (c.jobs||[]).forEach(function(k){ var j=c0.byK[k]; if(!j || !j.ps || !j.r.qtd) return; var hp=j.r.qtd/j.ps; plan+=hp; nP++; if(c0.fin[k]){ feito+=hp; nF++; uds+=j.r.qtd; pal+=j.pal||0 } });
+      R.push({dia:p.data, turno:t[0], equipa:c.cais? 'Cais'+(c.pessoa?' · '+c.pessoa:'') : 'Equipa '+((p.turnos[t[0]]||[]).filter(function(x){ return !x.cais }).indexOf(c)+1)+' · '+c.n+' p.', cais:!!c.cais, pessoas:c.n, disp:dispH, plan:plan, feito:feito, nP:nP, nF:nF, uds:uds, pal:pal}) }) }) });
+  return R;
+}
+function somaInd(L){ var o={disp:0,plan:0,feito:0,nP:0,nF:0,uds:0,pal:0}; L.forEach(function(x){ Object.keys(o).forEach(function(k){ o[k]+=x[k] }) }); o.prod=o.disp? o.feito/o.disp : null; o.cump=o.nP? o.nF/o.nP : null; return o }
+function pctTxt(v){ return v==null? '–' : fmt(v*100,0)+'%' }
+function corProd(v){ return v==null? '' : v>=1? 'ok' : v>=0.85? 'warn' : 'bad' }
+function indicadoresEmb(){
+  var hoje=A.today(), d7=new Date(Date.parse(hoje)-6*864e5).toISOString().slice(0,10), de=fv('eiDe',d7)||d7, ate=fv('eiAte',hoje)||hoje;
+  var R=dadosIndicadores(de, ate), tot=somaInd(R.filter(function(x){ return !x.cais }));
+  var porT=TURNOS.map(function(t){ var o=somaInd(R.filter(function(x){ return x.turno===t[0] && !x.cais })); o.t=t; return o });
+  var melhor=porT.filter(function(o){ return o.prod!=null && o.disp>0 }).sort(function(a,b){ return b.prod-a.prod })[0];
+  var dias=Array.from(new Set(R.map(function(x){ return x.dia }))).sort();
+  var filtros='<div class="filters"><label class="small">De <input type="date" data-f="eiDe" value="'+de+'"></label><label class="small">Até <input type="date" data-f="eiAte" value="'+ate+'"></label>'+
+    '<span class="small muted">Marque as OF feitas com ✓ no Plano do dia; os indicadores atualizam-se logo.</span></div>';
+  if(!R.length) return filtros+'<div class="panel empty">Ainda não há planos com equipas neste período.</div>';
+  return filtros+
+    A.kpis([{v:pctTxt(tot.prod),l:'Produtividade do período',s:fmt(tot.feito,1)+' h teóricas de '+fmt(tot.disp,1)+' h·pessoa',cls:corProd(tot.prod)},
+      {v:melhor? esc(melhor.t[1]) : '–',l:'Turno mais produtivo',s:melhor? pctTxt(melhor.prod)+' · '+esc(melhor.t[2]) : '',cls:melhor?'ok':''},
+      {v:tot.nF+' de '+tot.nP,l:'OF concretizadas / planeadas',s:'cumprimento '+pctTxt(tot.cump)},
+      {v:fmt(tot.uds,0),l:'Unidades embaladas',s:fmt(tot.pal,0)+' paletes'}])+
+    '<div class="grid2">'+
+      '<div class="panel"><h2>Produtividade por turno</h2><p class="small muted" style="margin:2px 0 8px">Horas teóricas das OF feitas ÷ horas·pessoa disponíveis. 100% = ao ritmo da tabela de velocidades.</p>'+
+        A.table(porT.map(function(o){ return {id:o.t[0], o:o} }),[{l:'Turno',v:function(x){ return '<b>'+esc(x.o.t[1])+'</b> <span class="small muted">'+esc(x.o.t[2])+'</span>'+(melhor&&melhor.t[0]===x.id?' <span class="pill ok">mais produtivo</span>':'') }},
+          {l:'Disponível',n:1,v:function(x){ return fmt(x.o.disp,1)+' h' }},{l:'Planeado',n:1,v:function(x){ return fmt(x.o.plan,1)+' h' }},{l:'Concretizado',n:1,v:function(x){ return fmt(x.o.feito,1)+' h' }},
+          {l:'Produtividade',n:1,v:function(x){ return '<b class="kp-'+corProd(x.o.prod)+'">'+pctTxt(x.o.prod)+'</b>' }},{l:'Cumprimento',n:1,v:function(x){ return pctTxt(x.o.cump)+' <span class="small muted">('+x.o.nF+'/'+x.o.nP+')</span>' }},
+          {l:'Unidades',n:1,v:function(x){ return fmt(x.o.uds,0) }}])+'</div>'+
+      '<div class="panel"><h2>Produtividade por dia</h2><p class="small muted" style="margin:2px 0 8px">% por turno</p>'+
+        Charts.bars({cats:dias.map(function(d){ return d.slice(8,10)+'/'+d.slice(5,7) }), series:TURNOS.map(function(t){ return {name:t[1], color:TN_COR[t[0]], vals:dias.map(function(d){ var o=somaInd(R.filter(function(x){ return x.dia===d && x.turno===t[0] && !x.cais })); return o.prod==null? 0 : Math.round(o.prod*100) })} }), unit:'%', empty:'Sem OF concretizadas.'})+'</div>'+
+    '</div>'+
+    '<div class="panel"><h2>Por equipa</h2>'+
+      A.table(R.slice().sort(function(a,b){ return a.dia<b.dia?-1 : a.dia>b.dia?1 : a.turno<b.turno?-1 : a.turno>b.turno?1 : 0 }).map(function(x,i){ return Object.assign({id:'e'+i}, x) }),[
+        {l:'Dia',v:function(x){ return '<span class="mono small">'+esc(fdate(x.dia))+'</span>' }},{l:'Turno',v:function(x){ return esc((TURNOS.filter(function(t){ return t[0]===x.turno })[0]||[])[1]||'') }},
+        {l:'Equipa',v:function(x){ return esc(x.equipa) }},{l:'Disponível',n:1,v:function(x){ return x.cais? '–' : fmt(x.disp,1)+' h' }},{l:'Planeado',n:1,v:function(x){ return fmt(x.plan,1)+' h' }},
+        {l:'Concretizado',n:1,v:function(x){ return fmt(x.feito,1)+' h' }},{l:'Produtividade',n:1,v:function(x){ var v=x.disp? x.feito/x.disp : null; return x.cais? '–' : '<b class="kp-'+corProd(v)+'">'+pctTxt(v)+'</b>' }},
+        {l:'OF',n:1,v:function(x){ return x.nF+'/'+x.nP }},{l:'Unidades',n:1,v:function(x){ return fmt(x.uds,0) }}],{max:300})+
+      '<p class="small muted">O cais não entra na produtividade (dá entrada às paletes); as OF que faz contam nas unidades. Velocidades: Velocidades por cortante (ou o uptime da spec do MM).</p></div>';
 }
 function findCrewRef(T, ref){ var p=ref.split('|'); return (T[p[0]]||[]).filter(function(c){return c.id===p[1]})[0] }
 /* balão flutuante (um só, no body) */

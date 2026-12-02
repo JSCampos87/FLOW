@@ -69,6 +69,8 @@ function ordenar(e){ return e.sort(function(a,b){ return a.maq<b.maq?-1 : a.maq>
 /* recalcula a semana (factos + validação) e grava; evs = eventos da semana (sem fronteira) */
 async function recalcular(wk, evs, prox){
   if(!evs) evs=await eventosSemana(wk);
+  /* semana sem registos do SAP (ex.: só correções de eventos de outra semana): não se cria índice vazio */
+  if(!evs.length && !(idxDe(wk)||{}).vEv) return {F:[], V:[]};
   if(prox===undefined){ var sw=wkSeg(wk); prox=sw? await eventosSemana(sw) : [] }
   var tudo=ordenar(evs.concat(fronteira(prox))), corr=corrSemana(wk), F=K.factos(tudo, corr), V=K.validar(tudo, corr, horasLista(), opc(wk)), pend=V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }), nAv=V.filter(function(o){ return o.estado==='pendente' && o.nivel==='aviso' }).length;
   var reg={}, af={}; pend.forEach(function(o){ reg[o.regra]=(reg[o.regra]||0)+1; (o.afeta||[]).forEach(function(a){ af[a]=1 }) });

@@ -1,0 +1,555 @@
+/* Indicadores de produção (setor Indicadores):
+   #kpi-horas  registo de horas por turno (supervisor)
+   #kpi-sap    importar o Excel do SAP, ver o resumo e corrigir as incongruências
+   #kpi        painel interativo (filtros, agrupamentos, detalhe) e PDF habitual de produção
+   O cálculo está em js/kpi-core.js (igual para o Excel e para a futura extração do Fiori). Regras: docs/INDICADORES.md.
+
+   Dados no Firebase:
+   kpi_horas/<data>_<turno>   {data, turno, maqs:{<máq>:{disp, ops:[{nome, horas}]}}}   (vivo)
+   kpi_corr/<id>              correção do supervisor: {k, campo, valor, original, wk, maq, dia, turno, op, of, por, porNome, em, estado} (vivo)
+   kpi_idx/<ano>-W<ss>        índice da semana: {ano, sem, v, nEv, nFac, pend, regras, afeta, ini, fim} (vivo)
+   kpi_imp/<id>               registo das importações (vivo)
+   kpi_sem/<ano>-W<ss>        eventos do SAP da semana, comprimidos (gzip+base64), lidos só quando preciso
+   kpi_fac/<ano>-W<ss>        tabela-mãe da semana (factos já com as correções), comprimida, lida pelo painel e pelo PDF */
+(function(){
+var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, K=window.KPICore, C='var(--c-ind)';
+if(!K) return;
+var TN={M:'Manhã · 06–14', T:'Tarde · 14–22', N:'Noite · 22–06'};
+function pad(n){ return ('0'+n).slice(-2) }
+function WK(a,s){ return a+'-W'+pad(s) }
+function wkDe(ymd){ var p=K.periodo(K.segDe(ymd,0)); return WK(p.anoSem, p.sem) }
+function podeEditar(){ return A.can('producao') }
+function opc(){ var c=A.cfg('kpi'); return {tolFimMin:c.tolFimMin!=null? +c.tolFimMin : 30} }
+function objMap(ano){ var c=A.cfg('kpi'), o={}; K.MAQ.forEach(function(m){ o[m.id]=m.obj }); var x=(c.obj||{})[ano]||{}; Object.keys(x).forEach(function(k){ if(+x[k]>0) o[k]=+x[k] }); return o }
+function nomeOp(v){ return v? (A.canon? A.canon('operador', v) : v) : '' }
+function nomeCli(v){ return v? (A.canon? A.canon('cliente', v) : v) : '' }
+
+/* ---------- compressão e cache local (IndexedDB) ---------- */
+async function gzB64(str){ var buf=await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(), u=new Uint8Array(buf), s='', i;
+  for(i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null, u.subarray(i,i+0x8000)); return btoa(s) }
+async function unB64(b64){ var bin=atob(b64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text() }
+var IDB=null;
+function idb(){ if(IDB) return IDB; IDB=new Promise(function(res){ try{ var r=indexedDB.open('flow_kpi',1); r.onupgradeneeded=function(){ r.result.createObjectStore('c') }; r.onsuccess=function(){ res(r.result) }; r.onerror=function(){ res(null) } }catch(e){ res(null) } }); return IDB }
+async function cGet(k){ var d=await idb(); if(!d) return null; return new Promise(function(res){ try{ var q=d.transaction('c').objectStore('c').get(k); q.onsuccess=function(){ res(q.result||null) }; q.onerror=function(){ res(null) } }catch(e){ res(null) } }) }
+async function cSet(k,v){ var d=await idb(); if(!d) return; try{ d.transaction('c','readwrite').objectStore('c').put(v,k) }catch(e){} }
+
+/* documentos grandes: até ~900 KB por documento, o resto em partes <id>_p1, _p2… */
+var PARTE=900000;
+async function gravarGrande(col, id, meta, b64){ var n=Math.max(1, Math.ceil(b64.length/PARTE));
+  for(var i=1;i<n;i++) await A.put(col, id+'_p'+i, {parte:i, gz:b64.slice(i*PARTE,(i+1)*PARTE)});
+  await A.put(col, id, Object.assign({}, meta, {partes:n, gz:b64.slice(0,PARTE)})) }
+async function lerGrande(col, id){ var d=await S.db.doc(col+'/'+id).get(); if(!d) return null; var b=d.gz||'';
+  for(var i=1;i<(d.partes||1);i++){ var p=await S.db.doc(col+'/'+id+'_p'+i).get(); b+=p? p.gz : '' } d.gz=b; return d }
+
+/* ---------- semanas: eventos e factos ---------- */
+var MEM={ev:{}, fac:{}, val:{}};
+function idx(){ return A.list('kpi_idx').slice().sort(function(a,b){ return a.id<b.id?-1:1 }) }
+function idxDe(wk){ return A.get('kpi_idx', wk) }
+async function eventosSemana(wk){ var ix=idxDe(wk); if(!ix) return [];
+  var ve=ix.vEv||ix.v; if(MEM.ev[wk] && MEM.ev[wk].v===ve) return MEM.ev[wk].e;
+  var c=await cGet('ev|'+wk), txt;
+  if(c && c.v===ve) txt=c.t; else { var d=await lerGrande('kpi_sem', wk); if(!d) return []; txt=await unB64(d.gz); cSet('ev|'+wk, {v:d.v||ve, t:txt}) }
+  var e=K.descompactar(txt); MEM.ev[wk]={v:ve, e:e}; return e }
+var FK=['maq','dia','turno','diaCal','ano','mes','sem','anoSem','op','opNum','of','mat','matNome','cli','cort','cart'].concat(K.MED);
+function facComp(F){ return JSON.stringify(F.map(function(f){ return FK.map(function(k){ return f[k]==null? '' : f[k] }) })) }
+function facDesc(t){ return JSON.parse(t).map(function(a){ var f={}; FK.forEach(function(k,i){ f[k]=a[i] }); return f }) }
+async function factosSemana(wk){ var ix=idxDe(wk); if(!ix) return [];
+  if(MEM.fac[wk] && MEM.fac[wk].v===ix.v) return MEM.fac[wk].f;
+  var c=await cGet('fac|'+wk), txt;
+  if(c && c.v===ix.v) txt=c.t; else { var d=await lerGrande('kpi_fac', wk); if(!d) return []; txt=await unB64(d.gz); cSet('fac|'+wk, {v:ix.v, t:txt}) }
+  var f=facDesc(txt); MEM.fac[wk]={v:ix.v, f:f}; return f }
+function wkSeg(wk){ var a=+wk.slice(0,4), s=+wk.slice(6); var l=idx().filter(function(x){ return x.ano>a || (x.ano===a && x.sem>s) }); return l.length? l[0].id : null }
+function wkAnt(wk){ var l=idx().filter(function(x){ return x.id<wk }); return l.length? l[l.length-1].id : null }
+/* primeiro evento de tempo de cada máquina na semana seguinte: fecha o último segmento desta semana */
+function fronteira(prox){ var vis={}, out=[]; (prox||[]).forEach(function(e){ if(vis[e.maq] || !K.EV_TEMPO[e.ev]) return; vis[e.maq]=1; out.push(Object.assign({}, e, {fronteira:true, k:'fr|'+e.k})) }); return out }
+function horasLista(){ var out=[]; A.list('kpi_horas').forEach(function(h){ Object.keys(h.maqs||{}).forEach(function(m){ var x=h.maqs[m]||{}; out.push({maq:m, data:h.data, turno:h.turno, disp:+x.disp||0, ops:x.ops||[]}) }) }); return out }
+function corrSemana(wk){ return A.list('kpi_corr').filter(function(c){ return c.wk===wk && c.estado!=='anulada' }) }
+function ordenar(e){ return e.sort(function(a,b){ return a.maq<b.maq?-1 : a.maq>b.maq?1 : a.s-b.s }) }
+/* recalcula a semana (factos + validação) e grava; evs = eventos da semana (sem fronteira) */
+async function recalcular(wk, evs, prox){
+  if(!evs) evs=await eventosSemana(wk);
+  if(prox===undefined){ var sw=wkSeg(wk); prox=sw? await eventosSemana(sw) : [] }
+  var tudo=ordenar(evs.concat(fronteira(prox))), corr=corrSemana(wk), F=K.factos(tudo, corr), V=K.validar(tudo, corr, horasLista(), opc()), pend=V.filter(function(o){ return o.estado==='pendente' });
+  var reg={}, af={}; pend.forEach(function(o){ reg[o.regra]=(reg[o.regra]||0)+1; (o.afeta||[]).forEach(function(a){ af[a]=1 }) });
+  var v=new Date().toISOString(), txt=facComp(F), ix=idxDe(wk)||{};
+  await gravarGrande('kpi_fac', wk, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v}, await gzB64(txt));
+  await A.put('kpi_idx', wk, Object.assign({}, A.clean(ix), {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v, vEv:ix.vEv||v, nEv:evs.length, nFac:F.length, pend:pend.length, regras:reg, afeta:Object.keys(af),
+    ini:evs.length? K.ymd(evs.reduce(function(m,e){ return Math.min(m,e.s) }, Infinity)) : '', fim:evs.length? K.ymd(evs.reduce(function(m,e){ return Math.max(m,e.s) }, 0)) : ''}));
+  MEM.fac[wk]={v:v, f:F}; cSet('fac|'+wk, {v:v, t:txt}); MEM.val[wk]=V;
+  return {F:F, V:V};
+}
+/* eventos guardados: nova versão do documento da semana */
+async function gravarEventos(wk, evs){ var txt=K.compactar(evs), v=new Date().toISOString();
+  await gravarGrande('kpi_sem', wk, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v, n:evs.length}, await gzB64(txt));
+  cSet('ev|'+wk, {v:v, t:txt}); MEM.ev[wk]={v:v, e:evs}; return v }
+async function validarSemana(wk){ var evs=await eventosSemana(wk), sw=wkSeg(wk), prox=sw? await eventosSemana(sw) : [];
+  var V=K.validar(ordenar(evs.concat(fronteira(prox))), corrSemana(wk), horasLista(), opc()); MEM.val[wk]=V; return V }
+
+/* =====================================================================
+   1) REGISTO DE HORAS
+   ===================================================================== */
+var H={data:null, turno:null};
+function hoje(){ return A.today() }
+function turnoAgora(){ var h=new Date().getHours(); return h>=6&&h<14? 'M' : h>=14&&h<22? 'T' : 'N' }
+function opsDaMaq(m){ var n=A.norm? A.norm : function(s){ return String(s||'').toLowerCase() };
+  return A.operadores().filter(function(o){ return String(o.maquina||'').split(',').some(function(x){ x=n(x.trim()); return x && (x===n(m.nome) || x===n(m.id) || x.indexOf(n(m.id))>=0) }) }) }
+function sapTurno(data, turno){ var wk=wkDe(data), F=MEM.fac[wk]? MEM.fac[wk].f : null; if(!F) return null; var o={};
+  F.filter(function(f){ return f.dia===data && f.turno===turno }).forEach(function(f){ var m=o[f.maq]=o[f.maq]||{ht:0,dur:0,ops:{}}; m.ht+=f.ht; m.dur+=f.dur; var k=nomeOp(f.op)||'(sem operador)'; m.ops[k]=(m.ops[k]||0)+f.ht }); return o }
+A.register('kpi-horas',{
+  html:function(){
+    var d=H.data||hoje(), t=H.turno||turnoAgora(), doc=A.get('kpi_horas', d+'_'+t)||{maqs:{}}, ed=podeEditar(), wk=wkDe(d);
+    if(idxDe(wk) && !MEM.fac[wk]) factosSemana(wk).then(function(){ A.render() });
+    var sap=sapTurno(d,t), opsTodos=A.operadores().map(function(o){ return o.nome });
+    var linhas=K.MAQ.map(function(m){ var x=(doc.maqs||{})[m.id]||null, ops=x? x.ops||[] : opsDaMaq(m).filter(function(o){ return turnoOk(o.turno||'',t) }).map(function(o){ return {nome:o.nome, horas:''} });
+      var s=sap&&sap[m.id];
+      return '<tr data-maq="'+m.id+'"><td><b>'+esc(m.nome)+'</b><div class="small muted">'+esc(m.setor)+'</div></td>'+
+        '<td><input class="kh-disp" type="number" step="0.5" min="0" max="12" value="'+esc(x&&x.disp!=null? x.disp : '')+'" placeholder="0"'+(ed?'':' disabled')+'></td>'+
+        '<td><div class="kh-ops">'+ops.map(function(o){ return opLinha(o, ed) }).join('')+'</div>'+(ed?'<button type="button" class="btn sm ghost" data-khadd>+ Operador</button>':'')+'</td>'+
+        '<td class="n">'+(s? '<b class="mono">'+K.fmtH(s.ht)+'</b><div class="small muted">'+Object.keys(s.ops).map(function(o){ return esc(o.split(' ')[0])+' '+K.fmtH(s.ops[o]) }).join(' · ')+'</div>' : '<span class="muted">–</span>')+'</td></tr>' }).join('');
+    var ult=A.list('kpi_horas').slice().sort(function(a,b){ return a.id<b.id?1:-1 }).slice(0,40);
+    return A.head({c:C, mod:'Indicadores · Produção', title:'Registo de horas', p:'Horas por máquina, operador e turno. As <b>horas disponíveis</b> (máquina com operador) entram no relatório; as horas de cada operador ficam para a análise por operador; as horas do SAP aparecem ao lado para comparar.',
+        acts:(ed&&S.nivel==='master'?'<button class="btn" id="khImp">Importar Excel de horas disponíveis</button>':'')})+
+      '<datalist id="khDl">'+opsTodos.map(function(n){ return '<option value="'+esc(n)+'">' }).join('')+'</datalist>'+
+      '<div class="filters"><label class="small">Data <input type="date" id="khD" value="'+d+'"></label><label class="small">Turno <select id="khT">'+Object.keys(TN).map(function(k){ return '<option value="'+k+'"'+(k===t?' selected':'')+'>'+TN[k]+'</option>' }).join('')+'</select></label>'+
+        '<span class="small muted">Semana '+wk.slice(6)+(doc.alteradoEm?' · guardado '+esc(String(doc.alteradoEm).slice(0,16).replace('T',' ')):' · ainda não registado')+'</span></div>'+
+      (sap? '' : '<div class="banner">Ainda não há dados do SAP para este turno: a coluna "SAP" fica vazia até importar o Excel.</div>')+
+      '<div class="tw"><table class="t kh"><thead><tr><th>Máquina</th><th>Horas disponíveis</th><th>Operadores e horas trabalhadas</th><th class="n">Horas trabalhadas no SAP</th></tr></thead><tbody>'+linhas+'</tbody></table></div>'+
+      (ed?'<div class="foot" style="justify-content:flex-start"><button class="btn primary" id="khOk">Guardar turno</button><button class="btn ghost" id="kh8">Preencher 8 h onde há operador</button><span class="err" id="khE"></span></div>':'<p class="small muted">Só consulta: o registo de horas pede a permissão "Indicadores de produção".</p>')+
+      '<h2 style="font-size:17px;margin:18px 0 8px">Turnos registados</h2>'+
+      A.table(ult,[{l:'Data',v:function(h){ return '<span class="mono">'+esc(h.data)+'</span>' }},{l:'Turno',v:function(h){ return esc(TN[h.turno]||h.turno) }},
+        {l:'Máquinas',n:1,v:function(h){ return Object.keys(h.maqs||{}).filter(function(m){ return h.maqs[m].disp>0 }).length }},
+        {l:'Horas disponíveis',n:1,v:function(h){ return fmt(Object.keys(h.maqs||{}).reduce(function(s,m){ return s+(+h.maqs[m].disp||0) },0),1) }},
+        {l:'Horas dos operadores',n:1,v:function(h){ return fmt(Object.keys(h.maqs||{}).reduce(function(s,m){ return s+(h.maqs[m].ops||[]).reduce(function(a,o){ return a+(+o.horas||0) },0) },0),1) }}],{click:1, empty:'Ainda sem turnos registados.'});
+  },
+  bind:function(r){
+    $('khD').onchange=function(){ H.data=this.value; A.render() }; $('khT').onchange=function(){ H.turno=this.value; A.render() };
+    A.bindRows(r,function(id){ var h=A.get('kpi_horas',id); if(h){ H.data=h.data; H.turno=h.turno; A.render(); window.scrollTo(0,0) } });
+    r.querySelectorAll('[data-khadd]').forEach(function(b){ b.onclick=function(){ b.previousElementSibling.insertAdjacentHTML('beforeend', opLinha({nome:'',horas:''}, true)); bindX(r) } });
+    bindX(r);
+    if($('kh8')) $('kh8').onclick=function(){ r.querySelectorAll('tr[data-maq]').forEach(function(tr){ var ops=tr.querySelectorAll('.kh-op'), d=tr.querySelector('.kh-disp');
+      ops.forEach(function(o){ var h=o.querySelector('[data-h]'); if(o.querySelector('[data-n]').value.trim() && !h.value) h.value=8 });
+      if(ops.length && [].some.call(ops,function(o){ return o.querySelector('[data-n]').value.trim() }) && !d.value) d.value=8 }) };
+    if($('khOk')) $('khOk').onclick=async function(){ var b=this, d=H.data||hoje(), t=H.turno||turnoAgora(), maqs={}, erro='';
+      r.querySelectorAll('tr[data-maq]').forEach(function(tr){ var disp=parseFloat(tr.querySelector('.kh-disp').value)||0, ops=[];
+        tr.querySelectorAll('.kh-op').forEach(function(o){ var n=o.querySelector('[data-n]').value.trim(), h=parseFloat(o.querySelector('[data-h]').value)||0; if(n) ops.push({nome:nomeOp(n), horas:h}); if(h>12) erro='Há operadores com mais de 12 h num turno.' });
+        if(disp>12) erro='As horas disponíveis de uma máquina num turno não passam de 12.';
+        if(disp || ops.length) maqs[tr.dataset.maq]={disp:disp, ops:ops} });
+      if(erro){ $('khE').textContent=erro; return }
+      b.disabled=true; var id=d+'_'+t, ant=A.get('kpi_horas',id);
+      try{ await A.put('kpi_horas', id, Object.assign({}, ant? A.clean(ant) : {}, {data:d, turno:t, maqs:maqs, por:S.uid||'', porNome:S.names[S.uid]||''}));
+        A.toast('Turno guardado.'); var wk=wkDe(d); if(idxDe(wk) && podeEditar()) recalcular(wk).catch(function(){}) }
+      catch(e){ $('khE').textContent=e&&e.user? e.message : 'Não foi possível guardar.'; b.disabled=false } };
+    if($('khImp')) $('khImp').onclick=importarHoras;
+  }
+});
+function turnoOk(tx, t){ tx=String(tx).toLowerCase(); return (t==='M' && /(1|manh|06)/.test(tx)) || (t==='T' && /(2|tard|14)/.test(tx)) || (t==='N' && /(3|noit|22)/.test(tx)) || !/(1|2|3|manh|tard|noit)/.test(tx) }
+function opLinha(o, ed){ return '<div class="kh-op"><input data-n list="khDl" placeholder="Operador" value="'+esc(o.nome||'')+'"'+(ed?'':' disabled')+'><input data-h type="number" step="0.5" min="0" max="12" placeholder="h" value="'+esc(o.horas===''||o.horas==null? '' : o.horas)+'"'+(ed?'':' disabled')+'>'+(ed?'<button type="button" class="btn sm ghost" data-khx title="Tirar">×</button>':'')+'</div>' }
+function bindX(r){ r.querySelectorAll('[data-khx]').forEach(function(b){ b.onclick=function(){ b.parentNode.remove() } }) }
+/* Horas Disponiveis_<ano>.xlsx (folha 1): linha 1 = centros de trabalho; a partir da 3.ª: dia, data, semana, mês e horas por máquina, 3 linhas por dia (manhã, tarde, noite) */
+function importarHoras(){
+  A.showModal('<h2>Importar horas disponíveis</h2><p class="muted" style="margin:0">Ficheiro "Horas Disponiveis_'+new Date().getFullYear()+'.xlsx" (folha 1). Cada dia tem 3 linhas: manhã, tarde e noite. Os turnos já registados no FLOW são substituídos só nas horas disponíveis; os operadores ficam.</p>'+
+    '<input type="file" id="khF" accept=".xlsx,.xls"><div id="khS" class="small"></div><div class="foot"><button class="btn" id="khX">Fechar</button><button class="btn primary" id="khG" disabled>Importar</button></div>', function(){
+    var plano=null; $('khX').onclick=A.closeModal;
+    $('khF').onchange=async function(e){ var f=e.target.files[0]; if(!f) return; $('khS').textContent='A ler…';
+      try{ await A.loadX(); var wb=XLSX.read(await f.arrayBuffer(),{type:'array'}), R=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:null,raw:true}), cent=R[0]||[], por={}, ord={};
+        R.slice(2).forEach(function(r){ if(typeof r[1]!=='number') return; var dia=K.ymd(Math.round(r[1]*86400)), i=ord[dia]=(ord[dia]||0); ord[dia]++; var t=['M','T','N'][i]; if(!t) return;
+          for(var c=4;c<cent.length;c++){ if(!cent[c]) continue; var v=+r[c]||0, id=dia+'_'+t, m=K.maqDe(cent[c]); (por[id]=por[id]||{data:dia, turno:t, maqs:{}}).maqs[m]=v } });
+        plano=Object.keys(por).map(function(k){ return por[k] }).filter(function(p){ return Object.keys(p.maqs).some(function(m){ return p.maqs[m]>0 }) });
+        $('khS').textContent=plano.length+' turnos com horas, de '+(plano.length? plano[0].data+' a '+plano[plano.length-1].data : '–')+'.'; $('khG').disabled=!plano.length }
+      catch(err){ $('khS').textContent='Não foi possível ler o ficheiro.' } };
+    $('khG').onclick=async function(){ var b=this; b.disabled=true; var n=0;
+      for(var i=0;i<plano.length;i+=20){ await Promise.all(plano.slice(i,i+20).map(function(p){ var id=p.data+'_'+p.turno, ant=A.get('kpi_horas',id), maqs=Object.assign({}, ant&&ant.maqs||{});
+          Object.keys(p.maqs).forEach(function(m){ var a=maqs[m]||{ops:[]}; if(p.maqs[m]>0 || a.disp) maqs[m]={disp:p.maqs[m], ops:a.ops||[]} });
+          return A.put('kpi_horas', id, Object.assign({}, ant? A.clean(ant) : {}, {data:p.data, turno:p.turno, maqs:maqs, fonte:'excel'})).then(function(){ n++ }) }));
+        $('khS').textContent='Importados '+n+' de '+plano.length+'…' }
+      A.closeModal(); A.toast(n+' turnos importados.') };
+  });
+}
+
+/* =====================================================================
+   2) IMPORTAR SAP + OCORRÊNCIAS
+   ===================================================================== */
+/* lê o Excel do SAP (folha "SAP Document Export" ou a primeira com os cabeçalhos do SAP) ou o .json.gz de scripts/kpi_preparar.mjs */
+async function lerFicheiro(f){
+  if(/\.(json|gz)$/i.test(f.name)){ var txt=/\.gz$/i.test(f.name)? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await f.text(), j=JSON.parse(txt); return {cab:j.cab, linhas:j.linhas, folha:'(preparado)'} }
+  await A.loadX(); var buf=await f.arrayBuffer(), nomes=XLSX.read(buf,{type:'array', bookSheets:true}).SheetNames;
+  var pref=nomes.filter(function(n){ return /sap document export/i.test(n) }).concat(nomes);
+  for(var i=0;i<pref.length;i++){ var wb=XLSX.read(buf,{type:'array', sheets:[pref[i]], dense:true}), R=XLSX.utils.sheet_to_json(wb.Sheets[pref[i]],{header:1,defval:null,raw:true});
+    for(var h=0;h<Math.min(10,R.length);h++){ var m=K.mapearColunas(R[h]||[]); if(!m.falta.length) return {cab:R[h], linhas:R.slice(h+1), folha:pref[i]} } }
+  throw new Error('Não encontrei os cabeçalhos do SAP (Ordem, Centro trabalho, Evento, Data, Hora, Operador, Qtd saída).');
+}
+function porSemana(evs){ var W={}; evs.forEach(function(e){ var p=K.periodo(e.s), wk=WK(p.anoSem,p.sem); (W[wk]=W[wk]||[]).push(e) }); return W }
+/* junta a nova extração à que já existe: para cada máquina, substitui o intervalo de tempo coberto pelo ficheiro novo */
+function juntar(antigos, novos){ var R={}; novos.forEach(function(e){ var r=R[e.maq]=R[e.maq]||{a:Infinity,b:-Infinity}; if(e.s<r.a) r.a=e.s; if(e.s>r.b) r.b=e.s });
+  var fica=antigos.filter(function(e){ var r=R[e.maq]; return !r || e.s<r.a || e.s>r.b }), sub=antigos.filter(function(e){ var r=R[e.maq]; return r && e.s>=r.a && e.s<=r.b });
+  return {todos:ordenar(fica.concat(novos)), substituidos:sub} }
+var IMP=null;   /* importação em curso: {nome, folha, linhas, N, W:{wk:{novos, juntos, cmp}}} */
+async function prepararImport(f, out){
+  out('A ler '+f.name+'…'); var L=await lerFicheiro(f);
+  out('A validar '+L.linhas.length.toLocaleString('pt-PT')+' linhas…'); await new Promise(function(r){ setTimeout(r,30) });
+  var N=K.normalizar(L.linhas, L.cab); if(!N.eventos.length) throw new Error(N.erros[0]? N.erros[0].msg : 'O ficheiro não tem registos.');
+  var W=porSemana(N.eventos), wks=Object.keys(W).sort(), corr=A.list('kpi_corr'), res={};
+  for(var i=0;i<wks.length;i++){ var wk=wks[i]; out('A comparar a semana '+wk+'…'); var ant=idxDe(wk)? await eventosSemana(wk) : [], j=juntar(ant, W[wk]);
+    res[wk]={novos:W[wk], juntos:j.todos, cmp:K.comparar(j.substituidos, W[wk], corr.filter(function(c){ return c.wk===wk && c.estado!=='anulada' })), existia:!!idxDe(wk)} }
+  var sMin=N.eventos.reduce(function(m,e){ return Math.min(m,e.s) },Infinity), sMax=N.eventos.reduce(function(m,e){ return Math.max(m,e.s) },0);
+  return {nome:f.name, folha:L.folha, linhas:L.linhas.length, N:N, W:res, ini:K.ymd(sMin), fim:K.ymd(sMax), colunas:N.colunas};
+}
+function resumoImport(I){
+  var wks=Object.keys(I.W), t={novos:0,alt:0,ig:0,rem:0,ca:0}; wks.forEach(function(w){ var c=I.W[w].cmp; t.novos+=c.novos.length; t.alt+=c.alterados.length; t.ig+=c.iguais; t.rem+=c.desaparecidos.length; t.ca+=c.corrAfetadas.length });
+  var maqs={}; I.N.eventos.forEach(function(e){ maqs[e.maq]=1 }); var desc=Object.keys(maqs).filter(function(m){ return !K.MAQ.some(function(x){ return x.id===m }) });
+  return '<div class="kpis">'+[['Período detetado',fdt(I.ini)+' a '+fdt(I.fin||I.fim)],['Linhas lidas',fmt(I.linhas,0)],['Semanas',wks.length],['Registos novos',fmt(t.novos,0)],['Alterados',fmt(t.alt,0)],['Iguais (já importados)',fmt(t.ig,0)]]
+      .map(function(k){ return '<div class="kpi"><b>'+k[1]+'</b><span>'+k[0]+'</span></div>' }).join('')+'</div>'+
+    (t.rem? '<div class="banner">'+fmt(t.rem,0)+' registos que estavam no FLOW já não vêm nesta extração (no mesmo intervalo de tempo e máquina): vão ser retirados.</div>' : '')+
+    (t.ca? '<div class="banner warn">'+t.ca+' correções feitas no FLOW tocam registos que mudaram ou desapareceram nesta extração. As correções ficam guardadas; reveja-as nas ocorrências.</div>' : '')+
+    (I.N.erros.length? '<div class="banner">'+I.N.erros.length+' linhas ignoradas (sem máquina ou sem data/hora). Primeira: linha '+I.N.erros[0].linha+'.</div>' : '')+
+    (desc.length? '<div class="banner">Máquinas sem configuração de setor/objetivo: '+esc(desc.join(', '))+'. Entram nos dados, mas não no relatório por setor.</div>' : '')+
+    (I.colunas.opcionais.length? '<p class="small muted">Colunas opcionais que não vieram: '+esc(I.colunas.opcionais.join(', '))+'.</p>' : '')+
+    A.table(wks.map(function(w){ var c=I.W[w].cmp; return {id:w, w:w, n:I.W[w].novos.length, c:c, ex:I.W[w].existia} }),[
+      {l:'Semana',v:function(x){ return '<b class="mono">'+x.w+'</b>'+(x.ex?' <span class="pill info">já existia</span>':' <span class="pill ok">nova</span>') }},
+      {l:'Registos no ficheiro',n:1,v:function(x){ return fmt(x.n,0) }},{l:'Novos',n:1,v:function(x){ return fmt(x.c.novos.length,0) }},
+      {l:'Alterados',n:1,v:function(x){ return x.c.alterados.length? '<b>'+fmt(x.c.alterados.length,0)+'</b>' : '0' }},{l:'Iguais',n:1,v:function(x){ return fmt(x.c.iguais,0) }},
+      {l:'Retirados',n:1,v:function(x){ return fmt(x.c.desaparecidos.length,0) }},{l:'Correções afetadas',n:1,v:function(x){ return x.c.corrAfetadas.length? '<b class="bad">'+x.c.corrAfetadas.length+'</b>' : '0' }}]);
+}
+function fdt(d){ return d? d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4) : '–' }
+async function gravarImport(I, out){
+  var wks=Object.keys(I.W).sort(), ok=[], tot={pend:0};
+  for(var i=0;i<wks.length;i++){ var wk=wks[i]; out('A guardar '+wk+' ('+(i+1)+'/'+wks.length+')…');
+    var vEv=await gravarEventos(wk, I.W[wk].juntos), ix=idxDe(wk);
+    await A.put('kpi_idx', wk, Object.assign({}, ix? A.clean(ix) : {}, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:vEv, vEv:vEv})); ok.push(wk) }
+  /* recalcular as semanas importadas e a anterior (o último segmento dela fecha-se com o primeiro desta) */
+  var alvo=wks.slice(); var a=wkAnt(wks[0]); if(a && alvo.indexOf(a)<0) alvo.unshift(a);
+  for(i=0;i<alvo.length;i++){ out('A calcular '+alvo[i]+'…'); var sw=wkSeg(alvo[i]), r=await recalcular(alvo[i], I.W[alvo[i]]? I.W[alvo[i]].juntos : undefined, sw? (I.W[sw]? I.W[sw].juntos : await eventosSemana(sw)) : []);
+    tot.pend+=r.V.filter(function(o){ return o.estado==='pendente' }).length }
+  var t={novos:0,alt:0,ig:0,rem:0,ca:0}; wks.forEach(function(w){ var c=I.W[w].cmp; t.novos+=c.novos.length; t.alt+=c.alterados.length; t.ig+=c.iguais; t.rem+=c.desaparecidos.length; t.ca+=c.corrAfetadas.length });
+  await A.add('kpi_imp',{ficheiro:I.nome, folha:I.folha, linhas:I.linhas, ini:I.ini, fim:I.fim, semanas:wks, novos:t.novos, alterados:t.alt, iguais:t.ig, retirados:t.rem, corrAfetadas:t.ca, pendentes:tot.pend, por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso()});
+  return {wks:wks, pend:tot.pend};
+}
+
+var OC={wks:null, est:'pendente', regra:''};
+A.register('kpi-sap',{
+  html:function(){
+    var ed=podeEditar(), I=idx(), pend=I.filter(function(x){ return x.pend>0 }), tb=A.tab('kpiS', pend.length? 'oc' : 'imp');
+    var imps=A.list('kpi_imp').slice().sort(function(a,b){ return (b.em||'')<(a.em||'')?-1:1 });
+    return A.head({c:C, mod:'Indicadores · Produção', title:'Importar SAP e validar', p:'Carregue o Excel extraído do SAP (Document Export). O FLOW junta-o ao que já existe sem duplicar, mostra o que mudou e abre as incongruências para corrigir aqui mesmo.',
+        acts:ed?'<label class="btn primary" style="cursor:pointer">Carregar Excel do SAP<input type="file" id="ksF" accept=".xlsx,.xls,.xlsb,.gz,.json" hidden></label>':''})+
+      A.kpis([{v:I.length,l:'Semanas com dados'},{v:I.length? fdt(I[I.length-1].fim) : '–',l:'Último registo'},{v:pend.reduce(function(s,x){ return s+x.pend },0),l:'Ocorrências por resolver',cls:pend.length?'warn':''},{v:A.list('kpi_corr').filter(function(c){ return c.estado!=='anulada' }).length,l:'Correções feitas'}])+
+      A.tabs('kpiS',[['oc','Ocorrências'],['sem','Semanas'],['imp','Importações'],['corr','Correções']],tb)+
+      (tb==='oc'? ocorrencias() : tb==='sem'? semanasTab(I) : tb==='corr'? correcoesTab() :
+        A.table(imps,[{l:'Quando',v:function(x){ return '<span class="small mono">'+esc(String(x.em||'').slice(0,16).replace('T',' '))+'</span><div class="small muted">'+esc(x.porNome||'')+'</div>' }},
+          {l:'Ficheiro',v:function(x){ return esc(x.ficheiro||'')+'<div class="small muted">'+fdt(x.ini)+' a '+fdt(x.fim)+' · '+fmt(x.linhas,0)+' linhas</div>' }},
+          {l:'Novos',n:1,v:function(x){ return fmt(x.novos,0) }},{l:'Alterados',n:1,v:function(x){ return fmt(x.alterados,0) }},{l:'Iguais',n:1,v:function(x){ return fmt(x.iguais,0) }},
+          {l:'Correções afetadas',n:1,v:function(x){ return fmt(x.corrAfetadas,0) }},{l:'Ocorrências',n:1,v:function(x){ return fmt(x.pendentes,0) }}],{empty:'Ainda não foi importado nenhum Excel do SAP.'}));
+  },
+  bind:function(r){
+    if($('ksF')) $('ksF').onchange=function(e){ var f=e.target.files[0]; e.target.value=''; if(f) janelaImport(f) };
+    bindOcorrencias(r);
+    r.querySelectorAll('[data-wkval]').forEach(function(b){ b.onclick=function(){ OC.wks=[b.dataset.wkval]; OC.est='pendente'; S.tabs.kpiS='oc'; MEM.val[b.dataset.wkval]=null; A.render() } });
+    r.querySelectorAll('[data-wkrec]').forEach(function(b){ b.onclick=async function(){ b.disabled=true; try{ await recalcular(b.dataset.wkrec); A.toast('Semana recalculada.') }catch(e){ A.toast('Não foi possível recalcular.') } A.render() } });
+    r.querySelectorAll('[data-canul]').forEach(function(b){ b.onclick=async function(){ var c=A.get('kpi_corr',b.dataset.canul); if(!c) return; b.disabled=true;
+      await A.put('kpi_corr', c.id, Object.assign({}, A.clean(c), {estado:'anulada', anuladaPor:S.names[S.uid]||'', anuladaEm:A.nowIso()})); await recalcular(c.wk); A.toast('Correção anulada; semana recalculada.') } });
+  }
+});
+function semanasTab(I){ return A.table(I.slice().reverse(),[{l:'Semana',v:function(x){ return '<b class="mono">'+esc(x.id)+'</b><div class="small muted">'+fdt(x.ini)+' a '+fdt(x.fim)+'</div>' }},
+  {l:'Registos SAP',n:1,v:function(x){ return fmt(x.nEv,0) }},{l:'Linhas da tabela-mãe',n:1,v:function(x){ return fmt(x.nFac,0) }},
+  {l:'Ocorrências',v:function(x){ return x.pend? '<span class="pill warn">'+x.pend+' por resolver</span><div class="small muted">'+esc((x.afeta||[]).join(', '))+'</div>' : '<span class="pill ok">validada</span>' }},
+  {l:'',v:function(x){ return '<button class="btn sm" data-wkval="'+esc(x.id)+'">Ver ocorrências</button>'+(podeEditar()?' <button class="btn sm ghost" data-wkrec="'+esc(x.id)+'">Recalcular</button>':'') }}],{empty:'Ainda sem dados do SAP.'}) }
+function correcoesTab(){ var L=A.list('kpi_corr').slice().sort(function(a,b){ return (b.em||'')<(a.em||'')?-1:1 });
+  return A.table(L,[{l:'Quando',v:function(c){ return '<span class="small mono">'+esc(String(c.em||'').slice(0,16).replace('T',' '))+'</span><div class="small muted">'+esc(c.porNome||'')+'</div>' }},
+    {l:'Registo',v:function(c){ return '<b>'+esc(K.maqInfo(c.maq).nome)+'</b> · '+fdt(c.dia)+' · '+esc(TN[c.turno]||c.turno||'')+'<div class="small muted">'+esc(nomeOp(c.op)||'–')+(c.of?' · OF '+esc(c.of):'')+'</div>' }},
+    {l:'Campo',v:function(c){ return esc(CAMPO[c.campo]||c.campo) }},{l:'Valor do SAP',v:function(c){ return '<span class="mono small">'+esc(c.originalTxt||c.original||'')+'</span>' }},
+    {l:'Corrigido para',v:function(c){ return '<b class="mono small">'+esc(c.valorTxt||c.valor)+'</b>'+(c.nota?'<div class="small muted">'+esc(c.nota)+'</div>':'') }},
+    {l:'Estado',v:function(c){ return c.estado==='anulada'? '<span class="pill mute">anulada</span>' : '<span class="pill ok">ativa</span>'+(podeEditar()?' <button class="btn sm ghost" data-canul="'+esc(c.id)+'">Anular</button>':'') }}],{empty:'Ainda sem correções.'}) }
+var CAMPO={fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', qOut:'Qtd saída', anular:'Registo repetido', disp:'Horas disponíveis'};
+
+function janelaImport(f){
+  A.showModal('<h2>Importar Excel do SAP</h2><p class="muted" id="kiS" style="margin:0">A ler…</p><div id="kiR"></div><div class="foot"><span class="err" id="kiE"></span><button class="btn" id="kiX">Cancelar</button><button class="btn primary" id="kiOk" disabled>Guardar importação</button></div>', function(){
+    $('kiX').onclick=function(){ IMP=null; A.closeModal() };
+    var out=function(t){ if($('kiS')) $('kiS').textContent=t };
+    prepararImport(f, out).then(function(I){ IMP=I; out(I.nome+' · folha "'+I.folha+'"'); $('kiR').innerHTML=resumoImport(I); $('kiOk').disabled=false })
+      .catch(function(e){ out(''); $('kiE').textContent=e&&e.message? e.message : 'Não foi possível ler o ficheiro.' });
+    $('kiOk').onclick=async function(){ var b=this; b.disabled=true; $('kiX').disabled=true;
+      try{ var r=await gravarImport(IMP, out); IMP=null; A.closeModal(); OC.wks=r.wks; OC.est='pendente'; S.tabs.kpiS='oc'; S.route!=='kpi-sap'? (location.hash='#kpi-sap') : A.render();
+        if(r.pend) setTimeout(function(){ janelaValidacao(r.wks) }, 300); else A.toast('Importação guardada. Sem incongruências.') }
+      catch(e){ $('kiE').textContent=e&&e.user? e.message : 'Não foi possível guardar: '+(e&&e.message||''); b.disabled=false; $('kiX').disabled=false } };
+  });
+}
+/* janela de validação depois de importar: lista das ocorrências pendentes, cada uma com "Corrigir" */
+async function janelaValidacao(wks){ var V=[]; for(var i=0;i<wks.length;i++) V=V.concat((MEM.val[wks[i]]||await validarSemana(wks[i])).filter(function(o){ return o.estado==='pendente' }));
+  if(!V.length) return;
+  A.showModal('<h2>Há '+V.length+' incongruência'+(V.length>1?'s':'')+' para validar</h2><p class="muted" style="margin:0">Enquanto não forem resolvidas, os indicadores destas semanas ficam marcados como <b>provisórios</b>. Corrija aqui ou mais tarde em Ocorrências.</p>'+
+    '<div class="kv-lista">'+V.slice(0,60).map(ocCartao).join('')+'</div>'+(V.length>60?'<p class="small muted">E mais '+(V.length-60)+'. Veja todas em Ocorrências.</p>':'')+
+    '<div class="foot"><button class="btn primary" id="kvX">Ver todas em Ocorrências</button></div>', function(box){ $('kvX').onclick=A.closeModal; bindCorrigir(box) });
+}
+function ocCartao(o){ return '<div class="kv"><div class="kv-h"><span class="pill '+(o.estado==='pendente'?'warn':'ok')+'">'+(o.estado==='pendente'?'Pendente':'Resolvida')+'</span> <b>'+esc(o.regraNome)+'</b></div>'+
+  '<div class="small"><b>'+esc(K.maqInfo(o.maq).nome)+'</b> · '+fdt(o.dia)+' · '+esc(TN[o.turno]||'')+' · '+esc(nomeOp(o.op)||'sem operador')+(o.of?' · OF '+esc(o.of):'')+'</div>'+
+  '<div class="small"><span class="muted">'+esc(CAMPO[o.campo]||o.campo)+' importado:</span> <span class="mono">'+esc(o.valor)+'</span></div>'+
+  '<div class="small">'+esc(o.motivo)+'</div><div class="small kv-a"><b>O que fazer:</b> '+esc(o.acao)+(o.sugestaoTxt?' <b>Sugestão:</b> '+esc(o.sugestaoTxt)+' (confirmar).':'')+'</div>'+
+  (o.estado==='pendente' && podeEditar()? '<div><button class="btn sm primary" data-corr="'+esc(o.id)+'">Corrigir</button></div>' : o.resolucao? '<div class="small muted">Resolvida por '+esc(o.resolucao.porNome||'')+' em '+esc(String(o.resolucao.em||'').slice(0,16).replace('T',' '))+'</div>' : '')+'</div>' }
+function ocorrencias(){
+  var I=idx(), wks=OC.wks && OC.wks.length? OC.wks : I.filter(function(x){ return x.pend>0 }).map(function(x){ return x.id }).slice(-4);
+  if(!wks.length) return '<div class="empty">'+(I.length? 'Sem ocorrências por resolver. Os indicadores estão validados.' : 'Ainda sem dados do SAP. Carregue o Excel.')+'</div>';
+  var falta=wks.filter(function(w){ return !MEM.val[w] });
+  if(falta.length){ Promise.all(falta.map(validarSemana)).then(function(){ A.render() }, function(){}); return '<div class="empty">A validar '+wks.join(', ')+'…</div>' }
+  var V=[]; wks.forEach(function(w){ V=V.concat(MEM.val[w]) });
+  var reg={}; V.forEach(function(o){ reg[o.regra]=o.regraNome });
+  var L=V.filter(function(o){ return (OC.est==='todas' || o.estado===OC.est) && (!OC.regra || o.regra===OC.regra) });
+  return '<div class="filters"><label class="small">Semanas <select id="ocW" multiple size="1" style="min-width:140px">'+I.map(function(x){ return '<option value="'+x.id+'"'+(wks.indexOf(x.id)>=0?' selected':'')+'>'+x.id+(x.pend?' ('+x.pend+')':'')+'</option>' }).join('')+'</select></label>'+
+      '<select id="ocE"><option value="pendente"'+(OC.est==='pendente'?' selected':'')+'>Pendentes</option><option value="resolvida"'+(OC.est==='resolvida'?' selected':'')+'>Resolvidas</option><option value="todas"'+(OC.est==='todas'?' selected':'')+'>Todas</option></select>'+
+      '<select id="ocR"><option value="">Todas as regras</option>'+Object.keys(reg).map(function(k){ return '<option value="'+k+'"'+(OC.regra===k?' selected':'')+'>'+esc(reg[k])+'</option>' }).join('')+'</select>'+
+      '<span class="small muted">'+L.length+' ocorrência'+(L.length===1?'':'s')+'</span></div>'+
+    A.table(L.map(function(o){ return Object.assign({}, o, {id:o.id}) }),[
+      {l:'Estado',v:function(o){ return '<span class="pill '+(o.estado==='pendente'?'warn':'ok')+'">'+(o.estado==='pendente'?'Pendente':'Resolvida')+'</span>' }},
+      {l:'Registo',v:function(o){ return '<b>'+esc(K.maqInfo(o.maq).nome)+'</b> · '+fdt(o.dia)+' '+esc(o.hora||'')+'<div class="small muted">'+esc(TN[o.turno]||'')+' · '+esc(nomeOp(o.op)||'sem operador')+(o.of?' · OF '+esc(o.of):'')+'</div>' }},
+      {l:'Problema',v:function(o){ return '<b>'+esc(o.regraNome)+'</b><div class="small">'+esc(o.motivo)+'</div><div class="small muted">Afeta: '+esc((o.afeta||[]).join(', '))+'</div>' }},
+      {l:'Importado',v:function(o){ return '<span class="small muted">'+esc(CAMPO[o.campo]||o.campo)+'</span><div class="mono small">'+esc(o.valor)+'</div>' }},
+      {l:'O que fazer',v:function(o){ return '<div class="small">'+esc(o.acao)+'</div>'+(o.sugestaoTxt?'<div class="small"><b>Sugestão:</b> '+esc(o.sugestaoTxt)+'</div>':'') }},
+      {l:'',v:function(o){ return o.estado==='pendente'? (podeEditar()? '<button class="btn sm primary" data-corr="'+esc(o.id)+'">Corrigir</button>' : '') : '<span class="small muted">'+esc((o.resolucao&&o.resolucao.porNome)||'')+'</span>' }}],{empty:'Nada a mostrar com estes filtros.', max:400});
+}
+function bindOcorrencias(r){
+  if($('ocW')) $('ocW').onchange=function(){ OC.wks=[].filter.call(this.options,function(o){ return o.selected }).map(function(o){ return o.value }); A.render() };
+  if($('ocE')) $('ocE').onchange=function(){ OC.est=this.value; A.render() };
+  if($('ocR')) $('ocR').onchange=function(){ OC.regra=this.value; A.render() };
+  bindCorrigir(r);
+}
+function acharOc(id){ var o=null; Object.keys(MEM.val).forEach(function(w){ (MEM.val[w]||[]).forEach(function(x){ if(x.id===id) o=x }) }); return o }
+function bindCorrigir(root){ root.querySelectorAll('[data-corr]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var o=acharOc(b.dataset.corr); if(o) corrigir(o) } }) }
+/* formulário de correção: mostra a linha afetada e os registos à volta, pede o valor e guarda original + corrigido + quem + quando */
+async function corrigir(o){
+  var wk=wkDe(o.dia), evs=await eventosSemana(wk), i=evs.map(function(e){ return e.k }).indexOf(o.k), e=evs[i];
+  if(!e && o.regra!=='corr-orfa'){ A.toast('Registo não encontrado. Recarregue a página.'); return }
+  if(o.regra==='corr-orfa'){ var c=A.get('kpi_corr', o.orfa); if(!c) return; await A.put('kpi_corr', c.id, Object.assign({}, A.clean(c), {estado:'anulada', anuladaEm:A.nowIso(), anuladaPor:S.names[S.uid]||''})); await recalcular(c.wk); A.toast('Correção anulada.'); A.render(); return }
+  if(o.irHoras){ H.data=o.dia; H.turno=o.turno; A.closeModal(); location.hash='#kpi-horas'; return }
+  var viz=evs.slice(Math.max(0,i-3), i+5).filter(function(x){ return x.maq===e.maq });
+  var ctx='<div class="tw"><table class="t"><thead><tr><th>Hora</th><th>Evento</th><th>Motivo</th><th>Operador</th><th>OF</th><th class="n">Qtd saída</th></tr></thead><tbody>'+viz.map(function(x){ return '<tr'+(x.k===e.k?' class="kv-sel"':'')+'><td class="mono small">'+fdt(K.ymd(x.s))+' '+K.hm(x.s)+'</td><td>'+esc(x.evNome)+'</td><td class="small">'+esc(x.motNome||'')+'</td><td class="small">'+esc(nomeOp(x.op))+'</td><td class="mono small">'+esc(x.of)+'</td><td class="n">'+fmt(x.qOut,0)+'</td></tr>' }).join('')+'</tbody></table></div>';
+  var f=[{k:'_c',t:'html',html:'<div class="small"><b>'+esc(o.regraNome)+'.</b> '+esc(o.motivo)+'</div><div class="small kv-a"><b>O que fazer:</b> '+esc(o.acao)+'</div>'+ctx}], vals={};
+  if(o.campo==='fim'){ var sg=o.sugestao||K.limitesTurno(o.dia,o.turno).fim; f.push({k:'data',l:'Data de fim',t:'date',req:1},{k:'hora',l:'Hora de fim',t:'time',req:1,help:'Sugerido: '+(o.sugestaoTxt||'')+'. Confirme com o operador ou o registo de turno.'});
+    vals={data:K.ymd(sg), hora:K.hm(sg)} }
+  else if(o.campo==='motivo'){ var MOT=motivosConhecidos(evs); f.push({k:'mot',l:'Motivo da paragem',t:'select',req:1,o:MOT}) }
+  else if(o.campo==='op'){ f.push({k:'op',l:'Operador',t:'select',req:1,o:A.operadores().map(function(x){ return [x.nome,x.nome] })}) }
+  else if(o.campo==='anular'){ f.push({k:'conf',l:'Confirmo que este registo é repetido e não deve contar',t:'check'}) }
+  f.push({k:'nota',l:'Nota (opcional)',t:'textarea',rows:2,full:1});
+  A.openForm({title:'Corrigir registo · '+K.maqInfo(o.maq).nome+' · '+fdt(o.dia)+' '+(o.hora||''), fields:f, values:vals, ok:'Guardar correção', done:'Correção guardada. Indicadores atualizados.',
+    after:function(box){ if(o.campo!=='anular'){ var b=document.createElement('button'); b.type='button'; b.className='btn ghost'; b.textContent='O valor do SAP está certo'; b.onclick=async function(){ b.disabled=true;
+      try{ await guardarCorr(o, e, {valor:o.valorNum!=null? o.valorNum : o.valor, valorTxt:'(confirmado o valor do SAP)', confirmado:true}); A.closeModal(); A.toast('Confirmado. Ocorrência resolvida.') }catch(err){ b.disabled=false; A.toast('Não foi possível guardar.') } };
+      box.querySelector('.foot').insertBefore(b, $('fcancel')) } },
+    validate:function(v){ if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); if(s==null) return 'Data/hora inválida.'; if(s<=e.s) return 'A hora de fim tem de ser depois do início ('+K.hm(e.s)+').'; if((s-e.s)/3600>14) return 'Mais de 14 h depois do início: confirme a data.' }
+      if(o.campo==='anular' && !v.conf) return 'Confirme que o registo é repetido.' },
+    submit:function(v){ var x={nota:v.nota||''};
+      if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); x.valor=s; x.valorTxt=fdt(v.data)+' '+v.hora+' ('+K.fmtH((s-e.s)/3600)+')' }
+      else if(o.campo==='motivo'){ x.valor=v.mot; x.nome=(motivosConhecidos(evs).filter(function(m){ return m[0]===v.mot })[0]||[])[1]||v.mot; x.valorTxt=x.nome }
+      else if(o.campo==='op'){ x.valor=v.op; x.valorTxt=v.op } else if(o.campo==='anular'){ x.valor='1'; x.valorTxt='anulado' }
+      return guardarCorr(o, e, x) }});
+}
+function motivosConhecidos(evs){ var o={}; evs.forEach(function(e){ if(e.mot) o[e.mot]=e.motNome }); Object.keys(K.TIPO_MOT).forEach(function(z){ if(!o[z]) o[z]=z });
+  return Object.keys(o).sort(function(a,b){ return o[a]<o[b]?-1:1 }).map(function(z){ return [z, o[z]+' ('+z+')'] }) }
+async function guardarCorr(o, e, x){ var wk=wkDe(o.dia);
+  await A.add('kpi_corr', Object.assign({k:o.k, campo:o.campo, original:o.valorNum!=null? o.valorNum : o.valor, originalTxt:o.valor, regra:o.regra, wk:wk, maq:o.maq, dia:o.dia, turno:o.turno, op:e.op||'', of:e.of||'',
+    por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso(), estado:'ativa', periodo:wk}, x));
+  await new Promise(function(r){ setTimeout(r, 60) });   /* a correção nova chega à lista viva */
+  await recalcular(wk); var a=wkAnt(wk); MEM.val[wk]=null; await validarSemana(wk); if(a) MEM.val[a]=null;
+}
+
+/* =====================================================================
+   3) PAINEL INTERATIVO
+   ===================================================================== */
+var DIM={
+  maq:{l:'Máquina', v:function(f){ return f.maq }, n:function(v){ return K.maqInfo(v).nome }, prox:'op'},
+  setor:{l:'Setor', v:function(f){ return K.maqInfo(f.maq).setor }, prox:'maq'},
+  op:{l:'Operador', v:function(f){ return nomeOp(f.op)||'(sem operador)' }, prox:'maq'},
+  cli:{l:'Cliente', v:function(f){ return nomeCli(f.cli)||'(sem cliente)' }, prox:'cort'},
+  cort:{l:'Cortante', v:function(f){ return f.cort||'(sem cortante)' }, prox:'op'},
+  mat:{l:'Material', v:function(f){ return f.matNome||f.mat||'–' }, prox:'of'},
+  of:{l:'OF', v:function(f){ return f.of||'–' }, prox:null},
+  cart:{l:'Cartolina', v:function(f){ return f.cart||'–' }, prox:'maq'},
+  sem:{l:'Semana', v:function(f){ return WK(f.anoSem,f.sem) }, n:function(v){ return 'S'+v.slice(6)+' · '+v.slice(0,4) }, prox:'maq'},
+  mes:{l:'Mês', v:function(f){ return f.ano+'-'+pad(f.mes) }, n:function(v){ return ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][+v.slice(5)-1]+' '+v.slice(0,4) }, prox:'sem'},
+  dia:{l:'Dia', v:function(f){ return f.dia }, n:fdt, prox:'turno'},
+  turno:{l:'Turno', v:function(f){ return f.turno }, n:function(v){ return TN[v]||v }, prox:'op'}};
+var IND=[
+  ['hDisp','Horas disponíveis',0,'h'],['ht','Horas trabalhadas',0,'h'],['tiragem','Tiragem',0,''],['obj','Objetivo',0,''],['uptime','Uptime',0,'/h'],['desvio','Desvio',1,'%'],
+  ['velocidade','Velocidade',0,'/h'],['tms','TMS (min)',0,''],['entradas','N.º entradas',0,''],['lote','Lote médio',0,''],['hParagem','Horas paragem',0,'h'],
+  ['hParNProg','Paragem não prog.',0,'h'],['hAvaria','Horas avaria',0,'h'],['hParProg','Paragem programada',0,'h'],['hManut','Horas manutenção',0,'h']];
+var P={ano:null, per:'sem', mes:null, sem:null, f:{}, g:'maq', ind:'uptime', vista:'tabela', reg:null};
+var CARR={a:null, ok:false, err:''};
+function anosDisp(){ var o={}; idx().forEach(function(x){ o[x.ano]=1 }); return Object.keys(o).map(Number).sort() }
+async function carregarAno(ano){ CARR={a:ano, ok:false}; var L=idx().filter(function(x){ return x.ano===ano || x.ano===ano+1 && x.sem===1 }), F=[];
+  for(var i=0;i<L.length;i+=6){ var r=await Promise.all(L.slice(i,i+6).map(function(x){ return factosSemana(x.id) })); r.forEach(function(f){ F=F.concat(f) }) }
+  CARR={a:ano, ok:true, F:F.filter(function(f){ return f.ano===ano || f.anoSem===ano })}; A.render() }
+function vfmt(k, v){ if(v==null || !isFinite(v)) return '–'; if(k==='desvio') return (v>0?'+':'')+fmt(v*100,1)+'%'; return fmt(v, 0) }
+function noPeriodo(f){ if(P.per==='ano') return f.ano===P.ano; if(P.per==='mes') return f.ano===P.ano && f.mes===P.mes; return f.anoSem===P.ano && f.sem===P.sem }
+function passaFiltros(f, menos){ return Object.keys(P.f).every(function(d){ if(d===menos) return true; var l=P.f[d]; return !l || !l.length || l.indexOf(DIM[d].v(f))>=0 }) }
+/* horas disponíveis só fazem sentido por máquina/setor/tempo e sem filtros de operador, cliente, etc. */
+var DIM_HD={maq:1, setor:1, sem:1, mes:1, dia:1, turno:1};
+function hdisp(grupoDe){ var ok=DIM_HD[P.g] && Object.keys(P.f).every(function(d){ return !P.f[d].length || DIM_HD[d] }); if(!ok) return null;
+  var o={}; horasLista().forEach(function(h){ var wd=h.turno==='N'? K.ymd(K.segDe(h.data,0)+86400) : h.data, p=K.periodo(K.segDe(h.data,0)), ws=K.periodo(K.segDe(wd,0));
+    /* semana das horas disponíveis: o turno da noite de domingo conta na semana seguinte (como o ficheiro "Horas Disponiveis") */
+    var f={maq:h.maq, ano:p.ano, mes:p.mes, anoSem:ws.anoSem, sem:ws.sem, dia:h.data, turno:h.turno};
+    if(!(P.per==='ano'? f.ano===P.ano : P.per==='mes'? (f.ano===P.ano && f.mes===P.mes) : (f.anoSem===P.ano && f.sem===P.sem))) return;
+    if(!passaFiltros(f)) return; var g=grupoDe(f); o[g]=(o[g]||0)+h.disp });
+  return o }
+function grupos(){
+  var F=CARR.F.filter(function(f){ return noPeriodo(f) && passaFiltros(f) }), d=DIM[P.g], G={}, ob=objMap(P.ano);
+  F.forEach(function(f){ var k=d.v(f); (G[k]=G[k]||[]).push(f) });
+  var hd=hdisp(function(f){ return d.v(f) });
+  var rows=Object.keys(G).map(function(k){ var t=K.somar(G[k], ob), ind=K.indicadores(t, hd? hd[k]||0 : null); return {id:k, nome:d.n? d.n(k) : k, ind:ind, n:G[k].length, corr:t.nCorr} });
+  var tot=K.indicadores(K.somar(F, ob), hd? Object.keys(hd).reduce(function(s,k){ return s+hd[k] },0) : null);
+  var ord=P.g==='sem'||P.g==='mes'||P.g==='dia'||P.g==='turno'? function(a,b){ return a.id<b.id?-1:1 } : P.g==='maq'? function(a,b){ return K.MAQ.map(function(m){ return m.id }).indexOf(a.id)-K.MAQ.map(function(m){ return m.id }).indexOf(b.id) } : function(a,b){ return (b.ind[P.ind]||0)-(a.ind[P.ind]||0) };
+  return {rows:rows.sort(ord), tot:tot, F:F};
+}
+function provisorio(){ var wks=idx().filter(function(x){ if(!x.pend) return false; if(P.per==='ano') return x.ano===P.ano; if(P.per==='sem') return x.ano===P.ano && x.sem===P.sem;
+  return CARR.F && CARR.F.some(function(f){ return f.ano===P.ano && f.mes===P.mes && f.anoSem===x.ano && f.sem===x.sem }) });
+  if(!wks.length) return ''; var af={}; wks.forEach(function(x){ (x.afeta||[]).forEach(function(a){ af[a]=1 }) });
+  return '<div class="banner warn"><b>Valores provisórios.</b> '+wks.reduce(function(s,x){ return s+x.pend },0)+' ocorrências por resolver em '+esc(wks.map(function(x){ return x.id }).join(', '))+'. Afetam: '+esc(Object.keys(af).join(', '))+'. <a href="#kpi-sap">Resolver</a></div>' }
+A.register('kpi',{
+  html:function(){
+    var anos=anosDisp(); if(!anos.length) return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção'})+'<div class="empty">Ainda não há dados do SAP. <a href="#kpi-sap">Importar o Excel do SAP</a>.</div>';
+    if(!P.ano || anos.indexOf(P.ano)<0) P.ano=anos[anos.length-1];
+    if(CARR.a!==P.ano){ carregarAno(P.ano).catch(function(e){ CARR={a:P.ano, ok:true, F:[], err:'Não foi possível carregar os dados.'}; A.render() }); return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção'})+'<div class="empty">A carregar '+P.ano+'…</div>' }
+    if(!CARR.ok) return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção'})+'<div class="empty">A carregar '+P.ano+'…</div>';
+    var sems={}, meses={}; CARR.F.forEach(function(f){ if(f.anoSem===P.ano) sems[f.sem]=1; if(f.ano===P.ano) meses[f.mes]=1 });
+    var SL=Object.keys(sems).map(Number).sort(function(a,b){ return a-b }), ML=Object.keys(meses).map(Number).sort(function(a,b){ return a-b });
+    if(!P.sem || SL.indexOf(P.sem)<0) P.sem=SL[SL.length-1]; if(!P.mes || ML.indexOf(P.mes)<0) P.mes=ML[ML.length-1];
+    var G=grupos(), d=DIM[P.g], ativos=Object.keys(P.f).filter(function(k){ return P.f[k]&&P.f[k].length });
+    var vals=function(dk){ var o={}; CARR.F.filter(function(f){ return noPeriodo(f) && passaFiltros(f, dk) }).forEach(function(f){ o[DIM[dk].v(f)]=1 }); return Object.keys(o).sort() };
+    var objU=G.tot.obj;
+    var tabela=A.table(G.rows.concat([{id:'__tot', nome:'Total', ind:G.tot, tot:1}]),[{l:d.l,v:function(x){ return x.tot? '<b>Total</b>' : '<b>'+esc(x.nome)+'</b>'+(x.corr?' <span class="pill info" title="Inclui valores corrigidos na FLOW">corrigido</span>':'') }}]
+      .concat(IND.filter(function(i){ return i[0]!=='hDisp' || G.tot.hDisp!=null }).map(function(i){ return {l:i[1], n:1, v:function(x){ var v=x.ind[i[0]], c='';
+        if(i[0]==='uptime' && x.ind.obj) c=v>=x.ind.obj? 'ok' : 'bad'; if(i[0]==='desvio' && v!=null) c=v>=0? 'ok' : 'bad';
+        return '<span class="mono'+(c?' kp-'+c:'')+'">'+vfmt(i[0], v)+'</span>' }} }))
+      .concat([{l:'',v:function(x){ return x.tot? '' : '<button class="btn sm ghost" data-kreg="'+esc(x.id)+'" title="Ver os registos">Registos</button>' }}]),{click:1, max:500});
+    var grafico='<div class="panel">'+Charts.hbars({rows:G.rows.map(function(x){ var v=x.ind[P.ind]; return {l:x.nome, v:P.ind==='desvio'? (v||0)*100 : v||0, c:P.ind==='uptime'&&x.ind.obj? (v>=x.ind.obj? 'var(--st-good)' : 'var(--st-crit)') : null} }),
+      unit:P.ind==='desvio'?'%':'', dec:0, empty:'Sem valores para este indicador.'})+'</div>';
+    return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção', p:'Escolha o período, filtre e mude o agrupamento. Clique numa linha para descer ao detalhe; "Registos" mostra as linhas da tabela-mãe que compõem o valor.',
+        acts:(S.admin?'<button class="btn" id="kpObj">Objetivos</button>':'')+'<button class="btn primary" id="kpPdf">PDF de produção</button>'})+(Object.keys(objMap(P.ano)).some(function(k){ return objMap(P.ano)[k]>0 })? '' : '<div class="banner">Ainda sem objetivos por máquina para '+P.ano+': o Desvio e o Objetivo ficam vazios. '+(S.admin?'Carregue em "Objetivos".':'Peça ao responsável do FLOW.')+'</div>')+
+      provisorio()+
+      '<div class="filters kp-bar">'+
+        '<select id="kpAno">'+anos.map(function(a){ return '<option'+(a===P.ano?' selected':'')+'>'+a+'</option>' }).join('')+'</select>'+
+        '<div class="kp-seg">'+[['ano','Ano'],['mes','Mês'],['sem','Semana']].map(function(x){ return '<button type="button" class="'+(P.per===x[0]?'on':'')+'" data-kper="'+x[0]+'">'+x[1]+'</button>' }).join('')+'</div>'+
+        (P.per==='mes'? '<select id="kpMes">'+ML.map(function(m){ return '<option value="'+m+'"'+(m===P.mes?' selected':'')+'>'+DIM.mes.n(P.ano+'-'+pad(m))+'</option>' }).join('')+'</select>' : '')+
+        (P.per==='sem'? '<select id="kpSem">'+SL.map(function(s){ return '<option value="'+s+'"'+(s===P.sem?' selected':'')+'>Semana '+s+'</option>' }).join('')+'</select>' : '')+
+        '<label class="small">Agrupar por <select id="kpG">'+Object.keys(DIM).map(function(k){ return '<option value="'+k+'"'+(k===P.g?' selected':'')+'>'+DIM[k].l+'</option>' }).join('')+'</select></label>'+
+        '<label class="small">Filtrar <select id="kpFd"><option value="">+ filtro…</option>'+Object.keys(DIM).filter(function(k){ return k!=='sem'&&k!=='mes' || P.per==='ano' }).map(function(k){ return '<option value="'+k+'">'+DIM[k].l+'</option>' }).join('')+'</select></label>'+
+        '<div class="kp-seg">'+[['tabela','Tabela'],['grafico','Gráfico']].map(function(x){ return '<button type="button" class="'+(P.vista===x[0]?'on':'')+'" data-kvis="'+x[0]+'">'+x[1]+'</button>' }).join('')+'</div>'+
+        (P.vista==='grafico'? '<select id="kpInd">'+IND.map(function(i){ return '<option value="'+i[0]+'"'+(i[0]===P.ind?' selected':'')+'>'+i[1]+'</option>' }).join('')+'</select>' : '')+
+      '</div>'+
+      '<div class="chips kp-chips">'+(ativos.length? ativos.map(function(k){ return P.f[k].map(function(v){ return '<span class="chip on">'+esc(DIM[k].l)+': '+esc(DIM[k].n? DIM[k].n(v) : v)+' <button type="button" data-kfx="'+k+'|'+esc(v)+'" title="Tirar filtro">×</button></span>' }).join('') }).join('')+'<button type="button" class="btn sm ghost" id="kpReset">Repor filtros</button>' : '<span class="small muted">Sem filtros: '+esc(P.per==='ano'? 'ano '+P.ano : P.per==='mes'? DIM.mes.n(P.ano+'-'+pad(P.mes)) : 'semana '+P.sem+' de '+P.ano)+', todas as máquinas.</span>')+'</div>'+
+      '<div id="kpFv"></div>'+
+      A.kpis([{v:vfmt('ht',G.tot.ht)+' h',l:'Horas trabalhadas'},{v:vfmt('tiragem',G.tot.tiragem),l:'Tiragem'},{v:vfmt('uptime',G.tot.uptime),l:'Uptime',s:objU? 'objetivo '+fmt(objU,0)+' ('+vfmt('desvio',G.tot.desvio)+')' : '',cls:G.tot.desvio!=null? (G.tot.desvio>=0?'ok':'warn') : ''},
+        {v:vfmt('entradas',G.tot.entradas),l:'N.º entradas',s:'lote médio '+vfmt('lote',G.tot.lote)},{v:vfmt('hParagem',G.tot.hParagem)+' h',l:'Horas de paragem',s:vfmt('hAvaria',G.tot.hAvaria)+' h de avaria'}])+
+      (P.vista==='grafico'? grafico : tabela)+
+      '<p class="small muted">Rácios (Uptime, Velocidade, TMS, Lote, Objetivo) recalculados a partir dos totais de cada linha, nunca como média de médias. Objetivo de um grupo = média dos objetivos das máquinas pesada pelas horas trabalhadas.'+(G.tot.hDisp==null?' Horas disponíveis só aparecem por máquina, setor ou tempo, sem filtros de operador, cliente, cortante, OF ou cartolina.':'')+'</p>';
+  },
+  bind:function(r){
+    var re=function(){ A.render() };
+    if($('kpAno')) $('kpAno').onchange=function(){ P.ano=+this.value; P.f={}; re() };
+    r.querySelectorAll('[data-kper]').forEach(function(b){ b.onclick=function(){ P.per=b.dataset.kper; if(P.per!=='ano'){ delete P.f.sem; delete P.f.mes } re() } });
+    r.querySelectorAll('[data-kvis]').forEach(function(b){ b.onclick=function(){ P.vista=b.dataset.kvis; re() } });
+    if($('kpMes')) $('kpMes').onchange=function(){ P.mes=+this.value; re() };
+    if($('kpSem')) $('kpSem').onchange=function(){ P.sem=+this.value; re() };
+    if($('kpG')) $('kpG').onchange=function(){ P.g=this.value; re() };
+    if($('kpInd')) $('kpInd').onchange=function(){ P.ind=this.value; re() };
+    if($('kpReset')) $('kpReset').onclick=function(){ P.f={}; re() };
+    r.querySelectorAll('[data-kfx]').forEach(function(b){ b.onclick=function(){ var p=b.dataset.kfx.split('|'), k=p[0], v=p.slice(1).join('|'); P.f[k]=(P.f[k]||[]).filter(function(x){ return x!==v }); re() } });
+    if($('kpFd')) $('kpFd').onchange=function(){ var dk=this.value; if(!dk) return; var o={}; CARR.F.filter(function(f){ return noPeriodo(f) && passaFiltros(f, dk) }).forEach(function(f){ o[DIM[dk].v(f)]=1 });
+      var vs=Object.keys(o).sort(), cur=P.f[dk]||[];
+      $('kpFv').innerHTML='<div class="panel kp-fv"><div class="filters" style="margin:0"><b>'+esc(DIM[dk].l)+'</b><input type="search" id="kpFq" placeholder="Procurar…"><button class="btn sm" id="kpFok">Aplicar</button><button class="btn sm ghost" id="kpFx">Fechar</button></div><div class="chips" id="kpFl">'+
+        vs.slice(0,400).map(function(v){ return '<label class="chip'+(cur.indexOf(v)>=0?' on':'')+'"><input type="checkbox" value="'+esc(v)+'"'+(cur.indexOf(v)>=0?' checked':'')+'>'+esc(DIM[dk].n? DIM[dk].n(v) : v)+'</label>' }).join('')+'</div></div>';
+      $('kpFq').oninput=function(){ var q=A.norm? A.norm(this.value) : this.value.toLowerCase(); $('kpFl').querySelectorAll('label').forEach(function(l){ l.hidden=q && (A.norm? A.norm(l.textContent) : l.textContent.toLowerCase()).indexOf(q)<0 }) };
+      $('kpFl').querySelectorAll('input').forEach(function(i){ i.onchange=function(){ i.parentNode.classList.toggle('on', i.checked) } });
+      $('kpFx').onclick=function(){ $('kpFv').innerHTML=''; $('kpFd').value='' };
+      $('kpFok').onclick=function(){ P.f[dk]=[].filter.call($('kpFl').querySelectorAll('input'),function(i){ return i.checked }).map(function(i){ return i.value }); re() } };
+    /* clique numa linha: filtra por esse valor e desce para o agrupamento seguinte */
+    A.bindRows(r, function(id){ if(id==='__tot') return; var d=DIM[P.g]; P.f[P.g]=[id]; if(d.prox) P.g=d.prox; else return registos(id); re() });
+    r.querySelectorAll('[data-kreg]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); registos(b.dataset.kreg) } });
+    if($('kpPdf')) $('kpPdf').onclick=janelaPdf;
+    if($('kpObj')) $('kpObj').onclick=objetivos;
+  }
+});
+/* objetivos por máquina e ano (Fls/h ou Unid/h), em config/kpi.obj[ano] */
+function objetivos(){ var ano=P.ano, c=A.cfg('kpi'), cur=((c.obj||{})[ano])||{};
+  A.openForm({title:'Objetivos '+ano, intro:'Uptime objetivo de cada máquina, definido no início do ano. Os totais por setor usam a média pesada pelas horas trabalhadas.', values:cur,
+    fields:K.MAQ.map(function(m){ return {k:m.id, l:m.nome+' · '+m.setor, t:'number'} }), ok:'Guardar',
+    submit:function(v){ var o=Object.assign({}, c.obj||{}), x={}; K.MAQ.forEach(function(m){ if(+v[m.id]>0) x[m.id]=+v[m.id] }); o[ano]=x; return A.put('config','kpi',Object.assign({}, A.clean(c), {obj:o})) }}) }
+/* registos que compõem um valor (linhas da tabela-mãe), com as correções assinaladas */
+function registos(gid){ var d=DIM[P.g], L=grupos().F.filter(function(f){ return d.v(f)===gid }).sort(function(a,b){ return a.dia<b.dia?-1 : a.dia>b.dia?1 : a.turno<b.turno?-1:1 });
+  A.showModal('<h2>'+esc(d.l)+': '+esc(d.n? d.n(gid) : gid)+'</h2><p class="muted" style="margin:0">'+L.length+' linhas da tabela-mãe (máquina × dia × turno × operador × OF). "corrigido" = inclui valores alterados na FLOW.</p>'+
+    A.table(L.map(function(f,i){ return Object.assign({id:String(i)}, f) }),[{l:'Dia',v:function(f){ return '<span class="mono small">'+fdt(f.dia)+'</span><div class="small muted">'+esc((TN[f.turno]||'').split(' ')[0])+'</div>' }},
+      {l:'Máquina',v:function(f){ return esc(K.maqInfo(f.maq).nome) }},{l:'Operador',v:function(f){ return '<span class="small">'+esc(nomeOp(f.op)||'–')+'</span>' }},
+      {l:'OF',v:function(f){ return '<span class="mono small">'+esc(f.of)+'</span><div class="small muted">'+esc(nomeCli(f.cli))+'</div>' }},{l:'Cortante',v:function(f){ return '<span class="small">'+esc(f.cort||'–')+'</span>' }},
+      {l:'Horas trab.',n:1,v:function(f){ return fmt(f.ht,2) }},{l:'Setup',n:1,v:function(f){ return fmt(f.setup,2) }},{l:'Paragens',n:1,v:function(f){ return fmt(f.avaria+f.falta+f.probTroc+f.parNProd+f.parProd+f.manut,2) }},
+      {l:'Qtd saída',n:1,v:function(f){ return fmt(f.qOut,0) }},{l:'',v:function(f){ return f.nCorr? '<span class="pill info">corrigido</span>' : '' }}],{max:600})+
+    '<div class="foot"><button class="btn primary" id="krX">Fechar</button></div>', function(){ $('krX').onclick=A.closeModal }) }
+
+/* =====================================================================
+   4) PDF HABITUAL DE PRODUÇÃO (igual a "Wss_aaaa Indicadores de Produção.pdf")
+   ===================================================================== */
+var LIBS=['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
+function loadJs(u){ return new Promise(function(res,rej){ var s=document.createElement('script'); s.src=u; s.onload=res; s.onerror=rej; document.head.appendChild(s) }) }
+function janelaPdf(){
+  var sems={}; (CARR.F||[]).forEach(function(f){ if(f.anoSem===P.ano) sems[f.sem]=1 }); var SL=Object.keys(sems).map(Number).sort(function(a,b){ return a-b });
+  A.openForm({title:'PDF de produção', intro:'Mesma estrutura do relatório semanal: Acumulado do ano, Análise mensal e Análise semanal, por máquina e setor. Os valores são os do painel (com as correções validadas).',
+    values:{sem:P.per==='sem'? P.sem : SL[SL.length-1], resp:A.cfg('kpi').responsavel||''},
+    fields:[{k:'sem',l:'Semana do relatório',t:'select',req:1,o:SL.map(function(s){ return [s,'Semana '+s+' de '+P.ano] })},{k:'resp',l:'Responsável (rodapé)',t:'text'}],
+    ok:'Gerar PDF', done:'PDF gerado.', submit:function(v){ return gerarPdf(P.ano, +v.sem, v.resp) }});
+}
+/* período do relatório: acumulado = ano até ao fim da semana; mês = mês do fim da semana (até ao fim da semana); semana */
+function blocosPdf(ano, sem){
+  var F=CARR.F, ob=objMap(ano), fimSem=F.filter(function(f){ return f.anoSem===ano && f.sem===sem }).reduce(function(m,f){ return f.diaCal>m? f.diaCal : m },''), mes=+fimSem.slice(5,7)||1;
+  var ate=function(f){ return f.anoSem<ano || (f.anoSem===ano && f.sem<=sem) };
+  var hd=function(filtro){ var o={}; horasLista().forEach(function(h){ var wd=h.turno==='N'? K.ymd(K.segDe(h.data,0)+86400) : h.data, ws=K.periodo(K.segDe(wd,0)), p=K.periodo(K.segDe(h.data,0));
+    var f={ano:p.ano, mes:p.mes, anoSem:ws.anoSem, sem:ws.sem, cal:{anoSem:p.anoSem, sem:p.sem}}; if(filtro(f)) o[h.maq]=(o[h.maq]||0)+h.disp }); return o };
+  /* como no ficheiro Horas Disponiveis: a semana desloca o turno da noite de domingo; o acumulado e o mês cortam pela semana do calendário */
+  var ateC=function(f){ return ate(f.cal) };
+  return [
+    {t:'Acumulado '+ano, tir:'Tiragem Total', desvio:1, cols:K.relatorio(F, function(f){ return f.ano===ano && ate(f) }, hd(function(f){ return f.ano===ano && ateC(f) }), ob)},
+    {t:'Analise Mensal', n:String(mes), tir:'Tiragem Mensal', cols:K.relatorio(F, function(f){ return f.ano===ano && f.mes===mes && ate(f) }, hd(function(f){ return f.ano===ano && f.mes===mes && ateC(f) }), ob)},
+    {t:'Analise Semanal', n:String(sem), tir:'Tiragem Semanal', cols:K.relatorio(F, function(f){ return f.anoSem===ano && f.sem===sem }, hd(function(f){ return f.anoSem===ano && f.sem===sem }), ob)}];
+}
+var LIN=[['hDisp','Horas Disponiveis'],['ht','Horas trabalhadas'],['tiragem',null],['obj','Objectivo'],['uptime','Uptime'],['desvio','Desvio %'],['velocidade','Velocidade'],['tms','TMS(m)'],['entradas','Nº Entradas'],['lote','Lote Medio'],
+  ['hParagem','Horas paragem'],['hParNProg','Horas Paragem Ñ Prog.'],['hAvaria','Horas Avaria'],['hParProg','Horas Paragem Programada'],['hManut','Horas Manutenção']];
+function cor(v){ var s=getComputedStyle(document.documentElement).getPropertyValue(v).trim()||'#888888'; var m=s.match(/^#([0-9a-f]{6})$/i); if(m) return [parseInt(m[1].slice(0,2),16),parseInt(m[1].slice(2,4),16),parseInt(m[1].slice(4,6),16)];
+  m=s.match(/^#([0-9a-f]{3})$/i); if(m) return m[1].split('').map(function(c){ return parseInt(c+c,16) }); return [136,136,136] }
+/* números como no relatório: espaço nos milhares também com 4 algarismos (4 808) */
+function milhar(v){ return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g,' ') }
+var COR_SETOR={'Cortadora':'--st-crit','Impressão':'--c-man','Corte e Vinco':'--c-cv','Colagem':'--c-ofi','Contracolagem':'--c-emb'};
+async function gerarPdf(ano, sem, resp){
+  if(!(window.jspdf&&window.jspdf.jsPDF)) await loadJs(LIBS[0]);
+  var B=blocosPdf(ano, sem), pend=idx().filter(function(x){ return x.pend && x.ano===ano && x.sem<=sem });
+  var nl=B.reduce(function(s,b){ return s+LIN.length-(b.desvio?0:1)+1+(b.n?1:0) },0)+1;
+  var doc=new window.jspdf.jsPDF({orientation:'l', unit:'mm', format:'a4', compress:true}), M=8, W=297-2*M, x0=M, y=M, lw=36, n=B[0].cols.length, cw=(W-lw)/n, rh=Math.min(4.3,(210-2*M-11-8-3*2.5)/nl);
+  var txt=cor('--fg'), mut=cor('--muted'), linha=cor('--line'), ok=cor('--st-good'), mau=cor('--st-crit'), cinza=cor('--mute-soft');
+  try{ var img=await new Promise(function(res){ var i=new Image(); i.onload=function(){ var c=document.createElement('canvas'); c.width=i.width; c.height=i.height; c.getContext('2d').drawImage(i,0,0); res(c.toDataURL('image/png')) }; i.onerror=function(){ res(null) }; i.src='assets/logo.png' });
+    if(img) doc.addImage(img,'PNG',x0,y,28,8) }catch(e){}
+  doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor.apply(doc, txt); doc.text('Indicadores de Produção · Semana '+sem+' de '+ano, x0+34, y+5.5);
+  if(pend.length){ doc.setFontSize(8); doc.setTextColor.apply(doc, mau); doc.text('Valores provisórios: '+pend.reduce(function(s,x){ return s+x.pend },0)+' ocorrências por resolver ('+pend.map(function(x){ return 'S'+x.sem }).join(', ')+')', x0+W, y+5.5, {align:'right'}) }
+  y+=11;
+  /* faixa dos setores */
+  var setores=[]; B[0].cols.forEach(function(c,i){ var l=setores[setores.length-1]; if(l && l.s===c.setor) l.n++; else setores.push({s:c.setor, i:i, n:1}) });
+  setores.forEach(function(s){ doc.setFillColor.apply(doc, cor(COR_SETOR[s.s]||'--c-ind')); doc.rect(x0+lw+s.i*cw, y, s.n*cw, rh, 'F'); doc.setTextColor(255,255,255); doc.setFontSize(7);
+    var lb=s.s; while(doc.getTextWidth(lb)>s.n*cw-1 && doc.getFontSize()>4.5) doc.setFontSize(doc.getFontSize()-.5); doc.text(lb, x0+lw+(s.i+s.n/2)*cw, y+rh-1, {align:'center'}) });
+  y+=rh;
+  B.forEach(function(b){
+    if(b.n){ doc.setTextColor.apply(doc, txt); doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.text(b.t, x0+1, y+rh-1); y+=rh }
+    /* cabeçalho do bloco */
+    doc.setFillColor.apply(doc, cor('--c-ind')); doc.rect(x0, y, W, rh, 'F'); doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(7);
+    doc.text(b.n||b.t, x0+lw/2, y+3, {align:'center'}); b.cols.forEach(function(c,i){ doc.text(c.nome, x0+lw+(i+.5)*cw, y+3, {align:'center'}) }); y+=rh;
+    LIN.forEach(function(l, li){ if(l[0]==='desvio' && !b.desvio) return;
+      if(li%2===0){ doc.setFillColor.apply(doc, cinza); doc.rect(x0, y, W, rh, 'F') }
+      doc.setTextColor.apply(doc, txt); doc.setFont('helvetica','bold'); doc.setFontSize(6.5); doc.text(l[1]||b.tir, x0+lw-1.5, y+3, {align:'right'});
+      b.cols.forEach(function(c,i){ var v=c.ind[l[0]], s=v==null||!isFinite(v)? '' : l[0]==='desvio'? fmt(v*100,2)+'%' : milhar(v);
+        if(c.total && (l[0]==='velocidade'||l[0]==='tms')){ doc.setFillColor.apply(doc, cor('--fg')); doc.rect(x0+lw+i*cw+.2, y+.2, cw-.4, rh-.4, 'F'); return }
+        doc.setFont('helvetica', l[0]==='uptime'||c.total? 'bold' : 'normal');
+        if(l[0]==='uptime' && c.ind.obj){ doc.setTextColor.apply(doc, v>=c.ind.obj? ok : mau) } else doc.setTextColor.apply(doc, txt);
+        doc.text(s, x0+lw+(i+.5)*cw, y+3, {align:'center'}) });
+      doc.setDrawColor.apply(doc, linha); doc.setLineWidth(.1); doc.line(x0, y+rh, x0+W, y+rh); y+=rh });
+    y+=2.5 });
+  doc.setFontSize(7); doc.setFont('helvetica','normal'); doc.setTextColor.apply(doc, mut);
+  doc.text('Responsavel: '+(resp||''), x0, 210-M); doc.text(new Date().toLocaleDateString('pt-PT'), x0+W, 210-M, {align:'right'});
+  doc.text('Gerado no FLOW a partir do SAP'+(A.list('kpi_corr').some(function(c){ return c.estado!=='anulada' && +c.wk.slice(0,4)===ano })?' com as correções validadas pelos supervisores':'')+'.', x0+W/2, 210-M, {align:'center'});
+  doc.save('W'+pad(sem)+'_'+ano+' Indicadores de Produção.pdf');
+  if(resp && resp!==(A.cfg('kpi').responsavel||'') && S.admin){ try{ await A.put('config','kpi',Object.assign({}, A.clean(A.cfg('kpi')), {responsavel:resp})) }catch(e){} }
+}
+
+window.KPI={gerarPdf:gerarPdf, recalcular:recalcular, validarSemana:validarSemana, blocosPdf:blocosPdf, grupos:grupos, P:P, carr:function(){ return CARR }, MEM:MEM, prepararImport:prepararImport, gravarImport:gravarImport, juntar:juntar};
+})();

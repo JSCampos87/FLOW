@@ -45,7 +45,7 @@ A navegação usa apenas `#nome` (sem barras), por compatibilidade com o claude.
 | Qualidade (`qualidade`) | `incidencias`, `fornecedores`, `cartolina` | Auditorias PCM |
 | Manutenção (`manutencao`) | — | — |
 | Oficina Técnica (`oficina`) | — | 2 por ligar |
-| Indicadores (`indicadores`) | `painel`, `ind-qualidade` | — |
+| Indicadores (`indicadores`) | `kpi`, `kpi-sap`, `kpi-horas`, `painel`, `ind-qualidade` | `kpi_horas`, `kpi_corr`, `kpi_idx`, `kpi_imp` (+ `kpi_sem`, `kpi_fac` lidos a pedido) |
 
 ## Coleções de dados
 
@@ -126,7 +126,7 @@ A migração dos dados atuais faz-se exportando cada coleção (no claude.ai ou 
 | Login Microsoft + offline | `js/store.js`, `firestore.rules`, `sw.js` | — | Ver `docs/SEGURANCA.md`. |
 
 Rotas com parâmetro: `App.registerPrefix('of-', vista)` e `App.routeArg()` dentro da vista.
-Indicadores (gráficos de tendência, OEE por período, etc.) ficam a cargo do módulo de Indicadores.
+Indicadores (gráficos de tendência, OEE por período, etc.) ficam a cargo do módulo de Indicadores. Indicadores de produção a partir do SAP (registo de horas, importação, correções, painel e PDF): ver `docs/INDICADORES.md`.
 
 ## Impressão — apps do supervisor integradas (nov. 2026)
 

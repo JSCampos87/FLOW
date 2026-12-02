@@ -1,0 +1,146 @@
+# Indicadores de produção
+
+Código: `js/kpi-core.js` (cálculo, sem interface; corre no browser e em Node) e `js/modules/kpi.js` (ecrãs e PDF).
+Origem das regras: `BD!_2026.xlsx` (folhas "SAP Document Export", "Tab aux", "Pressupostos"), `Explicação Calculo de indicadores.pdf`, `Horas Disponiveis_2026.xlsx` e o PDF semanal `Wss_2026 Indicadores de Produção.pdf` (pasta Produção - PM › 01 - KPI's › 04 - 2026).
+
+## Percurso
+
+1. **Registo de horas** (`#kpi-horas`): o supervisor escolhe a data e o turno e preenche:
+   - as horas disponíveis de cada máquina;
+   - as horas de cada operador.
+2. **Importar SAP** (`#kpi-sap`): carrega-se o Excel "Document Export". O FLOW faz o resto:
+   - normaliza as linhas e divide-as por semana;
+   - junta-as ao que já existia;
+   - mostra o resumo: período, linhas, novos, alterados, iguais, retirados e correções afetadas;
+   - grava, recalcula e valida;
+   - abre a janela das incongruências.
+3. **Corrigir**: em cada ocorrência, o botão "Corrigir" abre a linha com os registos à volta. Fica guardado em `kpi_corr`:
+   - o valor original do SAP;
+   - o valor corrigido;
+   - quem corrigiu e quando.
+
+   A semana é recalculada e validada outra vez.
+4. **Painel** (`#kpi`):
+   - período (ano, mês ou semana), filtros combinados e agrupamento por qualquer dimensão;
+   - um clique numa linha filtra por esse valor e desce ao nível seguinte;
+   - "Registos" mostra as linhas da tabela-mãe;
+   - alterna entre tabela e gráfico.
+5. **PDF de produção**: Acumulado do ano, Análise mensal e Análise semanal, como o relatório semanal. Usa as mesmas funções do painel (`KPICore.relatorio`).
+
+O histórico grande (`BD!_2026.xlsx`, ~180 MB) não cabe no browser. Primeiro corre-se `node scripts/kpi_preparar.mjs "<BD!_2026.xlsx>"`, que grava `data/kpi_2026_W01-W08.json.gz`, … (fora do Git). Depois importa-se cada ficheiro no mesmo ecrã.
+
+Futuro (SAP Fiori): a extração deve produzir as mesmas colunas, ou chamar diretamente `KPICore.normalizar(linhas, cabeçalhos)`. O resto do processo é igual: `comparar`, `validar`, `factos` e `relatorio`.
+
+## Colunas do SAP usadas
+
+A tabela-mãe da BD é a folha "SAP Document Export". O FLOW procura as colunas pelo nome do cabeçalho.
+
+| Cabeçalho | Uso |
+|---|---|
+| Ordem | OF. A chave de cada registo junta a máquina, a data e hora ao segundo, o evento, a OF e o n.º de ordem do repetido. O Document Export não traz o n.º de documento SAP. |
+| Centro trabalho | A máquina é o código entre parênteses, por exemplo `(XL105)`. |
+| Evento | Código entre parênteses. Só 08 Preparação, 01 Iniciar e 02 Parar contam tempo. |
+| Motivo | Código Z. O tipo de paragem vem da tabela "Tab aux". |
+| Qtd saída | Tiragem. |
+| Data, Hora | Instante do evento. |
+| Operador | Nome e n.º entre parênteses. |
+| Nome do cliente, Cortante, Tipo de cartolina, Material (OF), Denominação | Dimensões do painel. O **cortante** é a coluna "Cortante" (por exemplo `C_S3231AM01_EcoPack…`). |
+
+## Cálculo (igual às colunas U..AL da BD)
+
+### Tempos e paragens
+
+- **Duração:** cada evento de tempo dura até ao evento de tempo seguinte da mesma máquina.
+  - Se o seguinte cai noutro dia, conta-se *hora seguinte + 24 − hora*, mesmo que passem vários dias (regra da BD).
+  - Dois eventos de tempo no mesmo segundo recebem ambos a soma do grupo (SUMIFS da BD). A regra "evento-duplicado" avisa o supervisor.
+- **Manutenção:** OF de 4000000 a 4999999, ou motivo do tipo 4.
+- **Sem tempo:** motivo do tipo 0 (fim de turno, interrupção, projeto). Não conta.
+- **Aprovação:** OF de 3000000 a 3999999, ou motivo do tipo 3 (refeição) ou 5 (aprovação/ensaio).
+- **Setup:** evento Preparação ou motivo do tipo 2, sem manutenção nem aprovação.
+- **Horas trabalhadas** = duração − sem tempo − aprovação − manutenção.
+- **Paragem não programada** = avarias (7) + faltas (8) + trocas (6) + problemas (9) + paragens não produtivas (1).
+- **Paragem programada** = paragens produtivas (10: fim de OF, manutenção diária) + manutenção.
+- **Horas de paragem** = não programada + programada.
+
+### Indicadores
+
+- **Uptime** = tiragem ÷ horas trabalhadas.
+- **Velocidade** = tiragem ÷ horas em "Iniciar".
+- **TMS (min)** = horas de setup × 60 ÷ n.º de entradas.
+- **N.º de entradas** = OF distintas da máquina no período.
+- **Lote médio** = tiragem ÷ entradas.
+- **Desvio** = uptime ÷ objetivo − 1.
+
+### Totais e agrupamentos
+
+- **TOTAL do setor (3B)** soma as parcelas; os rácios calculam-se sobre essas somas.
+- **Objetivo do total:** média dos objetivos das máquinas, pesada pelas horas trabalhadas.
+- **Velocidade e TMS:** sem total.
+- **Em qualquer agrupamento do painel** aplica-se a mesma regra: os rácios recalculam-se a partir dos totais do numerador e do denominador.
+
+### Semana, mês e turnos
+
+- **Semana e mês:** os do dia de calendário de cada evento, `WEEKNUM(data;2)` como a coluna W.
+- **Horas disponíveis:**
+  - na semana, o turno da noite de domingo conta na semana seguinte, como em `Horas Disponiveis_2026.xlsx`;
+  - no acumulado e no mês, corta-se pela semana do calendário;
+  - assim batem com o PDF.
+- **Turnos:**
+  - manhã 06–14, tarde 14–22, noite 22–06;
+  - o turno da noite pertence ao dia em que começa;
+  - o que acontece depois das 00:00 conta no dia de calendário seguinte para semana e mês, como na BD.
+
+### Horas: três valores separados
+
+- **Horas disponíveis** (supervisor, por máquina e turno): só no relatório e no painel por máquina, setor ou tempo.
+- **Horas dos operadores** (supervisor): análise por operador e registo de horas.
+- **Horas trabalhadas** (SAP, calculadas): denominador do Uptime.
+
+## Regras de validação (`KPICore.REGRAS`)
+
+| id | Quando | O que se pede |
+|---|---|---|
+| `fim-turno` | Um evento de tempo continua mais de 30 min (`config/kpi.tolFimMin`) depois do fim do turno, ou ficou aberto quando já há dados depois do turno. | Confirmar a hora de fim. Sugere-se o fim do horário previsto, ou início + horas disponíveis registadas. |
+| `parar-sem-motivo` | "Parar" sem motivo, durante 15 min ou mais. | Escolher o motivo. |
+| `sem-operador` | Registo sem operador. | Indicar o operador. |
+| `evento-duplicado` | Dois eventos de tempo no mesmo segundo na mesma máquina. | Anular o repetido. |
+| `sem-horas` | Produção num turno que, no registo de horas desse dia, não tem horas disponíveis para a máquina. | Rever o registo de horas. |
+| `corr-orfa` | Uma correção cujo registo já não vem na nova extração. | Anular a correção, se o SAP já foi corrigido. |
+
+Para acrescentar um exemplo novo: `KPICore.regra({id, nome, afeta:[indicadores], verificar(ctx) → [{k, campo, valor, motivo, acao, sugestao, sugestaoTxt}]})`.
+- `ctx` tem `eventos`, `seg` (segmentos com `dur`, `nx`, `e`), `horas`, `corr` e `maxS`.
+- Campos já corrigíveis no ecrã: `fim`, `motivo`, `op`, `anular`.
+- Para outro campo: acrescentar o caso em `aplicarCorrecoes` e em `corrigir()`, em `kpi.js`.
+- Uma ocorrência fica resolvida quando existe uma correção ativa com a mesma chave e o mesmo campo, ou quando se confirma que o valor do SAP está certo.
+
+## Dados (Firebase)
+
+**Vivos**, carregados com a app:
+- `kpi_horas`: um documento por data e turno.
+- `kpi_corr`: correções.
+- `kpi_idx`: um documento por semana, com a versão e as ocorrências pendentes.
+- `kpi_imp`: registo das importações.
+
+**Pesados**, lidos só quando preciso e guardados no IndexedDB do browser:
+- `kpi_sem/<ano>-W<ss>`: eventos em gzip+base64, cerca de 280 KB por semana.
+- `kpi_fac/<ano>-W<ss>`: tabela-mãe da semana com as correções, cerca de 50 KB.
+
+Escrita com a permissão **producao** ("Indicadores de produção"), dada pelo master em Utilizadores. Está espelhada em `firestore.rules` (`kpi()`).
+
+## Conferência com o PDF W47_2026
+
+Testes feitos com `BD!_2026.xlsx` e `Horas Disponiveis_2026.xlsx`. Quase todos os valores das 12 máquinas coincidem com o PDF em todas as linhas. As diferenças conhecidas:
+
+1. **TOTAL 3B de tiragem no PDF:** conta a R908 (Impressão) e a B145 (Corte e Vinco) duas vezes. O Uptime do total está certo. O FLOW mostra a soma correta.
+2. **Entradas da BMASTER e da BVISION:** no mês e na semana do PDF estão trocadas entre colunas. O Lote médio do PDF usa os valores certos.
+3. **Acumulado e mês:** o FLOW usa os dados atuais da BD (até 27/11). O PDF foi feito a 23/11, por isso alguns segmentos abertos nesse dia mudaram (BMASTER em novembro).
+4. **B104, semana 47:** 1 h. Uma refeição numa ordem de manutenção (OF 4xxxxxx) conta como manutenção no FLOW; na BD não contou, porque a OF estava como texto.
+5. **Lote médio do TOTAL 3B no PDF:** não é tiragem ÷ entradas. O FLOW usa tiragem ÷ entradas. Confirmar a fórmula.
+
+## Por confirmar
+
+- Barra de cores no fundo do PDF (verde/amarelo/vermelho por máquina): critério desconhecido; não foi reproduzida.
+- Horário dos turnos (06–14, 14–22, 22–06) e as 8 h de referência quando não há horas registadas.
+- Horas disponíveis da máquina com vários operadores: hoje introduz-se à mão (normalmente 8 h por turno), não a soma dos operadores.
+- Intervalo entre eventos de mais de um dia (fim de semana): o FLOW faz como a BD (+24 h no máximo). A regra `fim-turno` assinala estes casos.
+- Objetivos por máquina: ficam em `config/kpi.obj[ano]` (Indicadores de produção › Objetivos, só master). Não ficam no código porque o site é público.

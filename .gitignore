@@ -11,3 +11,7 @@ __pycache__/
 # Excel com dados da empresa (listas de artigos, preços): importam-se pela app, nunca vão para o GitHub
 *.xlsx
 *.xls
+
+# Histórico do SAP preparado para os indicadores (scripts/kpi_preparar.mjs): dados da empresa
+data/*.gz
+data/kpi_*

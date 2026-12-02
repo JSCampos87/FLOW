@@ -31,11 +31,13 @@ service cloud.firestore {
     // ---------- coleções com permissão própria (iguais a COLCAP em js/core.js) ----------
     function qual(col) { return col in ['flow_incidencias', 'flow_recfor', 'flow_ensaios', 'flow_cartolinactrl', 'flow_cartolinas']; }
     function emb(col) { return col.matches('flow_emb_.*'); }
+    function kpi(col) { return col.matches('flow_kpi_.*'); }
     function altera(col) {
-      return (qual(col) && cap('qualidade')) || (emb(col) && cap('embalamento')) || (!qual(col) && !emb(col) && escreve());
+      return (qual(col) && cap('qualidade')) || (emb(col) && cap('embalamento')) || (kpi(col) && cap('producao'))
+        || (!qual(col) && !emb(col) && !kpi(col) && escreve());
     }
     function elimina(col) {
-      return master() || (escreve() && nivel() == 'gestor' && altera(col)) || (qual(col) && cap('qualidade')) || (emb(col) && cap('embalamento'));
+      return master() || (escreve() && nivel() == 'gestor' && altera(col)) || (qual(col) && cap('qualidade')) || (emb(col) && cap('embalamento')) || (kpi(col) && cap('producao'));
     }
 
     // ---------- utilizadores: cada um cria a sua conta "pendente"; só o master dá nível e permissões ----------

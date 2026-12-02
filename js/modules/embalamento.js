@@ -564,35 +564,61 @@ function imprimirForm(E){
     submit:function(v){ var ts=TURNOS.filter(function(t){ return v[t[0]] }).map(function(t){ return t[0] }); imprimirPlano(E, planos.filter(function(p){ return p.data>=v.de && p.data<=v.ate }), ts, v.specs); return Promise.resolve() }});
 }
 function dataLonga(d){ var s=new Date(d+"T12:00:00").toLocaleDateString("pt-PT",{weekday:"long",day:"numeric",month:"long",year:"numeric"}); return s.charAt(0).toUpperCase()+s.slice(1) }
+/* folha A4 horizontal por turno: uma coluna por equipa (como o quadro do plano), cada OF num cartão com a cor da OF,
+   pela ordem do plano, com hora prevista, quantidades, specs e caixa para marcar. Cores dos tokens do FLOW. */
 function imprimirPlano(E, planos, ts, comSpecs){
-  var L=E.mapa.linhas.map(function(r){ return r.data }).sort(), X=A.get('emb_planos',E.xid)||{}, todos=jobs(E.mapa, L[0], L[L.length-1], X.split), byK={}; todos.forEach(function(j){ byK[j.k]=j });
+  var L=E.mapa.linhas.map(function(r){ return r.data }).sort(), X=A.get('emb_planos',E.xid)||{}, todos=jobs(E.mapa, L[0], L[L.length-1], X.split), byK={};
+  corOFs(todos); todos.forEach(function(j){ byK[j.k]=j });
   var hora=function(ini, min){ var t=(ini*60+min)%1440; return ('0'+Math.floor(t/60)).slice(-2)+':'+('0'+Math.round(t%60)).slice(-2) };
-  var INI={t1:6, t2:14, t3:22}, folhas=[];
+  var INI={t1:6, t2:14, t3:22}, COR_T={t1:'var(--s1)', t2:'var(--s3)', t3:'var(--s5)'}, folhas=[];
   planos.sort(function(a,b){ return a.data<b.data?-1:1 }).forEach(function(p){ var cap=p.cap||capCfg();
     TURNOS.filter(function(t){ return ts.indexOf(t[0])>=0 }).forEach(function(t){ var cs=(p.turnos[t[0]]||[]).filter(function(c){ return (c.jobs||[]).length }); if(!cs.length) return;
-      var gente=(p.gente&&p.gente[t[0]])||[];
-      var eq=cs.map(function(c,ci){ var segs=segsDe(c,byK), cc=capC(c,cap), tot=segs.length? segs[segs.length-1].fim : 0;
-        var nome=c.cais? 'Cais'+(c.pessoa?' · '+c.pessoa:'') : 'Equipa '+(cs.filter(function(x){ return !x.cais }).indexOf(c)+1)+' · '+c.n+' pessoa'+(c.n>1?'s':'');
-        var linhas=segs.map(function(x,i){ var j=x.j, s=j.s||{}, sp=[]; if(comSpecs && temSpec(s)){ if(s.macosBase||s.camadas) sp.push((s.macosBase||'?')+'×'+(s.camadas||'?')+' maços'); if(s.unMaco) sp.push(fmt(s.unMaco,0)+'/maço'); if(s.alturaPalete) sp.push(fmt(s.alturaPalete,0)+' mm'); if(s.palete) sp.push(s.palete); if(s.cantoneiras) sp.push('cantoneiras'); if(s.tampo) sp.push('tampo madeira'); if(s.retratil) sp.push('retrátil'); if(s.separacao) sp.push(s.separacao) }
-          var late=x.fim>cc && !j.fin;
-          return '<tr class="'+(late?'late':'')+(j.fin?' fin':'')+'"><td class="n">'+(i+1)+'</td><td class="h">'+hora(INI[t[0]],x.ini)+'–'+hora(INI[t[0]],x.fim)+'</td><td><b>'+esc(j.r.of||'MM '+j.r.mm)+'</b>'+(j.base?'<br><small>parte</small>':'')+'</td><td>'+esc(j.r.cliente||'–')+'</td>'+
-            '<td>'+esc((j.desc||'').slice(0,46))+'<br><small>MM '+esc(j.r.mm)+(comSpecs&&!temSpec(s)?' · sem specs':'')+'</small>'+(sp.length?'<br><small>'+esc(sp.join(' · '))+'</small>':'')+'</td>'+
-            '<td class="q">'+(j.r.qtd!=null?fmt(j.r.qtd,0):'–')+'</td><td class="q">'+(j.pal!=null?fmt(j.pal,0):'–')+'</td><td class="q">'+hm(x.t)+'</td><td class="ok">'+(j.fin?'✓':'☐')+'</td></tr>' }).join('');
-        return '<section class="eq"><h3>'+esc(nome)+'<span>'+hm(tot)+' de trabalho · '+hm(cc)+' disponíveis'+(tot>cc?' · <b>passa '+hm(tot-cc)+' do turno</b>':'')+'</span></h3>'+
-          '<table><thead><tr><th>#</th><th>Hora</th><th>OF</th><th>Cliente</th><th>Artigo / embalamento</th><th>Qtd</th><th>Pal.</th><th>Tempo</th><th>Feito</th></tr></thead><tbody>'+linhas+'</tbody></table></section>' }).join('');
-      folhas.push('<div class="folha"><header><div><h1>Plano de embalamento</h1><p>'+esc(dataLonga(p.data))+'</p></div><div class="t"><b>'+esc(t[1])+'</b><span>'+esc(t[2])+'</span></div></header>'+
-        (gente.length?'<p class="gente"><b>No turno:</b> '+esc(gente.join(', '))+'</p>':'')+eq+
-        '<footer><span>Hora prevista a partir do início do turno, pela ordem da lista. Linha a sombreado = passa do fim do turno.</span><span>Notas: ____________________________________________</span></footer></div>') }) });
+      var gente=(p.gente&&p.gente[t[0]])||[], nOF=0, nLate=0;
+      var cols=cs.map(function(c){ var segs=segsDe(c,byK), cc=capC(c,cap), tot=segs.length? segs[segs.length-1].fim : 0, pct=cc? tot/cc*100 : 0;
+        var nome=c.cais? 'Cais' : 'Equipa '+(cs.filter(function(x){ return !x.cais }).indexOf(c)+1), sub=c.cais? (c.pessoa||'') : c.n+' pessoa'+(c.n>1?'s':'');
+        var barra=pct>100? 'var(--st-crit)' : pct>85? 'var(--st-warn)' : 'var(--st-good)';
+        var cards=segs.map(function(x,i){ var j=x.j, sx=j.s||{}, sp=[]; nOF++;
+          if(comSpecs && temSpec(sx)){ if(sx.macosBase||sx.camadas) sp.push((sx.macosBase||'?')+'×'+(sx.camadas||'?')+' maços'); if(sx.unMaco) sp.push(fmt(sx.unMaco,0)+'/maço'); if(sx.alturaPalete) sp.push(fmt(sx.alturaPalete,0)+' mm'); if(sx.palete) sp.push(sx.palete) }
+          var tags=[]; if(comSpecs && sx.cantoneiras) tags.push('Cantoneiras'); if(comSpecs && sx.tampo) tags.push('Tampo madeira'); if(comSpecs && sx.retratil) tags.push('Retrátil');
+          var late=x.fim>cc && !j.fin; if(late) nLate++;
+          return '<div class="of'+(late?' late':'')+(j.fin?' fin':'')+'" style="--cor:'+j.cor+'">'+
+            '<div class="l1"><span class="n">'+(i+1)+'</span><span class="h">'+hora(INI[t[0]],x.ini)+' – '+hora(INI[t[0]],x.fim)+'</span><span class="ok">'+(j.fin?'✓':'')+'</span></div>'+
+            '<div class="l2"><b>'+esc(j.r.of||'MM '+j.r.mm)+'</b>'+(j.base?'<i>parte</i>':'')+'<span>'+esc(j.r.cliente||'–')+'</span></div>'+
+            '<div class="l3">'+esc((j.desc||'').slice(0,52))+' <small>· MM '+esc(j.r.mm)+'</small></div>'+
+            '<div class="l4"><span><b>'+(j.r.qtd!=null?fmt(j.r.qtd,0):'–')+'</b> uds</span><span><b>'+(j.pal!=null?fmt(j.pal,0):'–')+'</b> pal</span><span><b>'+hm(x.t)+'</b></span></div>'+
+            (sp.length||tags.length? '<div class="l5">'+esc(sp.join(' · '))+tags.map(function(g){ return ' <em>'+esc(g)+'</em>' }).join('')+'</div>' : (comSpecs&&!temSpec(sx)?'<div class="l5 sem">sem specs</div>':''))+
+            (late?'<div class="aviso">Passa do fim do turno</div>':'')+'</div>' }).join('');
+        return '<div class="col'+(c.cais?' cais':'')+'"><div class="ch"><b>'+esc(nome)+'</b><span>'+esc(sub)+'</span></div>'+
+          '<div class="carga"><i style="width:'+Math.min(100,pct).toFixed(0)+'%;background:'+barra+'"></i></div><div class="cl">'+hm(tot)+' de '+hm(cc)+' · '+fmt(pct,0)+'%</div>'+cards+'</div>' }).join('');
+      folhas.push('<section class="folha" style="--ct:'+COR_T[t[0]]+'"><header><div class="tt"><b>'+esc(t[1])+'</b><span>'+esc(t[2])+'</span></div>'+
+        '<div class="ti"><h1>Plano de embalamento</h1><p>'+esc(dataLonga(p.data))+(gente.length?' · <b>No turno:</b> '+esc(gente.join(', ')):'')+'</p></div>'+
+        '<div class="tr"><b>'+nOF+'</b> OF'+(nLate?' · <span class="bad">'+nLate+' passam do turno</span>':'')+'</div></header>'+
+        '<div class="cols" style="grid-template-columns:repeat('+Math.min(cs.length,5)+',minmax(0,1fr))">'+cols+'</div>'+
+        '<footer>Fazer pela ordem de cada coluna. Hora prevista a partir do início do turno. Marcar ✓ ao terminar. · Notas: ______________________________________</footer></section>') }) });
   if(!folhas.length){ A.toast('Não há OF nas equipas dos turnos escolhidos.'); return }
-  var css='@page{size:A4;margin:12mm}*{box-sizing:border-box}body{font:11pt/1.3 Arial,Helvetica,sans-serif;color:#000;margin:0}'+
-    '.folha{page-break-after:always}.folha:last-child{page-break-after:auto}header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:4px;margin-bottom:6px}'+
-    'h1{font-size:16pt;margin:0}header p{margin:2px 0 0}.t{text-align:right}.t b{display:block;font-size:15pt}.gente{margin:4px 0 8px}'+
-    '.eq{break-inside:avoid;margin:0 0 10px}h3{display:flex;justify-content:space-between;gap:10px;font-size:12.5pt;margin:6px 0 3px;border-bottom:1px solid #000}h3 span{font-size:9.5pt;font-weight:normal}'+
-    'table{width:100%;border-collapse:collapse;table-layout:fixed}th:nth-child(1){width:24px}th:nth-child(2){width:84px}th:nth-child(3){width:78px}th:nth-child(4){width:120px}th:nth-child(6){width:62px}th:nth-child(7){width:40px}th:nth-child(8){width:68px}th:nth-child(9){width:42px}td{overflow-wrap:anywhere}th,td{border:1px solid #777;padding:3px 5px;vertical-align:top;text-align:left}th{font-size:9pt;background:#eee}small{font-size:8.5pt;color:#333}'+
-    'td.n{width:22px;text-align:center;font-weight:bold}td.h{width:78px;white-space:nowrap}td.q{text-align:right;white-space:nowrap}td.ok{width:34px;text-align:center;font-size:14pt}tr.late td{background:#e6e6e6}tr.fin td{color:#666}'+
-    'footer{display:flex;justify-content:space-between;gap:12px;font-size:8.5pt;margin-top:8px}';
+  /* as cores vêm dos tokens do FLOW (css/flow.css), copiados para a janela de impressão */
+  var cs=getComputedStyle(document.documentElement), vars=['--s1','--s2','--s3','--s4','--s5','--s6','--s7','--s8','--fg','--muted','--line','--surface','--surface-2','--st-good','--st-warn','--st-crit','--bad','--bad-soft','--ok','--warn-soft','--info-soft']
+    .map(function(v){ return v+':'+(cs.getPropertyValue(v).trim()||'#888') }).join(';');
+  var css=':root{'+vars+'}@page{size:A4 landscape;margin:7mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
+    'body{font:9.5pt/1.25 Arial,Helvetica,sans-serif;color:var(--fg);margin:0;background:#fff}'+
+    '.folha{width:283mm;max-width:100%;margin:0 auto 8mm;page-break-after:always}.folha:last-child{page-break-after:auto}'+
+    'header{display:flex;align-items:stretch;gap:4mm;margin-bottom:3mm;border-bottom:1.2mm solid var(--ct)}'+
+    '.tt{background:var(--ct);color:#fff;padding:2mm 4mm;border-radius:2mm 2mm 0 0;display:flex;flex-direction:column;justify-content:center;min-width:34mm}.tt b{font-size:16pt}.tt span{font-size:10pt}'+
+    '.ti{flex:1;align-self:center}.ti h1{font-size:14pt;margin:0}.ti p{margin:1mm 0 0}.tr{align-self:center;font-size:10.5pt;text-align:right}.tr b{font-size:14pt}.bad{color:var(--st-crit);font-weight:bold}'+
+    '.cols{display:grid;gap:3mm;align-items:start}.col{background:var(--surface-2);border-radius:2mm;padding:2mm}.col.cais{background:var(--info-soft)}'+
+    '.ch{display:flex;justify-content:space-between;align-items:baseline;gap:2mm}.ch b{font-size:12pt}.ch span{color:var(--muted)}'+
+    '.carga{height:2mm;background:var(--line);border-radius:1mm;overflow:hidden;margin:1.5mm 0 .5mm}.carga i{display:block;height:100%}.cl{font-size:8pt;color:var(--muted);margin-bottom:1.5mm}'+
+    '.of{background:#fff;border:.3mm solid var(--line);border-left:2.6mm solid var(--cor);border-radius:1.5mm;padding:1.4mm 2mm;margin-bottom:1.6mm;break-inside:avoid}'+
+    '.of.late{border-color:var(--st-crit);border-left-color:var(--cor);background:var(--bad-soft)}.of.fin{opacity:.55}'+
+    '.l1{display:flex;align-items:center;gap:2mm}.l1 .n{background:var(--cor);color:#fff;font-weight:bold;border-radius:50%;width:6mm;height:6mm;display:inline-flex;align-items:center;justify-content:center;font-size:9pt}'+
+    '.l1 .h{font-weight:bold;font-size:10.5pt}.l1 .ok{margin-left:auto;width:5mm;height:5mm;border:.4mm solid var(--fg);border-radius:1mm;text-align:center;line-height:4.4mm;font-weight:bold}'+
+    '.l2{display:flex;align-items:baseline;gap:2mm;margin-top:.8mm}.l2 b{font-size:12.5pt}.l2 i{font-size:8pt;color:var(--muted)}.l2 span{margin-left:auto;font-weight:bold;text-align:right}'+
+    '.l3{font-size:8.5pt}.l3 small{color:var(--muted)}.l4{display:flex;gap:3mm;margin-top:.6mm}.l4 b{font-size:10.5pt}'+
+    '.l5{font-size:8pt;color:var(--muted);margin-top:.5mm}.l5 em{font-style:normal;font-weight:bold;color:var(--fg);background:var(--warn-soft);border-radius:1mm;padding:0 1mm}.l5.sem{color:var(--st-crit)}'+
+    '.aviso{margin-top:.8mm;font-size:8pt;font-weight:bold;color:var(--st-crit)}'+
+    'footer{margin-top:2mm;font-size:8pt;color:var(--muted)}@media screen{body{background:var(--surface-2);padding:6mm}.folha{background:#fff;padding:6mm;box-shadow:0 1px 4px rgba(0,0,0,.15)}}';
   var w=window.open('','_blank'); if(!w){ A.toast('O browser bloqueou a janela de impressão: permita pop-ups para o FLOW.'); return }
-  w.document.write('<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Plano de embalamento</title><style>'+css+'</style></head><body>'+folhas.join('')+'<script>window.onload=function(){ window.print() }</script></body></html>'); w.document.close();
+  w.document.write('<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Plano de embalamento</title><style>'+css+'</style></head><body>'+folhas.join('')+'<script>window.onload=function(){ window.print() }<\/script></body></html>'); w.document.close();
 }
 function findCrewRef(T, ref){ var p=ref.split('|'); return (T[p[0]]||[]).filter(function(c){return c.id===p[1]})[0] }
 /* balão flutuante (um só, no body) */

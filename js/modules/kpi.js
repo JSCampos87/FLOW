@@ -285,6 +285,9 @@ function correcoesTab(){ var L=A.list('kpi_corr').slice().sort(function(a,b){ re
     {l:'Campo',v:function(c){ return esc(CAMPO[c.campo]||c.campo) }},{l:'Valor do SAP',v:function(c){ return '<span class="mono small">'+esc(c.originalTxt||c.original||'')+'</span>' }},
     {l:'Corrigido para',v:function(c){ return '<b class="mono small">'+esc(c.valorTxt||c.valor)+'</b>'+(c.nota?'<div class="small muted">'+esc(c.nota)+'</div>':'') }},
     {l:'Estado',v:function(c){ return c.estado==='anulada'? '<span class="pill mute">anulada</span>' : '<span class="pill ok">ativa</span>'+(podeEditar()?' <button class="btn sm ghost" data-canul="'+esc(c.id)+'">Anular</button>':'') }}],{empty:'Ainda sem correções.'}) }
+/* horas disponíveis de uma máquina num turno: grava no registo de horas (kpi_horas), mantendo os operadores */
+async function gravarDisp(o, h){ var id=o.dia+'_'+o.turno, ant=A.get('kpi_horas',id)||{}, maqs=Object.assign({}, ant.maqs||{}), m=Object.assign({ops:[]}, maqs[o.maq]||{});
+  m.disp=+h; maqs[o.maq]=m; await A.put('kpi_horas', id, Object.assign({}, A.clean(ant), {data:o.dia, turno:o.turno, maqs:maqs, por:S.uid||'', porNome:S.names[S.uid]||''})) }
 var CAMPO={qOutOF:'Quantidade das paletes', refeicao:'Refeição', fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', qOut:'Qtd saída', anular:'Registo repetido', disp:'Horas disponíveis'};
 
 function janelaImport(f, depois){
@@ -352,6 +355,7 @@ function aplicarLote(){
     $('loX').onclick=A.closeModal;
     $('loOk').onclick=async function(){ var b=this; b.disabled=true; var por={};
       try{ for(var i=0;i<L.length;i++){ var o=L[i], wk=K.semanaDaChave(o.k)||wkDe(o.dia), ev=(await eventosSemana(wk)).filter(function(e){ return e.k===o.k })[0]||{};
+          if(o.campo==='disp'){ await gravarDisp(o, o.sugestao); por[wk]=1; b.textContent='A gravar '+(i+1)+'/'+L.length+'…'; continue }
           var vt=o.campo==='fim'? K.ymd(o.sugestao)+' '+K.hm(o.sugestao) : o.campo==='refeicao'? o.sugestao+' min de refeição' : o.campo==='motivo'? (K.MOT_NOME[o.sugestao]||o.sugestao) : o.campo==='qOutOF'? o.sugestao+' (total das paletes)' : String(o.sugestao);
           await A.add('kpi_corr',{k:o.k, ks:o.ks||null, nome:o.campo==='motivo'? K.MOT_NOME[o.sugestao]||'' : '', campo:o.campo, original:o.valorNum!=null? o.valorNum : o.valor, originalTxt:o.valor, regra:o.regra, wk:wk, maq:o.maq, dia:o.dia, turno:o.turno, op:ev.op||'', of:ev.of||'',
             valor:o.sugestao, valorTxt:vt, lote:true, por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso(), estado:'ativa', periodo:wk}); por[wk]=1; b.textContent='A gravar '+(i+1)+'/'+L.length+'…' }
@@ -368,7 +372,11 @@ async function corrigir(o){
   var wk=K.semanaDaChave(o.k)||wkDe(o.dia), evs=await eventosSemana(wk), i=evs.map(function(e){ return e.k }).indexOf(o.k), e=evs[i];
   if(!e && o.regra!=='corr-orfa'){ A.toast('Registo não encontrado. Recarregue a página.'); return }
   if(o.regra==='corr-orfa'){ var c=A.get('kpi_corr', o.orfa); if(!c) return; await A.put('kpi_corr', c.id, Object.assign({}, A.clean(c), {estado:'anulada', anuladaEm:A.nowIso(), anuladaPor:S.names[S.uid]||''})); await recalcular(c.wk); A.toast('Correção anulada.'); A.render(); return }
-  if(o.irHoras){ H.data=o.dia; H.turno=o.turno; A.closeModal(); location.hash='#kpi-horas'; return }
+  if(o.irHoras){ A.openForm({title:'Horas disponíveis · '+K.maqInfo(o.maq).nome+' · '+fdt(o.dia)+' · '+(TN[o.turno]||''), intro:esc(o.motivo), values:{h:o.sugestao||8},
+      fields:[{k:'h',l:'Horas disponíveis neste turno',t:'number',req:1,help:'Sugestão: '+(o.sugestaoTxt||'8 h')+'. Fica no Registo de horas.'}], ok:'Guardar',
+      after:function(box){ var b=document.createElement('button'); b.type='button'; b.className='btn ghost'; b.textContent='Abrir o Registo de horas'; b.onclick=function(){ H.data=o.dia; H.turno=o.turno; A.closeModal(); location.hash='#kpi-horas' }; box.querySelector('.foot').insertBefore(b,$('fcancel')) },
+      validate:function(v){ if(!(+v.h>0 && +v.h<=12)) return 'Entre 0,5 e 12 horas.' },
+      submit:async function(v){ await gravarDisp(o, +v.h); var wk=K.semanaDaChave(o.k)||wkDe(o.dia); await new Promise(function(r){ setTimeout(r,80) }); await recalcular(wk); MEM.val[wk]=null; await validarSemana(wk) }, done:'Horas disponíveis guardadas.'}); return }
   var viz=evs.slice(Math.max(0,i-3), i+5).filter(function(x){ return x.maq===e.maq });
   var ctx='<div class="tw"><table class="t"><thead><tr><th>Hora</th><th>Evento</th><th>Motivo</th><th>Operador</th><th>OF</th><th class="n">Qtd saída</th></tr></thead><tbody>'+viz.map(function(x){ return '<tr'+(x.k===e.k?' class="kv-sel"':'')+'><td class="mono small">'+fdt(K.ymd(x.s))+' '+K.hm(x.s)+'</td><td>'+esc(x.evNome)+'</td><td class="small">'+esc(x.motNome||'')+'</td><td class="small">'+esc(nomeOp(x.op))+'</td><td class="mono small">'+esc(x.of)+'</td><td class="n">'+fmt(x.qOut,0)+'</td></tr>' }).join('')+'</tbody></table></div>';
   var f=[{k:'_c',t:'html',html:'<div class="small"><b>'+esc(o.regraNome)+'.</b> '+esc(o.motivo)+'</div><div class="small kv-a"><b>O que fazer:</b> '+esc(o.acao)+'</div>'+ctx}], vals={};

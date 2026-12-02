@@ -267,7 +267,10 @@ regra({id:'sem-horas', nome:'Produção sem horas disponíveis', afeta:['Horas d
     c.seg.forEach(function(g){ var e=g.e; if(!(g.dur>0.25) || TIPO_MOT[e.mot]===0) return; var t=turnoDe(e.s), kk=e.maq+'|'+t.dia+'|'+t.turno; if(vis[kk]) return; vis[kk]=1;
       var h=horasTurno(c.horas, e.maq, t.dia, t.turno); if(h && h.disp>0) return;
       var temDia=c.horas.some(function(x){ return x.data===t.dia }); if(!temDia) return;
-      out.push({k:e.k, campo:'disp', valor:'0 h', motivo:'Há registos no SAP neste turno mas o registo de horas não tem horas disponíveis para a máquina.', acao:'Rever o registo de horas deste turno (Indicadores › Registo de horas).', sugestao:null, irHoras:true}) });
+      /* sugestão pelo próprio SAP: horas com registos neste turno (sem "sem tempo"); 6 h ou mais = turno inteiro (8 h) */
+      var hs=c.seg.filter(function(x){ var tx=turnoDe(x.e.s); return x.e.maq===e.maq && tx.dia===t.dia && tx.turno===t.turno && TIPO_MOT[x.e.mot]!==0 }).reduce(function(a,x){ var L=limitesTurno(t.dia,t.turno), ini=Math.max(x.ini, L.ini), fim=Math.min(x.ini+x.dur*3600, L.fim); return a+Math.max(0,(fim-ini)/3600) },0);
+      var sug=hs>=6? 8 : Math.max(0.5, Math.round(hs*2)/2);
+      out.push({k:e.k, campo:'disp', valor:'0 h', motivo:'Há registos no SAP neste turno ('+fmtH(hs)+' com atividade) mas o registo de horas não tem horas disponíveis para a máquina.', acao:'Confirmar as horas disponíveis deste turno (fica no Registo de horas).', sugestao:sug, sugestaoTxt:fmt1(sug)+' h disponíveis'+(sug===8?' (turno inteiro)':' (horas com atividade no SAP)'), irHoras:true, horasSap:hs}) });
     return out } });
 /* R5 · "Interrupção da ordem fabrico" (sem tempo) seguida de trabalho no mesmo turno: na BD passa a "Microparagens" (conta como paragem) */
 regra({id:'interrupcao-ordem', nome:'Interrupção da ordem que pode ser microparagem', nivel:'aviso', afeta:['Horas trabalhadas','Horas de paragem','Uptime'],
@@ -314,6 +317,7 @@ regra({id:'refeicao-em-falta', nome:'Refeição não registada', ativo:false, ni
 regra({id:'evento-duplicado', nome:'Evento repetido no mesmo segundo', nivel:'aviso', afeta:['Horas trabalhadas','Uptime','Horas de paragem'],
   verificar:function(c){ return c.seg.filter(function(g){ return g.dup>1 && g.durGrupo===0 && g.dur>0.05 }).map(function(g){ var e=g.e;
     return {k:e.k, campo:'anular', valor:(EV_NOME[e.ev]||e.evNome)+(e.motNome?' · '+e.motNome:'')+' às '+hm(e.s), motivo:'O SAP tem '+g.dup+' eventos de tempo no mesmo segundo: o tempo seguinte ('+fmtH(g.dur)+') conta '+g.dup+' vezes (também na BD).', acao:'Pode anular o repetido; a BD não o faz.', sugestao:'1', sugestaoTxt:'anular o registo repetido'} }) } });
+function fmt1(n){ return String(Math.round(n*10)/10).replace('.',',') }
 function fmtH(h){ var m=Math.round((h||0)*60); return Math.floor(m/60)+' h '+('0'+(m%60)).slice(-2) }
 /* corre todas as regras; uma ocorrência fica "resolvida" se houver correção/confirmação para (k, campo) */
 function validar(evs, corr, horas, opc){

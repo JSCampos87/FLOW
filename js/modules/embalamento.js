@@ -267,7 +267,7 @@ function crewHtml(tid, c, byK, capT){
   var cap=capC(c,capT), segs=segsDe(c,byK), ppm=PX/capT, tot=segs.length? segs[segs.length-1].fim : 0, accPx=0, capPx=null;
   var blocks=segs.map(function(x){ var h=Math.max(MINH, x.t*ppm), late=x.fim>cap;
     if(capPx==null && x.fim>=cap) capPx=accPx+(x.t? (cap-x.ini)/x.t*h : 0); accPx+=h;
-    var sp=specCurta(x.j.s), inner='<b><span class="eb-ck'+(x.j.fin?' on':'')+'" data-ck="'+esc(x.j.k)+'" role="checkbox" aria-checked="'+(!!x.j.fin)+'" title="Concretizada: clique para marcar ou desmarcar">'+(x.j.fin?'✓':'')+'</span>'+esc(ofDe(x.j))+(x.j.base?' (parte)':'')+'</b>'+(h<46? ' · '+hm(x.t) : '<span>'+hm(x.t)+(x.j.r.cliente&&h>=96?' · '+esc(x.j.r.cliente):'')+'</span>'+
+    var sp=specCurta(x.j.s), vq=x.j.feitoQ||0, tot=x.j.r.qtd||0, cheio=x.j.fin || (tot && vq>=tot), inner='<b><span class="eb-ck'+(cheio?' on':vq?' meio':'')+'" data-ck="'+esc(x.j.k)+'" role="button" title="Verificar a quantidade feita (não fecha a OF)">'+(cheio?'✓':vq?Math.round(vq/tot*100):'')+'</span>'+esc(ofDe(x.j))+(x.j.base?' (parte)':'')+'</b>'+(h<46? ' · '+hm(x.t) : '<span>'+hm(x.t)+(x.j.r.cliente&&h>=96?' · '+esc(x.j.r.cliente):'')+'</span>'+
       (h>=62?'<span class="sp">'+esc(sp.slice(0,h>=96?6:3).join(' · '))+'</span>':''));
     return '<div class="eb-blk'+(x.j.est?' est':'')+(late&&!x.j.fin?' late':'')+(x.j.fin?' done':'')+(temSpec(x.j.s)?'':' nospec')+'" style="height:'+h.toFixed(1)+'px;background-color:'+x.j.cor+'" data-unjob="'+esc(x.j.k)+'" data-ini="'+x.ini+'" data-fim="'+x.fim+'">'+inner+'</div>' }).join('');
   if(capPx==null) capPx=accPx+(cap-tot)*ppm;
@@ -317,7 +317,7 @@ A.register('cargas',{
       /* entregas já postas noutro dia de planeamento não voltam a aparecer aqui */
       var fora={}; A.list('emb_planos').forEach(function(p){ if(p.id===pid||!p.turnos||!mapa||p.mapa!==mapa.id) return; TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ fora[k]=p.data }) }) }) });
       var js=todos.filter(function(j){ j.fin=!!FIN[j.k]; return usados[j.k] || (!fora[j.k] && !j.fin) }), nFora=todos.length-js.length;
-      var byK={}; js.forEach(function(j){ byK[j.k]=j }); corOFs(js);
+      var byK={}; js.forEach(function(j){ byK[j.k]=j; var v=(plano.feito||{})[j.k]; j.feitoQ=v? v.q : 0 }); corOFs(js);
       var GR={}; js.forEach(function(j){ if(j.r.grupo && !j.base) (GR[j.r.grupo]=GR[j.r.grupo]||[]).push(j.k) }); js.forEach(function(j){ if(j.r.grupo && !j.base) j.grupoN=GR[j.r.grupo].length });
       var livres=js.filter(function(j){ return !usados[j.k] });
       var tot1=js.reduce(function(s,j){return s+(j.t1||0)},0), totPal=js.reduce(function(s,j){return s+(j.pal||0)},0);
@@ -379,7 +379,7 @@ A.register('cargas',{
     var E=S._eb;
     if(E){
       if($('ebMiss')) $('ebMiss').onclick=function(e){ e.preventDefault(); S._ebMiss=semSpecs(E.js.map(function(j){return j.r})); missForm() };
-      var save=function(turnos, extra){ var p={data:E.data, mapa:E.mapa?E.mapa.id:'', cap:E.cap, turnos:turnos}; if(E.plano.gente) p.gente=E.plano.gente; Object.assign(p,extra||{}); E.plano=p; savePlan(E.pid,p); localRender(p) };
+      var save=function(turnos, extra){ var p={data:E.data, mapa:E.mapa?E.mapa.id:'', cap:E.cap, turnos:turnos}; if(E.plano.gente) p.gente=E.plano.gente; if(E.plano.feito) p.feito=E.plano.feito; if(E.plano.validado) p.validado=E.plano.validado; Object.assign(p,extra||{}); E.plano=p; savePlan(E.pid,p); localRender(p) };
       /* mudar o n.º de pessoas de uma equipa: a pilha recalcula os tempos (não cria outra equipa) */
       var setN=function(ref,n){ n=Math.round(+n); if(!(n>=1&&n<=30)) return; var T=turnosDe(E.plano), c=findCrewRef(T,ref); if(!c||c.n===n) return; c.n=n; save(T) };
       var tirar=function(T,k){ TURNOS.forEach(function(x){ T[x[0]].forEach(function(c){ c.jobs=(c.jobs||[]).filter(function(y){return y!==k}) }) }) };
@@ -492,8 +492,7 @@ A.register('cargas',{
       r.querySelectorAll('[data-delcrew]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var p=b.dataset.delcrew.split('|'), T=turnosDe(E.plano); T[p[0]]=T[p[0]].filter(function(c){return c.id!==p[1]}); save(T) } });
       r.querySelectorAll('[data-unjob]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var j=E.byK[b.dataset.unjob]; if(j) ofMenu(j) } });
       /* marcar OF concretizada com um clique (o supervisor "pisca" o que foi feito): alimenta os indicadores do embalamento */
-      r.querySelectorAll('[data-ck]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var k=b.dataset.ck, fin=Object.assign({},E.X.fin||{});
-        if(fin[k]) delete fin[k]; else fin[k]={em:A.nowIso(), por:S.uid||'', porNome:S.names[S.uid]||'', dia:E.data}; saveX({fin:fin}); localRender(E.plano) } });
+      r.querySelectorAll('[data-ck]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var j=E.byK[b.dataset.ck]; if(j) verificarForm(E, j, function(feito){ save(turnosDe(E.plano), {feito:feito}) }) } });
       if($('ebSug')) $('ebSug').onclick=function(){ var T=distribuir(E.js,turnosDe(E.plano),E.cap,E.FIN); if(!T){ A.toast('Arraste primeiro as equipas (1, 2 ou 4 pessoas) para os turnos.'); return } save(T,{auto:true}); A.toast('Distribuição sugerida — ajuste à mão se precisar.') };
       if($('ebClr')) $('ebClr').onclick=function(){ var T=turnosDe(E.plano), tirados=[]; TURNOS.forEach(function(x){ T[x[0]].forEach(function(c){ (c.jobs||[]).forEach(function(k){ if(!E.FIN[k]) tirados.push(k) }); c.jobs=(c.jobs||[]).filter(function(k){ return E.FIN[k] }) }) }); juntarLivres(T, tirados); save(T) };
       if($('ebClrAll')) $('ebClrAll').onclick=function(){ if(this.dataset.ok!=='1'){this.dataset.ok='1';this.textContent='Confirmar';return} save({t1:[],t2:[],t3:[]}) };
@@ -642,7 +641,9 @@ function dadosIndicadores(de, ate){
       jobs(m, ds[0], ds[ds.length-1], X.split).forEach(function(j){ byK[j.k]=j }); c0=cache[p.mapa]={byK:byK, fin:X.fin||{}} }
     var cap=p.cap||capCfg();
     TURNOS.forEach(function(t){ (p.turnos[t[0]]||[]).forEach(function(c, ci){ var dispH=c.cais? 0 : capC(c,cap)/60*c.n, plan=0, feito=0, nP=0, nF=0, uds=0, pal=0;
-      (c.jobs||[]).forEach(function(k){ var j=c0.byK[k]; if(!j || !j.ps || !j.r.qtd) return; var hp=j.r.qtd/j.ps; plan+=hp; nP++; if(c0.fin[k]){ feito+=hp; nF++; uds+=j.r.qtd; pal+=j.pal||0 } });
+      (c.jobs||[]).forEach(function(k){ var j=c0.byK[k]; if(!j || !j.ps || !j.r.qtd) return; plan+=j.r.qtd/j.ps; nP++;
+        var v=(p.feito||{})[k], q=v? Math.min(v.q, j.r.qtd) : (c0.fin[k]? j.r.qtd : 0); if(!q) return;
+        feito+=q/j.ps; uds+=q; pal+=j.pal? j.pal*q/j.r.qtd : 0; if(q>=j.r.qtd) nF++ });
       R.push({dia:p.data, turno:t[0], equipa:c.cais? 'Cais'+(c.pessoa?' · '+c.pessoa:'') : 'Equipa '+((p.turnos[t[0]]||[]).filter(function(x){ return !x.cais }).indexOf(c)+1)+' · '+c.n+' p.', cais:!!c.cais, pessoas:c.n, disp:dispH, plan:plan, feito:feito, nP:nP, nF:nF, uds:uds, pal:pal}) }) }) });
   return R;
 }
@@ -656,7 +657,7 @@ function indicadoresEmb(){
   var melhor=porT.filter(function(o){ return o.prod!=null && o.disp>0 }).sort(function(a,b){ return b.prod-a.prod })[0];
   var dias=Array.from(new Set(R.map(function(x){ return x.dia }))).sort();
   var filtros='<div class="filters"><label class="small">De <input type="date" data-f="eiDe" value="'+de+'"></label><label class="small">Até <input type="date" data-f="eiAte" value="'+ate+'"></label>'+
-    '<span class="small muted">Marque as OF feitas com ✓ no Plano do dia; os indicadores atualizam-se logo.</span></div>';
+    '<span class="small muted">No Plano do dia, o ✓ de cada bloco regista a quantidade já feita (pode ser parcial, não fecha a OF); os indicadores contam essa quantidade.</span></div>';
   if(!R.length) return filtros+'<div class="panel empty">Ainda não há planos com equipas neste período.</div>';
   return filtros+
     A.kpis([{v:pctTxt(tot.prod),l:'Produtividade do período',s:fmt(tot.feito,1)+' h teóricas de '+fmt(tot.disp,1)+' h·pessoa',cls:corProd(tot.prod)},
@@ -679,6 +680,21 @@ function indicadoresEmb(){
         {l:'Concretizado',n:1,v:function(x){ return fmt(x.feito,1)+' h' }},{l:'Produtividade',n:1,v:function(x){ var v=x.disp? x.feito/x.disp : null; return x.cais? '–' : '<b class="kp-'+corProd(v)+'">'+pctTxt(v)+'</b>' }},
         {l:'OF',n:1,v:function(x){ return x.nF+'/'+x.nP }},{l:'Unidades',n:1,v:function(x){ return fmt(x.uds,0) }}],{max:300})+
       '<p class="small muted">O cais não entra na produtividade (dá entrada às paletes); as OF que faz contam nas unidades. Velocidades: Velocidades por cortante (ou o uptime da spec do MM).</p></div>';
+}
+/* verificação do supervisor: quantidade já feita desta OF neste dia (pode ser parcial). Não finaliza a OF.
+   Os indicadores usam esta quantidade; "Finalizar OF" (clique no bloco) fica para quando está mesmo terminada. */
+function verificarForm(E, j, gravar){
+  var tot=j.r.qtd||0, atual=((E.plano.feito||{})[j.k]||{}).q||0;
+  A.showModal('<h2>Verificar '+esc(ofDe(j))+'</h2><p class="muted" style="margin:0">'+esc([j.r.cliente,'MM '+j.r.mm].filter(Boolean).join(' · '))+'. Quanto já está feito? <b>Não fecha a OF</b>: os indicadores contam esta quantidade.</p>'+
+    '<div class="tiles" style="margin-top:10px">'+[0.25,0.5,0.75,1].map(function(f){ var q=Math.round(tot*f); return '<button class="tile" type="button" data-vq="'+q+'" style="min-height:56px"><b style="font-size:18px">'+(f===1?'Tudo':Math.round(f*100)+'%')+'</b><span class="small">'+fmt(q,0)+'</span></button>' }).join('')+'</div>'+
+    '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px">Quantidade feita <input id="vqQ" inputmode="numeric" value="'+(atual||'')+'" placeholder="0" style="width:120px;font-size:16px"> de '+fmt(tot,0)+' uds</label>'+
+    (atual?'<p class="small muted" style="margin:4px 0 0">Verificado antes: '+fmt(atual,0)+'.</p>':'')+
+    '<div class="foot"><span class="err" id="vqE"></span>'+(atual?'<button class="btn ghost" id="vqZ">Tirar verificação</button>':'')+'<button class="btn" id="vqX">Cancelar</button><button class="btn primary" id="vqOk">Guardar verificação</button></div>',
+  function(box){ var inp=$('vqQ'); inp.focus(); inp.select();
+    box.querySelectorAll('[data-vq]').forEach(function(t){ t.onclick=function(){ inp.value=t.dataset.vq } });
+    var fim=function(q){ var f=Object.assign({}, E.plano.feito||{}); if(q>0) f[j.k]={q:q, em:A.nowIso(), por:S.uid||'', porNome:S.names[S.uid]||''}; else delete f[j.k]; E.plano.feito=f; A.closeModal(); gravar(f) };
+    $('vqX').onclick=A.closeModal; if($('vqZ')) $('vqZ').onclick=function(){ fim(0) };
+    $('vqOk').onclick=function(){ var q=Math.round(A.num(inp.value)); if(!(q>=0) || (tot && q>tot)){ $('vqE').textContent='Entre 0 e '+fmt(tot,0)+'.'; return } fim(q) } });
 }
 function findCrewRef(T, ref){ var p=ref.split('|'); return (T[p[0]]||[]).filter(function(c){return c.id===p[1]})[0] }
 /* balão flutuante (um só, no body) */

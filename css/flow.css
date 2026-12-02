@@ -621,3 +621,4 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 /* embalamento: marcar OF concretizada (✓) no bloco da pilha */
 .eb-ck{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:4px;border:2px solid rgba(255,255,255,.9);border-radius:4px;background:rgba(0,0,0,.15);color:#fff;font-weight:700;font-size:12px;line-height:1;vertical-align:middle;cursor:pointer;flex:none}
 .eb-ck.on{background:var(--st-good);border-color:#fff}
+.eb-ck.meio{background:var(--st-warn);border-color:#fff;width:auto;min-width:18px;padding:0 2px;font-size:10px}

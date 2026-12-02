@@ -20,9 +20,9 @@ var TIPO_NOME=['Sem tempo','Paragem não produtiva','Setup','Refeição','Manute
 var MAQ=[
   {id:'CORCT',  nome:'Pasaban', setor:'Cortadora',     obj:0},
   {id:'CD2',    nome:'CD2',     setor:'Impressão',     obj:0},
-  {id:'R908',   nome:'R908',    setor:'Impressão',     obj:0},
+  {id:'R908',   nome:'R908',    setor:'Impressão',     obj:0, fator3B:2},
   {id:'XL105',  nome:'XL105',   setor:'Impressão',     obj:0},
-  {id:'B145',   nome:'B145',    setor:'Corte e Vinco', obj:0},
+  {id:'B145',   nome:'B145',    setor:'Corte e Vinco', obj:0, fator3B:2},
   {id:'B142',   nome:'B142',    setor:'Corte e Vinco', obj:0},
   {id:'B106',   nome:'B106',    setor:'Corte e Vinco', obj:0},
   {id:'B104',   nome:'B104',    setor:'Corte e Vinco', obj:0},
@@ -199,7 +199,10 @@ function relatorio(fs, filtro, hDisp, obj){
   var cols=[];
   SETORES.forEach(function(st){ var ms=MAQ.filter(function(m){ return m.setor===st }), acc=[];
     ms.forEach(function(m){ var t=somar(por[m.id]||[], obj); acc=acc.concat(por[m.id]||[]); cols.push({id:m.id, nome:m.nome, setor:st, ind:indicadores(t, hDisp? (hDisp[m.id]||0) : null)}) });
-    if(COM_TOTAL[st]){ var t=somar(acc, obj), hd=hDisp? ms.reduce(function(a,m){ return a+(hDisp[m.id]||0) },0) : null, ind=indicadores(t, hd); ind.velocidade=null; ind.tms=null; cols.push({id:'TOTAL '+st, nome:'TOTAL 3B', setor:st, total:true, ind:ind}) } });
+    if(COM_TOTAL[st]){ var t=somar(acc, obj), hd=hDisp? ms.reduce(function(a,m){ return a+(hDisp[m.id]||0) },0) : null, ind=indicadores(t, hd); ind.velocidade=null; ind.tms=null;
+      /* TOTAL 3B = tiragem em folhas 3B: as máquinas S6 (R908, B145) contam a dobrar (1 folha S6 = 2 folhas 3B), como no ResumoKPI.
+         O Uptime do total continua a ser a tiragem real ÷ horas (como no relatório); o Lote médio usa a tiragem 3B ÷ entradas. */
+      ind.tiragemReal=ind.tiragem; ind.tiragem=ms.reduce(function(a,m){ return a+somar(por[m.id]||[], obj).qOut*(m.fator3B||1) },0); ind.lote=ind.entradas? ind.tiragem/ind.entradas : null; cols.push({id:'TOTAL '+st, nome:'TOTAL 3B', setor:st, total:true, ind:ind}) } });
   return cols;
 }
 

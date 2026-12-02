@@ -73,7 +73,7 @@ A tabela-mãe da BD é a folha "SAP Document Export". O FLOW procura as colunas 
 
 ### Totais e agrupamentos
 
-- **TOTAL do setor (3B)** soma as parcelas; os rácios calculam-se sobre essas somas.
+- **TOTAL do setor (3B)** é a tiragem em folhas 3B: as máquinas S6 (R908 e B145, `fator3B:2` em `KPICore.MAQ`) contam a dobrar, porque 1 folha S6 = 2 folhas 3B (confirmado pelo João, dez. 2026). O Uptime do total é a tiragem real ÷ horas trabalhadas; o Lote médio do total é a tiragem 3B ÷ entradas.
 - **Objetivo do total:** média dos objetivos das máquinas, pesada pelas horas trabalhadas.
 - **Velocidade e TMS:** sem total.
 - **Em qualquer agrupamento do painel** aplica-se a mesma regra: os rácios recalculam-se a partir dos totais do numerador e do denominador.
@@ -159,14 +159,14 @@ Escrita com a permissão **producao** ("Indicadores de produção"), dada pelo m
 
 Testes feitos com `BD!_2026.xlsx` e `Horas Disponiveis_2026.xlsx`. Quase todos os valores das 12 máquinas coincidem com o PDF em todas as linhas. As diferenças conhecidas:
 
-1. **TOTAL 3B de tiragem no PDF:** conta a R908 (Impressão) e a B145 (Corte e Vinco) duas vezes. O Uptime do total está certo. O FLOW mostra a soma correta.
+1. **TOTAL 3B de tiragem:** a R908 e a B145 contam a dobrar de propósito (formato S6 = 2× 3B). O FLOW faz o mesmo.
 2. **Entradas da BMASTER e da BVISION:** no mês e na semana do PDF estão trocadas entre colunas. O Lote médio do PDF usa os valores certos.
 3. **Acumulado e mês:** o FLOW usa os dados atuais da BD (até 27/11). O PDF foi feito a 23/11, por isso alguns segmentos abertos nesse dia mudaram (BMASTER em novembro).
 4. **B104, semana 47:** 1 h. Uma refeição numa ordem de manutenção (OF 4xxxxxx) conta como manutenção no FLOW; na BD não contou, porque a OF estava como texto.
 5. **Lote médio do TOTAL 3B no PDF:** a célula G54 da Tabela Resumo faz uma média dos lotes pesada pela tiragem. A regra confirmada é tiragem ÷ entradas, que é o que o FLOW usa.
 
 Origem dos erros 1 e 2, no separador Tabela Resumo do ResumoKPI:
-- `G48 =SUM(D48:F48)+E48` e `M48 =SUM(H48:L48)+H48` somam a R908 e a B145 duas vezes.
+- `G48 =SUM(D48:F48)+E48` e `M48 =SUM(H48:L48)+H48` contam a R908 e a B145 a dobrar (equivalente 3B, de propósito).
 - `N53` e `O53` procuram o nome da outra máquina, por isso as entradas da BMASTER e da BVISION saem trocadas.
 
 ## Confirmado (dez. 2026)

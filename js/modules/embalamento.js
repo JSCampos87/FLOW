@@ -217,7 +217,7 @@ function importMapa(){
       var cnt={}; rows.forEach(function(r){ if(r.grupo) cnt[r.grupo]=(cnt[r.grupo]||0)+1 }); rows.forEach(function(r){ if(r.grupo && cnt[r.grupo]<2) delete r.grupo; delete r._cor }); ng=Object.keys(cnt).filter(function(k){ return cnt[k]>1 }).length;
       var id='m'+Date.now(), nome='Mapa '+new Date().toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}), parts=Math.ceil(rows.length/500);
       for(var i=0;i<parts;i++) await S.db.doc('emb_mapas/'+id+'_p'+i).set({mapa:id, nome:nome, importadoEm:A.nowIso(), importadoPor:S.uid||'', parte:i, linhas:rows.slice(i*500,(i+1)*500)});
-      F.ebMapa=id; F.ebData=''; F.ebAte='';
+      F.ebMapa=id; F.ebAte='';   /* o dia escolhido mantém-se, se existir no mapa novo */
       var miss=semSpecs(rows); S._ebMiss=miss.length? miss : null; S.tabs.emb='plano';
       return rows.length+' entregas carregadas.'+(ng?' '+ng+' grupos de OF na mesma palete.':'')+(miss.length?' '+miss.length+' MM sem specs: vamos preenchê-los.':'');
     }});
@@ -311,6 +311,8 @@ A.register('cargas',{
       /* partes de OF divididas e OF finalizadas: valem para todo o mapa (todos os dias de planeamento) */
       var xid=A.idKey('x_'+(mapa?mapa.id:'x')), X=A.get('emb_planos',xid)||{}, FIN=X.fin||{};
       var cap=plano.cap||capCfg(), turnos=turnosDe(plano), todos=jobs(mapa,data,ate,X.split);
+      /* mapa novo sem plano para este dia: continua o plano anterior (sugestão Valério Pinto, 02/12/2026) */
+      var herd=null; if(mapa && !A.get('emb_planos',pid)){ herd=herdarPlano(mapa,data,todos); if(herd){ plano=herd.plano; cap=plano.cap||capCfg(); turnos=turnosDe(plano); FIN=Object.assign({},herd.fin,FIN) } }
       var usados={}; TURNOS.forEach(function(x){ turnos[x[0]].forEach(function(c){ (c.jobs||[]).forEach(function(k){ usados[k]=x[0] }) }) });
       /* entregas já postas noutro dia de planeamento não voltam a aparecer aqui */
       var fora={}; A.list('emb_planos').forEach(function(p){ if(p.id===pid||!p.turnos||!mapa||p.mapa!==mapa.id) return; TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ fora[k]=p.data }) }) }) });
@@ -321,7 +323,7 @@ A.register('cargas',{
       var tot1=js.reduce(function(s,j){return s+(j.t1||0)},0), totPal=js.reduce(function(s,j){return s+(j.pal||0)},0);
       var semSp=semSpecs(js.map(function(j){return j.r})), nEst=js.filter(function(j){return j.est}).length;
       var pessoas=0, disp=0; TURNOS.forEach(function(x){ turnos[x[0]].forEach(function(c){ pessoas+=c.n }); disp+=genteDe(plano,x).length });
-      S._eb={pid:pid, plano:plano, js:js, byK:byK, cap:cap, mapa:mapa, data:data, turnos:turnos, xid:xid, X:X, FIN:FIN, GR:GR, fora:fora};
+      S._eb={pid:pid, plano:plano, js:js, byK:byK, cap:cap, mapa:mapa, data:data, turnos:turnos, xid:xid, X:X, FIN:FIN, GR:GR, fora:fora, herd:herd};
       if(!mapa) body='<div class="panel empty">Ainda não há mapa de entregas. Carregue o Excel do mapa de entregas para começar.</div>';
       else body=
         '<div class="filters"><select data-f="ebMapa">'+selOpts(MP.map(function(m){return [m.id,m.nome+' · '+m.linhas.length+' linhas']}),mapa.id)+'</select>'+
@@ -394,6 +396,8 @@ A.register('cargas',{
       var saveX=function(x){ var o=Object.assign({},A.clean(E.X),x,{tipo:'extras',mapa:E.mapa.id}); E.X=o; E.FIN=o.fin||{};
         var arr=A.list('emb_planos'), i=arr.findIndex(function(d){return d.id===E.xid}), oo=Object.assign({id:E.xid},o); if(i>=0) arr[i]=oo; else arr.push(oo);
         A.put('emb_planos',E.xid,o).catch(function(){ A.toast('Não foi possível guardar.') }) };
+      if(E.herd){ var h=E.herd; E.herd=null; savePlan(E.pid,h.plano); if(Object.keys(h.fin).length) saveX({fin:Object.assign({},E.X.fin||{},h.fin)});
+        setTimeout(function(){ A.toast('Plano mantido do mapa anterior: equipas'+(h.n?' e '+h.n+' OF já atribuídas':'')+'.') },300); localRender(h.plano) }
       /* divide a entrega j: q unidades ficam onde ela está; o resto passa a ser outra parte, por atribuir */
       var partir=function(j,q,T){ var base=j.base||j.k, sp=JSON.parse(JSON.stringify(E.X.split||{})), nid=Date.now().toString(36), a;
         if(!j.base){ sp[base]=[{id:'a',q:q},{id:nid,q:j.r.qtd-q}]; a=base+'~a'; TURNOS.forEach(function(x){ T[x[0]].forEach(function(c){ c.jobs=(c.jobs||[]).map(function(y){ return y===base? a : y }) }) }) }
@@ -506,6 +510,24 @@ function dividirForm(j, q, intro, tudo, fim){
       $('dvOk').onclick=function(){ var v=val(); if(!(v>0&&v<tot)){ upd(); return } A.closeModal(); fim(v) };
     });
 }
+/* chave estável de uma entrega (OF + MM), igual entre mapas: tira o n.º da linha e a parte (~id) */
+function skDe(k){ return String(k).split('~')[0].replace(/_\d+$/,'') }
+/* plano para um mapa novo: copia o plano mais recente de outro mapa (do mesmo dia, se houver):
+   equipas, pessoas, horas, cais e as OF que continuam no mapa novo, na mesma equipa e ordem; as finalizadas continuam finalizadas */
+function herdarPlano(mapa, data, todos){
+  var cheio=function(p){ return p.turnos && TURNOS.some(function(x){ return (p.turnos[x[0]]||[]).length }) };
+  var outros=A.list('emb_planos').filter(function(p){ return p.mapa && p.mapa!==mapa.id && p.tipo!=='extras' && cheio(p) });
+  if(!outros.length) return null;
+  outros.sort(function(a,b){ var da=a.data===data?1:0, db=b.data===data?1:0; return db-da || String(b.alteradoEm||'').localeCompare(String(a.alteradoEm||'')) });
+  var ant=outros[0], porSk={}, usados={}, n=0, T={};
+  todos.forEach(function(j){ if(!j.base){ var s=skDe(j.k); (porSk[s]=porSk[s]||[]).push(j.k) } });
+  TURNOS.forEach(function(x){ T[x[0]]=(ant.turnos[x[0]]||[]).map(function(c){ var o=JSON.parse(JSON.stringify(c)); o.id=uid();
+    o.jobs=(c.jobs||[]).map(function(k){ var nk=(porSk[skDe(k)]||[]).filter(function(y){ return !usados[y] })[0]; if(nk){ usados[nk]=1; n++ } return nk }).filter(Boolean); return o }) });
+  var Xa=A.get('emb_planos', A.idKey('x_'+ant.mapa))||{}, fin={};
+  Object.keys(Xa.fin||{}).forEach(function(k){ if(k.indexOf('~')>=0) return; (porSk[skDe(k)]||[]).forEach(function(nk){ fin[nk]=Xa.fin[k] }) });
+  var p={data:data, mapa:mapa.id, cap:ant.cap||capCfg(), turnos:T, herdadoDe:ant.id}; if(ant.gente) p.gente=ant.gente;
+  return {plano:p, fin:fin, n:n, de:ant};
+}
 function findCrewRef(T, ref){ var p=ref.split('|'); return (T[p[0]]||[]).filter(function(c){return c.id===p[1]})[0] }
 /* balão flutuante (um só, no body) */
 function showTip(el, html){ var t=document.getElementById('ebTip'); if(!t){ t=document.createElement('div'); t.id='ebTip'; t.className='eb-tip'; document.body.appendChild(t) }
@@ -595,5 +617,5 @@ A.register('specs',{
     bindSpecLinks(r); bindFilters(r);
   }
 });
-window.Embalamento={mapas:mapas, specs:specs,cortantes:cortantes,jobs:jobs,distribuir:distribuir,temSpec:temSpec};
+window.Embalamento={mapas:mapas, specs:specs,cortantes:cortantes,jobs:jobs,distribuir:distribuir,temSpec:temSpec,herdarPlano:herdarPlano};
 })();

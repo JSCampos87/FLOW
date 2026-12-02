@@ -57,7 +57,7 @@ var OK='var(--st-good)', WARN='var(--st-warn)', BAD='var(--st-crit)', INFO='var(
 /* ---------- conteúdo: uma entrada por rota ---------- */
 var G={
   cargas:{s:'Do mapa de entregas às equipas de cada turno',
-    p:[['upload','Carregar o mapa','Botão “Carregar mapa de entregas”: o Excel do mapa (Cliente, OF, MM, Quantidade, Data Entrega).'],
+    p:[['upload','Carregar o mapa','Botão “Carregar mapa de entregas”: o Excel do mapa (Cliente, OF, MM, Quantidade, Data Entrega). Um mapa novo mantém o plano: equipas, horas, cais e as OF que continuam no mapa ficam onde estavam.'],
        ['tray','Bandeja','Todas as OF do mapa ficam na bandeja “por atribuir”, até serem finalizadas, mesmo que a data já tenha passado.'],
        ['people','Equipas nos turnos','Arraste “1 pessoa”, “2 pessoas”… para o Turno 1, 2 ou 3. Cada equipa é uma coluna.'],
        ['drag','Distribuir','Arraste cada OF da bandeja para uma equipa, ou carregue em “Sugerir distribuição” (pelos uptimes).'],

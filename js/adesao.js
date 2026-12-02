@@ -318,7 +318,7 @@ function sugestoes(){
     (function(){ var c=function(f){ return all.filter(f).length }, ide=function(e){ return function(x){ return (x.tipo==='sugestao'||x.tipo==='pouco-uso') && estSug(x)===e } };
       FSUG={abertas:function(x){ return (x.tipo==='sugestao'||x.tipo==='pouco-uso') && ['nova','analise'].indexOf(estSug(x))>=0 }, aceite:ide('aceite'), feita:ide('feita'), rejeitada:ide('rejeitada'),
         outros:function(x){ return x.tipo==='dados'||x.tipo==='acesso' }, todas:function(){ return true }};
-      TSUG=[['abertas','Por decidir ('+c(FSUG.abertas)+')'],['aceite','Aceites · por executar ('+c(FSUG.aceite)+')'],['feita','Implementadas ('+c(FSUG.feita)+')'],['rejeitada','Não avançam ('+c(FSUG.rejeitada)+')'],['outros','Acessos e dados ('+c(FSUG.outros)+')'],['todas','Todas ('+all.length+')']] })()+
+      TSUG=[['abertas','Por decidir ('+c(FSUG.abertas)+')'],['aceite','Aceites · por executar ('+c(FSUG.aceite)+')'],['feita','Implementadas ('+c(FSUG.feita)+')'],['rejeitada','Não avançam ('+c(FSUG.rejeitada)+')'],['outros','Acessos e dados ('+c(FSUG.outros)+')'],['todas','Todas ('+all.length+')']]; return '' })()+
     A.tabs('sgE',TSUG,A.tab('sgE','abertas'))+
     A.table(all.filter(FSUG[A.tab('sgE','abertas')]||FSUG.todas),[{l:'Quando',v:function(s){ return '<span class="small mono">'+esc(String(s.em||'').slice(0,16).replace('T',' '))+'</span>' }},
       {l:'Quem',v:function(s){ return '<b>'+esc(s.nome||'–')+'</b><div class="small muted">'+esc(s.email||'')+'</div>' }},

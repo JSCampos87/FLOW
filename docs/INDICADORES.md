@@ -98,19 +98,46 @@ A tabela-mãe da BD é a folha "SAP Document Export". O FLOW procura as colunas 
 
 ## Regras de validação (`KPICore.REGRAS`)
 
-| id | Quando | O que se pede |
-|---|---|---|
-| `fim-turno` | Um evento de tempo continua mais de 30 min (`config/kpi.tolFimMin`) depois do fim do turno, ou ficou aberto quando já há dados depois do turno. | Confirmar a hora de fim. Sugere-se o fim do horário previsto, ou início + horas disponíveis registadas. |
-| `parar-sem-motivo` | "Parar" sem motivo, durante 15 min ou mais. | Escolher o motivo. |
-| `sem-operador` | Registo sem operador. | Indicar o operador. |
-| `evento-duplicado` | Dois eventos de tempo no mesmo segundo na mesma máquina. | Anular o repetido. |
-| `refeicao-em-falta` | Turno com 6 h ou mais trabalhadas e menos de 5 min com o motivo Refeição (Z004). Na W46–47, 36% dos turnos. | Confirmar com o operador e descontar 20 min, que passam para refeição, fora das horas trabalhadas. |
-| `sem-horas` | Produção num turno que, no registo de horas desse dia, não tem horas disponíveis para a máquina. | Rever o registo de horas. |
-| `corr-orfa` | Uma correção cujo registo já não vem na nova extração. | Anular a correção, se o SAP já foi corrigido. |
+Afinadas em dez. 2026 comparando o Excel do Fiori (ZKPI-opreport, em bruto) com a BD!_2026 já tratada à mão, nas semanas W46 e W47.
+Cada ocorrência tem um nível:
+- **corrigir:** conta como pendente e deixa os indicadores provisórios;
+- **aviso:** só informação; a BD normalmente não mexe.
+
+O botão **"Aplicar todas as sugestões"** faz numa vez o que a BD faz à mão. Cada alteração fica registada como correção e pode ser anulada.
+
+| id | Quando | Nível | Sugestão (como na BD) |
+|---|---|---|---|
+| `fim-turno` | Evento de tempo com mais de 8 h (`config/kpi.maxSegH`), ou fechado pelo SAP com "Interrupção automática" (Z071). | corrigir | Parar com motivo: o motivo passa a "Fim de turno". Preparação ou Iniciar: "Fim de turno" à hora do próprio registo, que conta 0 h. |
+| `fim-turno` | Atravessa o fim do turno, mais de 30 min e menos de 8 h. | aviso | Fim do turno. |
+| `sem-operador` | Registos de tempo sem operador. Um bloco por turno. | corrigir | Operador com mais horas nesse turno e máquina. |
+| `sem-operador` | Ainda com o operador do turno anterior (sessão aberta), ou eventos sem tempo sem operador. | aviso | Idem. |
+| `palete-sem-qtd` | Criar palete com quantidade 0. Uma ocorrência por OF. | corrigir na Pasaban, aviso nas outras | Quantidade da palete vizinha da mesma OF. Sem vizinhas: ler a etiqueta. Mostra a estimativa pelo peso consumido (kg ÷ gramagem × formato). |
+| `parar-sem-motivo` | "Parar" sem motivo, durante 15 min ou mais. | corrigir | (escolher o motivo) |
+| `sem-horas` | Produção num turno sem horas disponíveis no Registo de horas. | corrigir | (rever o registo de horas) |
+| `interrupcao-ordem` | "Interrupção da ordem fabrico" (sem tempo) com a máquina a trabalhar outra vez no mesmo turno. | aviso | "Microparagens". A BD fê-lo na W47 (IOBOX), não na W46. |
+| `paragem-longa` | Microparagens com mais de 1 h; Manutenção diária ou Fim de OF com mais de 1,5 h. | aviso | (confirmar: avaria ou setup) |
+| `evento-duplicado` | Dois eventos de tempo no mesmo segundo. A BD conta o tempo duas vezes e não corrige. | aviso | Anular o repetido. |
+| `refeicao-em-falta` | Turno sem refeição registada. | desligada | A BD não corrige: 0 de 97 casos. Liga-se em `config/kpi.regras`. |
+| `corr-orfa` | Correção cujo registo já não vem na nova extração. | corrigir | Anular a correção. |
+
+Tratamento automático, sem ocorrência: o **Estorno (15)**, com quantidade negativa, não conta na tiragem, como na BD.
+
+### Resultado da comparação (aceitar todas as sugestões)
+
+| Semana | Por corrigir | Sem sugestão | Desvio médio do Uptime face à BD: bruto → FLOW |
+|---|---|---|---|
+| W46 | 26 | 0 | 3,6% → 1,5% |
+| W47 | 43 | 10 (paletes da Pasaban sem vizinhas) | 6,8% → 0,9% |
+| W48 | 24 | (sem BD tratada para comparar) | – |
+
+O que sobra é decisão humana, que fica nos avisos:
+- "Interrupção da ordem" passa a Microparagens só às vezes;
+- paragens longas são reclassificadas como avaria ou setup;
+- algumas paletes a zero fora da Pasaban.
 
 Para acrescentar um exemplo novo: `KPICore.regra({id, nome, afeta:[indicadores], verificar(ctx) → [{k, campo, valor, motivo, acao, sugestao, sugestaoTxt}]})`.
 - `ctx` tem `eventos`, `seg` (segmentos com `dur`, `nx`, `e`), `horas`, `corr` e `maxS`.
-- Campos já corrigíveis no ecrã: `fim`, `motivo`, `op`, `anular`.
+- Campos já corrigíveis no ecrã: `fim`, `motivo`, `op` (com `ks`, para um bloco de registos), `qOutOF` (paletes a 0 de uma OF), `anular` e `refeicao`.
 - Para outro campo: acrescentar o caso em `aplicarCorrecoes` e em `corrigir()`, em `kpi.js`.
 - Uma ocorrência fica resolvida quando existe uma correção ativa com a mesma chave e o mesmo campo, ou quando se confirma que o valor do SAP está certo.
 

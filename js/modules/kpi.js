@@ -19,7 +19,7 @@ function pad(n){ return ('0'+n).slice(-2) }
 function WK(a,s){ return a+'-W'+pad(s) }
 function wkDe(ymd){ var p=K.periodo(K.segDe(ymd,0)); return WK(p.anoSem, p.sem) }
 function podeEditar(){ return A.can('producao') }
-function opc(){ var c=A.cfg('kpi'); return {tolFimMin:c.tolFimMin!=null? +c.tolFimMin : 30} }
+function opc(){ var c=A.cfg('kpi'); return {tolFimMin:c.tolFimMin!=null? +c.tolFimMin : 30, maxSegH:+c.maxSegH||8, regras:c.regras||{}} }
 function objMap(ano){ var c=A.cfg('kpi'), o={}; K.MAQ.forEach(function(m){ o[m.id]=m.obj }); var x=(c.obj||{})[ano]||{}; Object.keys(x).forEach(function(k){ if(+x[k]>0) o[k]=+x[k] }); return o }
 function nomeOp(v){ return v? (A.canon? A.canon('operador', v) : v) : '' }
 function nomeCli(v){ return v? (A.canon? A.canon('cliente', v) : v) : '' }
@@ -70,11 +70,11 @@ function ordenar(e){ return e.sort(function(a,b){ return a.maq<b.maq?-1 : a.maq>
 async function recalcular(wk, evs, prox){
   if(!evs) evs=await eventosSemana(wk);
   if(prox===undefined){ var sw=wkSeg(wk); prox=sw? await eventosSemana(sw) : [] }
-  var tudo=ordenar(evs.concat(fronteira(prox))), corr=corrSemana(wk), F=K.factos(tudo, corr), V=K.validar(tudo, corr, horasLista(), opc()), pend=V.filter(function(o){ return o.estado==='pendente' });
+  var tudo=ordenar(evs.concat(fronteira(prox))), corr=corrSemana(wk), F=K.factos(tudo, corr), V=K.validar(tudo, corr, horasLista(), opc()), pend=V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }), nAv=V.filter(function(o){ return o.estado==='pendente' && o.nivel==='aviso' }).length;
   var reg={}, af={}; pend.forEach(function(o){ reg[o.regra]=(reg[o.regra]||0)+1; (o.afeta||[]).forEach(function(a){ af[a]=1 }) });
   var v=new Date().toISOString(), txt=facComp(F), ix=idxDe(wk)||{};
   await gravarGrande('kpi_fac', wk, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v}, await gzB64(txt));
-  await A.put('kpi_idx', wk, Object.assign({}, A.clean(ix), {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v, vEv:ix.vEv||v, nEv:evs.length, nFac:F.length, pend:pend.length, regras:reg, afeta:Object.keys(af),
+  await A.put('kpi_idx', wk, Object.assign({}, A.clean(ix), {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v, vEv:ix.vEv||v, nEv:evs.length, nFac:F.length, pend:pend.length, avisos:nAv, regras:reg, afeta:Object.keys(af),
     ini:evs.length? K.ymd(evs.reduce(function(m,e){ return Math.min(m,e.s) }, Infinity)) : '', fim:evs.length? K.ymd(evs.reduce(function(m,e){ return Math.max(m,e.s) }, 0)) : ''}));
   MEM.fac[wk]={v:v, f:F}; cSet('fac|'+wk, {v:v, t:txt}); MEM.val[wk]=V;
   return {F:F, V:V};
@@ -220,13 +220,14 @@ async function gravarImport(I, out){
   /* recalcular as semanas importadas e a anterior (o último segmento dela fecha-se com o primeiro desta) */
   var alvo=wks.slice(); var a=wkAnt(wks[0]); if(a && alvo.indexOf(a)<0) alvo.unshift(a);
   for(i=0;i<alvo.length;i++){ out('A calcular '+alvo[i]+'…'); var sw=wkSeg(alvo[i]), r=await recalcular(alvo[i], I.W[alvo[i]]? I.W[alvo[i]].juntos : undefined, sw? (I.W[sw]? I.W[sw].juntos : await eventosSemana(sw)) : []);
-    tot.pend+=r.V.filter(function(o){ return o.estado==='pendente' }).length }
+    tot.pend+=r.V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }).length }
   var t={novos:0,alt:0,ig:0,rem:0,ca:0}; wks.forEach(function(w){ var c=I.W[w].cmp; t.novos+=c.novos.length; t.alt+=c.alterados.length; t.ig+=c.iguais; t.rem+=c.desaparecidos.length; t.ca+=c.corrAfetadas.length });
   await A.add('kpi_imp',{ficheiro:I.nome, folha:I.folha, linhas:I.linhas, ini:I.ini, fim:I.fim, semanas:wks, novos:t.novos, alterados:t.alt, iguais:t.ig, retirados:t.rem, corrAfetadas:t.ca, pendentes:tot.pend, por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso()});
   return {wks:wks, pend:tot.pend};
 }
 
 var OC={wks:null, est:'pendente', regra:''};
+function filtroEst(o){ return OC.est==='todas' || (OC.est==='pendente' && o.estado==='pendente' && o.nivel!=='aviso') || (OC.est==='aviso' && o.estado==='pendente' && o.nivel==='aviso') || (OC.est==='resolvida' && o.estado==='resolvida') }
 A.register('kpi-sap',{
   html:function(){
     var ed=podeEditar(), I=idx(), pend=I.filter(function(x){ return x.pend>0 }), tb=A.tab('kpiS', pend.length? 'oc' : 'imp');
@@ -252,7 +253,7 @@ A.register('kpi-sap',{
 });
 function semanasTab(I){ return A.table(I.slice().reverse(),[{l:'Semana',v:function(x){ return '<b class="mono">'+esc(x.id)+'</b><div class="small muted">'+fdt(x.ini)+' a '+fdt(x.fim)+'</div>' }},
   {l:'Registos SAP',n:1,v:function(x){ return fmt(x.nEv,0) }},{l:'Linhas da tabela-mãe',n:1,v:function(x){ return fmt(x.nFac,0) }},
-  {l:'Ocorrências',v:function(x){ return x.pend? '<span class="pill warn">'+x.pend+' por resolver</span><div class="small muted">'+esc((x.afeta||[]).join(', '))+'</div>' : '<span class="pill ok">validada</span>' }},
+  {l:'Ocorrências',v:function(x){ return (x.pend? '<span class="pill warn">'+x.pend+' por corrigir</span><div class="small muted">'+esc((x.afeta||[]).join(', '))+'</div>' : '<span class="pill ok">validada</span>')+(x.avisos? ' <span class="small muted">'+x.avisos+' avisos</span>' : '') }},
   {l:'',v:function(x){ return '<button class="btn sm" data-wkval="'+esc(x.id)+'">Ver ocorrências</button>'+(podeEditar()?' <button class="btn sm ghost" data-wkrec="'+esc(x.id)+'">Recalcular</button>':'') }}],{empty:'Ainda sem dados do SAP.'}) }
 function correcoesTab(){ var L=A.list('kpi_corr').slice().sort(function(a,b){ return (b.em||'')<(a.em||'')?-1:1 });
   return A.table(L,[{l:'Quando',v:function(c){ return '<span class="small mono">'+esc(String(c.em||'').slice(0,16).replace('T',' '))+'</span><div class="small muted">'+esc(c.porNome||'')+'</div>' }},
@@ -260,7 +261,7 @@ function correcoesTab(){ var L=A.list('kpi_corr').slice().sort(function(a,b){ re
     {l:'Campo',v:function(c){ return esc(CAMPO[c.campo]||c.campo) }},{l:'Valor do SAP',v:function(c){ return '<span class="mono small">'+esc(c.originalTxt||c.original||'')+'</span>' }},
     {l:'Corrigido para',v:function(c){ return '<b class="mono small">'+esc(c.valorTxt||c.valor)+'</b>'+(c.nota?'<div class="small muted">'+esc(c.nota)+'</div>':'') }},
     {l:'Estado',v:function(c){ return c.estado==='anulada'? '<span class="pill mute">anulada</span>' : '<span class="pill ok">ativa</span>'+(podeEditar()?' <button class="btn sm ghost" data-canul="'+esc(c.id)+'">Anular</button>':'') }}],{empty:'Ainda sem correções.'}) }
-var CAMPO={refeicao:'Refeição', fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', qOut:'Qtd saída', anular:'Registo repetido', disp:'Horas disponíveis'};
+var CAMPO={qOutOF:'Quantidade das paletes', refeicao:'Refeição', fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', qOut:'Qtd saída', anular:'Registo repetido', disp:'Horas disponíveis'};
 
 function janelaImport(f){
   A.showModal('<h2>Importar Excel do SAP</h2><p class="muted" id="kiS" style="margin:0">A ler…</p><div id="kiR"></div><div class="foot"><span class="err" id="kiE"></span><button class="btn" id="kiX">Cancelar</button><button class="btn primary" id="kiOk" disabled>Guardar importação</button></div>', function(){
@@ -275,13 +276,14 @@ function janelaImport(f){
   });
 }
 /* janela de validação depois de importar: lista das ocorrências pendentes, cada uma com "Corrigir" */
-async function janelaValidacao(wks){ var V=[]; for(var i=0;i<wks.length;i++) V=V.concat((MEM.val[wks[i]]||await validarSemana(wks[i])).filter(function(o){ return o.estado==='pendente' }));
+async function janelaValidacao(wks){ var V=[]; for(var i=0;i<wks.length;i++) V=V.concat((MEM.val[wks[i]]||await validarSemana(wks[i])).filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }));
   if(!V.length) return;
   A.showModal('<h2>Há '+V.length+' incongruência'+(V.length>1?'s':'')+' para validar</h2><p class="muted" style="margin:0">Enquanto não forem resolvidas, os indicadores destas semanas ficam marcados como <b>provisórios</b>. Corrija aqui ou mais tarde em Ocorrências.</p>'+
     '<div class="kv-lista">'+V.slice(0,60).map(ocCartao).join('')+'</div>'+(V.length>60?'<p class="small muted">E mais '+(V.length-60)+'. Veja todas em Ocorrências.</p>':'')+
     '<div class="foot"><button class="btn primary" id="kvX">Ver todas em Ocorrências</button></div>', function(box){ $('kvX').onclick=A.closeModal; bindCorrigir(box) });
 }
-function ocCartao(o){ return '<div class="kv"><div class="kv-h"><span class="pill '+(o.estado==='pendente'?'warn':'ok')+'">'+(o.estado==='pendente'?'Pendente':'Resolvida')+'</span> <b>'+esc(o.regraNome)+'</b></div>'+
+function estPill(o){ return o.estado!=='pendente'? '<span class="pill ok">Resolvida</span>' : o.nivel==='aviso'? '<span class="pill mute">Aviso</span>' : '<span class="pill warn">Por corrigir</span>' }
+function ocCartao(o){ return '<div class="kv"><div class="kv-h">'+estPill(o)+' <b>'+esc(o.regraNome)+'</b></div>'+
   '<div class="small"><b>'+esc(K.maqInfo(o.maq).nome)+'</b> · '+fdt(o.dia)+' · '+esc(TN[o.turno]||'')+' · '+esc(nomeOp(o.op)||'sem operador')+(o.of?' · OF '+esc(o.of):'')+'</div>'+
   '<div class="small"><span class="muted">'+esc(CAMPO[o.campo]||o.campo)+' importado:</span> <span class="mono">'+esc(o.valor)+'</span></div>'+
   '<div class="small">'+esc(o.motivo)+'</div><div class="small kv-a"><b>O que fazer:</b> '+esc(o.acao)+(o.sugestaoTxt?' <b>Sugestão:</b> '+esc(o.sugestaoTxt)+' (confirmar).':'')+'</div>'+
@@ -293,14 +295,14 @@ function ocorrencias(){
   if(falta.length){ Promise.all(falta.map(validarSemana)).then(function(){ A.render() }, function(){}); return '<div class="empty">A validar '+wks.join(', ')+'…</div>' }
   var V=[]; wks.forEach(function(w){ V=V.concat(MEM.val[w]) });
   var reg={}; V.forEach(function(o){ reg[o.regra]=o.regraNome });
-  var L=V.filter(function(o){ return (OC.est==='todas' || o.estado===OC.est) && (!OC.regra || o.regra===OC.regra) });
+  var L=V.filter(function(o){ return filtroEst(o) && (!OC.regra || o.regra===OC.regra) });
   return '<div class="filters"><label class="small">Semanas <select id="ocW" multiple size="1" style="min-width:140px">'+I.map(function(x){ return '<option value="'+x.id+'"'+(wks.indexOf(x.id)>=0?' selected':'')+'>'+x.id+(x.pend?' ('+x.pend+')':'')+'</option>' }).join('')+'</select></label>'+
-      '<select id="ocE"><option value="pendente"'+(OC.est==='pendente'?' selected':'')+'>Pendentes</option><option value="resolvida"'+(OC.est==='resolvida'?' selected':'')+'>Resolvidas</option><option value="todas"'+(OC.est==='todas'?' selected':'')+'>Todas</option></select>'+
+      '<select id="ocE">'+[['pendente','Por corrigir'],['aviso','Avisos (informação)'],['resolvida','Resolvidas'],['todas','Todas']].map(function(x){ return '<option value="'+x[0]+'"'+(OC.est===x[0]?' selected':'')+'>'+x[1]+'</option>' }).join('')+'</select>'+
       '<select id="ocR"><option value="">Todas as regras</option>'+Object.keys(reg).map(function(k){ return '<option value="'+k+'"'+(OC.regra===k?' selected':'')+'>'+esc(reg[k])+'</option>' }).join('')+'</select>'+
       '<span class="small muted">'+L.length+' ocorrência'+(L.length===1?'':'s')+'</span>'+
-      (podeEditar() && OC.regra && OC.est==='pendente' && L.some(function(o){ return o.sugestao!=null })? '<button class="btn sm" id="ocLote">Aplicar a sugestão às '+L.filter(function(o){ return o.sugestao!=null }).length+'</button>' : '')+'</div>'+
+      (podeEditar() && (OC.est==='pendente'||(OC.est==='aviso'&&OC.regra)) && L.some(function(o){ return o.sugestao!=null })? '<button class="btn sm primary" id="ocLote">'+(OC.regra? 'Aplicar a sugestão às ' : 'Aplicar todas as sugestões (')+L.filter(function(o){ return o.sugestao!=null }).length+(OC.regra?'':')')+'</button>' : '')+'</div>'+
     A.table(L.map(function(o){ return Object.assign({}, o, {id:o.id}) }),[
-      {l:'Estado',v:function(o){ return '<span class="pill '+(o.estado==='pendente'?'warn':'ok')+'">'+(o.estado==='pendente'?'Pendente':'Resolvida')+'</span>' }},
+      {l:'Estado',v:function(o){ return estPill(o) }},
       {l:'Registo',v:function(o){ return '<b>'+esc(K.maqInfo(o.maq).nome)+'</b> · '+fdt(o.dia)+' '+esc(o.hora||'')+'<div class="small muted">'+esc(TN[o.turno]||'')+' · '+esc(nomeOp(o.op)||'sem operador')+(o.of?' · OF '+esc(o.of):'')+'</div>' }},
       {l:'Problema',v:function(o){ return '<b>'+esc(o.regraNome)+'</b><div class="small">'+esc(o.motivo)+'</div><div class="small muted">Afeta: '+esc((o.afeta||[]).join(', '))+'</div>' }},
       {l:'Importado',v:function(o){ return '<span class="small muted">'+esc(CAMPO[o.campo]||o.campo)+'</span><div class="mono small">'+esc(o.valor)+'</div>' }},
@@ -317,16 +319,17 @@ function bindOcorrencias(r){
 /* aplicar a sugestão a todas as ocorrências pendentes da regra escolhida (o supervisor confirma antes) */
 function aplicarLote(){
   var wks=OC.wks && OC.wks.length? OC.wks : idx().filter(function(x){ return x.pend>0 }).map(function(x){ return x.id }).slice(-4), L=[];
-  wks.forEach(function(w){ (MEM.val[w]||[]).forEach(function(o){ if(o.estado==='pendente' && o.regra===OC.regra && o.sugestao!=null) L.push(o) }) });
+  wks.forEach(function(w){ (MEM.val[w]||[]).forEach(function(o){ if(o.estado==='pendente' && filtroEst(o) && (!OC.regra || o.regra===OC.regra) && o.sugestao!=null) L.push(o) }) });
   if(!L.length) return;
-  A.showModal('<h2>Aplicar a sugestão a '+L.length+' ocorrências</h2><p class="muted" style="margin:0"><b>'+esc(L[0].regraNome)+'</b>: '+esc(L[0].sugestaoTxt||'')+'. Fica registado como correção sua em cada linha (valor do SAP, valor corrigido, quem e quando) e pode anular qualquer uma em Correções.</p>'+
+  var porR={}; L.forEach(function(o){ porR[o.regraNome]=(porR[o.regraNome]||0)+1 });
+  A.showModal('<h2>Aplicar a sugestão a '+L.length+' ocorrências</h2><p class="muted" style="margin:0">'+Object.keys(porR).map(function(r){ return '<b>'+esc(r)+'</b>: '+porR[r] }).join(' · ')+'. As sugestões repetem o que a BD faz à mão. Fica registado como correção sua em cada linha (valor do SAP, valor corrigido, quem e quando) e pode anular qualquer uma em Correções.</p>'+
     '<div class="kv-lista">'+L.slice(0,12).map(function(o){ return '<div class="small">'+esc(K.maqInfo(o.maq).nome)+' · '+fdt(o.dia)+' · '+esc(TN[o.turno]||'')+' · '+esc(nomeOp(o.op)||'')+'</div>' }).join('')+(L.length>12?'<div class="small muted">e mais '+(L.length-12)+'…</div>':'')+'</div>'+
     '<div class="foot"><span class="err" id="loE"></span><button class="btn" id="loX">Cancelar</button><button class="btn primary" id="loOk">Confirmo, aplicar</button></div>', function(){
     $('loX').onclick=A.closeModal;
     $('loOk').onclick=async function(){ var b=this; b.disabled=true; var por={};
       try{ for(var i=0;i<L.length;i++){ var o=L[i], wk=wkDe(o.dia), ev=(await eventosSemana(wk)).filter(function(e){ return e.k===o.k })[0]||{};
-          var vt=o.campo==='fim'? K.ymd(o.sugestao)+' '+K.hm(o.sugestao) : o.campo==='refeicao'? o.sugestao+' min de refeição' : String(o.sugestao);
-          await A.add('kpi_corr',{k:o.k, campo:o.campo, original:o.valorNum!=null? o.valorNum : o.valor, originalTxt:o.valor, regra:o.regra, wk:wk, maq:o.maq, dia:o.dia, turno:o.turno, op:ev.op||'', of:ev.of||'',
+          var vt=o.campo==='fim'? K.ymd(o.sugestao)+' '+K.hm(o.sugestao) : o.campo==='refeicao'? o.sugestao+' min de refeição' : o.campo==='motivo'? (K.MOT_NOME[o.sugestao]||o.sugestao) : o.campo==='qOutOF'? o.sugestao+' (total das paletes)' : String(o.sugestao);
+          await A.add('kpi_corr',{k:o.k, ks:o.ks||null, nome:o.campo==='motivo'? K.MOT_NOME[o.sugestao]||'' : '', campo:o.campo, original:o.valorNum!=null? o.valorNum : o.valor, originalTxt:o.valor, regra:o.regra, wk:wk, maq:o.maq, dia:o.dia, turno:o.turno, op:ev.op||'', of:ev.of||'',
             valor:o.sugestao, valorTxt:vt, lote:true, por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso(), estado:'ativa', periodo:wk}); por[wk]=1; b.textContent='A gravar '+(i+1)+'/'+L.length+'…' }
         await new Promise(function(r){ setTimeout(r,80) });
         for(var w in por){ await recalcular(w); MEM.val[w]=null }
@@ -347,8 +350,10 @@ async function corrigir(o){
   var f=[{k:'_c',t:'html',html:'<div class="small"><b>'+esc(o.regraNome)+'.</b> '+esc(o.motivo)+'</div><div class="small kv-a"><b>O que fazer:</b> '+esc(o.acao)+'</div>'+ctx}], vals={};
   if(o.campo==='fim'){ var sg=o.sugestao||K.limitesTurno(o.dia,o.turno).fim; f.push({k:'data',l:'Data de fim',t:'date',req:1},{k:'hora',l:'Hora de fim',t:'time',req:1,help:'Sugerido: '+(o.sugestaoTxt||'')+'. Confirme com o operador ou o registo de turno.'});
     vals={data:K.ymd(sg), hora:K.hm(sg)} }
-  else if(o.campo==='motivo'){ var MOT=motivosConhecidos(evs); f.push({k:'mot',l:'Motivo da paragem',t:'select',req:1,o:MOT}) }
-  else if(o.campo==='op'){ f.push({k:'op',l:'Operador',t:'select',req:1,o:A.operadores().map(function(x){ return [x.nome,x.nome] })}) }
+  else if(o.campo==='motivo'){ var MOT=motivosConhecidos(evs); f.push({k:'mot',l:'Motivo da paragem',t:'select',req:1,o:MOT}); if(o.sugestao) vals={mot:o.sugestao} }
+  else if(o.campo==='qOutOF'){ f.push({k:'q',l:'Quantidade total das '+(o.nPaletes||1)+' palete(s) a 0',t:'number',req:1,help:(o.sugestao? 'Sugestão: '+o.sugestaoTxt+'. ' : '')+(o.estimativa? 'Estimativa pelo peso consumido: faltam ≈ '+o.estimativa+'.' : '')}); vals={q:o.sugestao||''} }
+  else if(o.campo==='op'){ var nomesOp=A.operadores().map(function(x){ return x.nome }); if(o.sugestao && nomesOp.indexOf(o.sugestao)<0) nomesOp.unshift(o.sugestao); evs.forEach(function(x){ if(x.maq===e.maq && x.op && nomesOp.indexOf(x.op)<0) nomesOp.push(x.op) });
+    f.push({k:'op',l:'Operador'+(o.ks&&o.ks.length>1? ' ('+o.ks.length+' registos)' : ''),t:'select',req:1,o:nomesOp.map(function(n){ return [n,n] })}); vals={op:o.sugestao||''} }
   else if(o.campo==='anular'){ f.push({k:'conf',l:'Confirmo que este registo é repetido e não deve contar',t:'check'}) }
   else if(o.campo==='refeicao'){ f.push({k:'min',l:'Minutos de refeição a descontar',t:'number',req:1,help:'Por defeito '+K.REFEICAO_MIN+' min por turno.'}); vals={min:K.REFEICAO_MIN} }
   f.push({k:'nota',l:'Nota (opcional)',t:'textarea',rows:2,full:1});
@@ -356,12 +361,13 @@ async function corrigir(o){
     after:function(box){ if(o.campo!=='anular'){ var b=document.createElement('button'); b.type='button'; b.className='btn ghost'; b.textContent='O valor do SAP está certo'; b.onclick=async function(){ b.disabled=true;
       try{ await guardarCorr(o, e, {valor:o.valorNum!=null? o.valorNum : o.valor, valorTxt:'(confirmado o valor do SAP)', confirmado:true}); A.closeModal(); A.toast('Confirmado. Ocorrência resolvida.') }catch(err){ b.disabled=false; A.toast('Não foi possível guardar.') } };
       box.querySelector('.foot').insertBefore(b, $('fcancel')) } },
-    validate:function(v){ if(o.campo==='refeicao' && !(+v.min>0 && +v.min<=60)) return 'Entre 1 e 60 minutos.'; if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); if(s==null) return 'Data/hora inválida.'; if(s<=e.s) return 'A hora de fim tem de ser depois do início ('+K.hm(e.s)+').'; if((s-e.s)/3600>14) return 'Mais de 14 h depois do início: confirme a data.' }
+    validate:function(v){ if(o.campo==='qOutOF' && !(+v.q>0)) return 'Quantidade inválida.'; if(o.campo==='refeicao' && !(+v.min>0 && +v.min<=60)) return 'Entre 1 e 60 minutos.'; if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); if(s==null) return 'Data/hora inválida.'; if(s<=e.s) return 'A hora de fim tem de ser depois do início ('+K.hm(e.s)+').'; if((s-e.s)/3600>14) return 'Mais de 14 h depois do início: confirme a data.' }
       if(o.campo==='anular' && !v.conf) return 'Confirme que o registo é repetido.' },
     submit:function(v){ var x={nota:v.nota||''};
       if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); x.valor=s; x.valorTxt=fdt(v.data)+' '+v.hora+' ('+K.fmtH((s-e.s)/3600)+')' }
       else if(o.campo==='motivo'){ x.valor=v.mot; x.nome=(motivosConhecidos(evs).filter(function(m){ return m[0]===v.mot })[0]||[])[1]||v.mot; x.valorTxt=x.nome }
-      else if(o.campo==='op'){ x.valor=v.op; x.valorTxt=v.op } else if(o.campo==='anular'){ x.valor='1'; x.valorTxt='anulado' }
+      else if(o.campo==='op'){ x.valor=v.op; x.valorTxt=v.op; x.ks=o.ks||null } else if(o.campo==='anular'){ x.valor='1'; x.valorTxt='anulado' }
+      else if(o.campo==='qOutOF'){ x.valor=+v.q; x.valorTxt=fmt(+v.q,0)+' (total das paletes a 0)' }
       else if(o.campo==='refeicao'){ var mn=Math.max(0,Math.min(60,+v.min||0)); x.valor=mn; x.valorTxt=mn+' min de refeição' }
       return guardarCorr(o, e, x) }});
 }

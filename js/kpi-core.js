@@ -13,6 +13,7 @@ var EV_NOME={'08':'Preparação','01':'Iniciar','02':'Parar','13':'Fim de setup'
 /* tipo de paragem por motivo (código Z) */
 var TIPO_MOT={Z024:1,Z058:6,Z061:10,Z010:1,Z056:9,Z004:3,Z008:8,Z017:10,Z003:7,Z051:1,Z013:1,Z050:1,Z025:9,Z005:0,Z011:8,Z053:1,Z022:9,Z048:5,
   Z007:8,Z052:1,Z006:0,Z060:2,Z064:6,Z063:2,Z023:1,Z001:4,Z019:4,Z014:8,Z054:7,Z065:4,Z018:4,Z020:4,Z055:4,Z071:0,Z016:8,Z067:8,Z059:1,Z069:0};
+var MOT_NOME={Z006:'Fim de turno', Z024:'Microparagens', Z003:'AVARIA', Z060:'Setup', Z005:'Interrupção da ordem fabrico', Z071:'Interrupção automática', Z061:'Fim de OF', Z017:'Manutenção Diária/Turno', Z004:'Refeição'};
 var TIPO_NOME=['Sem tempo','Paragem não produtiva','Setup','Refeição','Manutenção','Aprovação','Trocas','Avarias','Faltas','Problemas','Paragem produtiva'];
 
 /* máquinas e setores, pela ordem do PDF "Indicadores de Produção". Objetivos: config/kpi.obj (Indicadores › Objetivos), nunca no código (site público). */
@@ -112,11 +113,11 @@ function normalizar(linhas, cab){
 /* correção = {k (chave do evento), campo:'fim'|'motivo'|'op'|'qOut'|'anular', valor, original, por, em, estado}
    'fim' = fim efetivo do segmento que começa neste evento (segundos); o resto do intervalo até ao evento seguinte fica "sem tempo" */
 function aplicarCorrecoes(evs, corr){
-  var C={}; (corr||[]).forEach(function(c){ if(c && c.k && c.estado!=='anulada') (C[c.k]=C[c.k]||[]).push(c) });
+  var C={}; (corr||[]).forEach(function(c){ if(!c || !c.k || c.estado==='anulada') return; (c.ks&&c.ks.length? c.ks : [c.k]).forEach(function(k){ (C[k]=C[k]||[]).push(c) }) });
   return evs.map(function(e){ var cs=C[e.k]; if(!cs) return e; var x=Object.assign({}, e, {corr:{}});
     cs.forEach(function(c){ if(c.confirmado){ x.corr[c.campo]={de:c.original, para:'confirmado', por:c.por, em:c.em}; return }
-      if(c.campo==='motivo'){ x.mot=c.valor; x.motNome=c.nome||c.valor } else if(c.campo==='op'){ var o=opDe(c.valor); x.op=o.nome; x.opNum=o.num||x.opNum }
-      else if(c.campo==='qOut') x.qOut=n0(c.valor); else if(c.campo==='refeicao') x.refeicaoMin=n0(c.valor); else if(c.campo==='fim') x.fim=+c.valor; else if(c.campo==='anular') x.anulado=true;
+      if(c.campo==='motivo'){ x.mot=c.valor; x.motNome=c.nome||MOT_NOME[c.valor]||c.valor } else if(c.campo==='op'){ var o=opDe(c.valor); x.op=o.nome; x.opNum=o.num||x.opNum }
+      else if(c.campo==='qOut' || c.campo==='qOutOF') x.qOut=n0(c.valor); else if(c.campo==='refeicao') x.refeicaoMin=n0(c.valor); else if(c.campo==='fim') x.fim=+c.valor; else if(c.campo==='anular') x.anulado=true;
       x.corr[c.campo]={de:c.original, para:c.valor, por:c.por, em:c.em} });
     return x });
 }
@@ -133,7 +134,7 @@ function segmentos(evs, opc){ opc=opc||{}; var rx=opc.regraExcel!==false, seg=[]
     var nx=j<evs.length && evs[j].maq===e.maq? evs[j] : null, dur=0;
     if(nx){ var dA=Math.floor(e.s/DIA), dB=Math.floor(nx.s/DIA), hA=e.s-dA*DIA, hB=nx.s-dB*DIA;
       dur= dA===dB? hB-hA : rx? hB+DIA-hA : nx.s-e.s }
-    var real=nx? nx.s-e.s : 0, fimC=e.fim!=null && e.fim>e.s? e.fim : null;
+    var real=nx? nx.s-e.s : 0, fimC=e.fim!=null && e.fim>=e.s? e.fim : null;
     var x={e:e, nx:nx, ini:e.s, dur:dur/3600, real:real/3600, aberto:!nx};
     if(fimC!=null){ x.durOrig=x.dur; x.dur=nx? Math.min(x.dur, (fimC-e.s)/3600) : (fimC-e.s)/3600; x.fimCorr=fimC; x.aberto=false }
     seg.push(x) }
@@ -169,7 +170,8 @@ function factos(evs, corr, opc){
   var novo=function(e){ var p=periodo(e.s), t=turnoDe(e.s); var o={maq:e.maq, dia:t.dia, turno:t.turno, diaCal:p.dia, ano:p.ano, mes:p.mes, sem:p.sem, anoSem:p.anoSem,
       op:e.op, opNum:e.opNum, of:e.of, mat:e.mat, matNome:e.matNome, cli:e.cli, cort:e.cort, cart:e.cart}; MED.forEach(function(m){ o[m]=0 }); return o };
   seg.forEach(function(g){ k=chave(g.e); f=F[k]||(F[k]=novo(g.e)); var c=classificar(g); Object.keys(c).forEach(function(m){ f[m]+=c[m] }); f.dur+=g.dur; if(g.e.corr) f.nCorr++ });
-  E.forEach(function(e){ if(e.anulado || e.fronteira) return; k=chave(e); f=F[k]||(F[k]=novo(e)); if(!e.qOut && !e.qIn) return; f.qOut+=e.qOut; f.qIn+=e.qIn; if(e.corr&&e.corr.qOut) f.nCorr++ });
+  /* Estorno (15): anulação de uma palete com quantidade negativa. A BD não a conta (fica a 0); faz-se o mesmo, automaticamente. */
+  E.forEach(function(e){ if(e.anulado || e.fronteira) return; k=chave(e); f=F[k]||(F[k]=novo(e)); if(e.ev==='15' || (!e.qOut && !e.qIn)) return; f.qOut+=e.qOut; f.qIn+=e.qIn; if(e.corr&&e.corr.qOut) f.nCorr++ });
   return Object.keys(F).map(function(k){ return F[k] });
 }
 
@@ -205,34 +207,55 @@ function relatorio(fs, filtro, hDisp, obj){
 var REGRAS=[];
 function regra(r){ REGRAS.push(r) }
 function ctxDe(evs, corr, horas, opc){ var E=aplicarCorrecoes(evs, corr), mx=0; E.forEach(function(e){ if(e.s>mx) mx=e.s });
-  return {eventos:E, seg:segmentos(E), corr:corr||[], horas:horas||[], maxS:mx, tol:((opc&&opc.tolFimMin)!=null? opc.tolFimMin : 30)*60} }
+  return {eventos:E, seg:segmentos(E), corr:corr||[], horas:horas||[], maxS:mx, tol:((opc&&opc.tolFimMin)!=null? opc.tolFimMin : 30)*60, maxSegH:(opc&&opc.maxSegH)||8} }
 function horasTurno(horas, maq, dia, turno){ var h=(horas||[]).filter(function(x){ return x.maq===maq && x.data===dia && x.turno===turno })[0]; return h? h : null }
 
-/* R1 · registo não fechado no fim do turno: o último evento de tempo do turno fica aberto até ao turno seguinte
-   (ou até ao fim do ficheiro) e as horas apuradas não batem com o horário previsto */
-regra({id:'fim-turno', nome:'Registo não fechado no fim do turno', afeta:['Horas trabalhadas','Uptime','Velocidade','Horas de paragem'],
+/* As regras foram afinadas comparando o Excel do Fiori com a BD!_2026 já tratada (W46 e W47, dez. 2026):
+   nivel 'corrigir' = o supervisor corrige sempre (conta como pendente e deixa os indicadores provisórios);
+   nivel 'aviso'    = só informação (a BD normalmente não mexe). Ver docs/INDICADORES.md › Regras. */
+function titulares(seg){ var T={}; seg.forEach(function(g){ if(!g.e.op) return; var t=turnoDe(g.e.s), k=g.e.maq+'|'+t.dia+'|'+t.turno, x=T[k]=T[k]||{}; x[g.e.op]=(x[g.e.op]||0)+g.dur });
+  var out={}; Object.keys(T).forEach(function(k){ var x=T[k]; out[k]=Object.keys(x).sort(function(a,b){ return x[b]-x[a] })[0] }); return out }
+function turnoAnt(t){ var i=['M','T','N'].indexOf(t.turno); return i>0? {dia:t.dia, turno:['M','T','N'][i-1]} : {dia:ymd(segDe(t.dia,0)-DIA), turno:'N'} }
+
+/* R1 · registo aberto: um evento de tempo que dura mais do que um turno (> 8 h) ou que o SAP só fechou com "Interrupção automática".
+   Na BD: Parar com motivo passa a "Fim de turno"; Preparação/Iniciar aberto leva "Fim de turno" à hora do próprio registo (conta 0 h).
+   Atravessar o fim do turno por menos de 8 h (troca de turno sem fecho) é só aviso: a BD não mexe. */
+regra({id:'fim-turno', nome:'Registo aberto (sem fim de turno)', afeta:['Horas trabalhadas','Uptime','Velocidade','Horas de paragem'],
   verificar:function(c){ var out=[];
-    c.seg.forEach(function(g){ var e=g.e; var t=turnoDe(e.s), L=limitesTurno(t.dia,t.turno);
-      if(e.ev==='02' && TIPO_MOT[e.mot]===0) return;   /* já é "fim de turno"/sem tempo */
-      var fimEf=g.nx? g.nx.s : null, passa=fimEf==null? L.fim+c.tol<c.maxS : fimEf>L.fim+c.tol;
-      if(!passa || e.fronteira) return;
-      var h=horasTurno(c.horas, e.maq, t.dia, t.turno), prev=h&&h.disp>0? h.disp : (L.fim-L.ini)/3600;
-      var apur=c.seg.filter(function(x){ var tx=turnoDe(x.e.s); return x.e.maq===e.maq && tx.dia===t.dia && tx.turno===t.turno }).reduce(function(s,x){ return s+x.dur },0);
-      var sug=L.ini+Math.round(prev*3600); if(sug<=e.s) sug=L.fim;
-      out.push({k:e.k, campo:'fim', valor:fimEf==null? 'sem fim' : ymd(fimEf)+' '+hm(fimEf), valorNum:fimEf,
-        motivo:(EV_NOME[e.ev]||e.evNome)+(e.motNome?' · '+e.motNome:'')+' às '+hm(e.s)+' sem fecho no fim do turno: '+(fimEf==null? 'não há evento seguinte no ficheiro, o tempo fica a zero.' : 'o tempo corre até '+ymd(fimEf)+' '+hm(fimEf)+' ('+fmtH(g.dur)+' contadas).'),
-        acao:'Confirmar a hora de fim real deste registo (ou a duração efetiva). Horário previsto do turno: '+hm(L.ini)+'–'+hm(L.fim)+(h&&h.disp>0?' · '+fmtH(prev)+' disponíveis registadas':' · 8 h de referência, das quais '+REFEICAO_MIN+' min de refeição')+'. Contado neste turno: '+fmtH(apur)+'.',
-        apurado:apur, previsto:prev,
-        sugestao:sug, sugestaoTxt:hm(sug)+' (fim do horário previsto)'}) });
+    c.seg.forEach(function(g){ var e=g.e; if(e.fronteira) return; var t=turnoDe(e.s), L=limitesTurno(t.dia,t.turno);
+      if(e.ev==='02' && TIPO_MOT[e.mot]===0) return;   /* já é sem tempo */
+      var fimEf=g.nx? g.nx.s : null, auto=!!(g.nx && g.nx.mot==='Z071'), longo=g.dur>c.maxSegH || (fimEf==null && L.fim+c.tol<c.maxS);
+      var passa=fimEf==null? L.fim+c.tol<c.maxS : fimEf>L.fim+c.tol;
+      if(!(auto || longo || passa)) return;
+      var grave=auto || longo, parar=e.ev==='02' && e.mot;
+      var o={k:e.k, nivel:grave? 'corrigir' : 'aviso', valor:fimEf==null? 'sem fim' : ymd(fimEf)+' '+hm(fimEf), valorNum:fimEf,
+        motivo:(EV_NOME[e.ev]||e.evNome)+(e.motNome?' · '+e.motNome:'')+' às '+hm(e.s)+(auto? ' ficou aberto até o SAP o fechar com "Interrupção automática" às '+hm(fimEf)+' ('+fmtH(g.dur)+' contadas).' :
+          fimEf==null? ' sem evento seguinte: o tempo fica a zero.' : ' sem fecho: o tempo corre até '+ymd(fimEf)+' '+hm(fimEf)+' ('+fmtH(g.dur)+' contadas).')};
+      if(parar){ o.campo='motivo'; o.sugestao='Z006'; o.sugestaoTxt='motivo "Fim de turno" (o tempo até ao arranque seguinte deixa de contar)';
+        o.acao=grave? 'É a última paragem antes de a máquina parar: mudar o motivo para "Fim de turno", como na BD.' : 'Troca de turno sem fecho. Só mudar se a máquina ficou mesmo parada.' }
+      else { o.campo='fim'; o.sugestao=grave? e.s : L.fim; o.sugestaoTxt=grave? 'Fim de turno às '+hm(e.s)+' (hora do próprio registo: este registo conta 0 h, como na BD)' : hm(L.fim)+' (fim do turno)';
+        o.acao=grave? 'O operador saiu sem fechar o registo. Confirmar a hora de fim real; na BD fecha-se à hora do próprio registo.' : 'Troca de turno sem fecho. Normalmente não se corrige.' }
+      out.push(o) });
     return out } });
 /* R2 · paragem sem motivo: evento "Parar" sem motivo conta como trabalhado mas não entra em nenhuma paragem */
-/* R2 */ regra({id:'parar-sem-motivo', nome:'Paragem sem motivo', afeta:['Horas de paragem','Horas trabalhadas'],
+regra({id:'parar-sem-motivo', nome:'Paragem sem motivo', afeta:['Horas de paragem','Horas trabalhadas'],
   verificar:function(c){ return c.seg.filter(function(g){ return g.e.ev==='02' && !g.e.mot && g.dur>=0.25 }).map(function(g){ var e=g.e;
     return {k:e.k, campo:'motivo', valor:'(vazio)', motivo:'Paragem de '+fmtH(g.dur)+' às '+hm(e.s)+' sem motivo: conta como hora trabalhada e não aparece nas paragens.', acao:'Escolher o motivo da paragem.', sugestao:null} }) } });
-/* R3 · evento sem operador */
-regra({id:'sem-operador', nome:'Registo sem operador', afeta:['Indicadores por operador'],
-  verificar:function(c){ return c.seg.filter(function(g){ return !g.e.op && g.dur>0 }).map(function(g){ var e=g.e;
-    return {k:e.k, campo:'op', valor:'(vazio)', motivo:'Registo de '+fmtH(g.dur)+' sem operador.', acao:'Indicar o operador que estava na máquina.', sugestao:null} }) } });
+/* R3 · operador: eventos sem operador, ou ainda com o operador do turno anterior (sessão que ficou aberta).
+   Na BD passam para o operador titular do turno (o que tem mais horas nesse turno e máquina). Um bloco por turno. */
+regra({id:'sem-operador', nome:'Operador em falta ou do turno anterior', afeta:['Indicadores por operador'],
+  verificar:function(c){ var tit=titulares(c.seg), B={}, out=[];
+    c.eventos.forEach(function(e){ if(e.fronteira) return; var t=turnoDe(e.s), k=e.maq+'|'+t.dia+'|'+t.turno, ti=tit[k]; if(!ti) return;
+      var a=turnoAnt(t), tiAnt=tit[e.maq+'|'+a.dia+'|'+a.turno], vazio=!e.op, anterior=e.op && e.op!==ti && e.op===tiAnt;
+      if(!(vazio || anterior)) return; var bk=k+'|'+(vazio?'v':'a'); (B[bk]=B[bk]||{ti:ti, vazio:vazio, ant:e.op, ev:[]}).ev.push(e) });
+    Object.keys(B).forEach(function(bk){ var b=B[bk], e0=b.ev[0];
+      if(!b.vazio){ var limite=b.ev.filter(function(e){ return e.s-e0.s<3*3600 }); b.ev=limite; if(!b.ev.length) return }
+      /* comparação com a BD: vazio em registos de tempo corrige-se sempre; o resto (sessão do turno anterior, eventos sem tempo) quase nunca: aviso */
+      var comTempo=b.ev.some(function(e){ return EV_TEMPO[e.ev] });
+      out.push({k:e0.k, ks:b.ev.map(function(e){ return e.k }), nivel:b.vazio&&comTempo? 'corrigir' : 'aviso', campo:'op', valor:b.vazio? '(vazio)' : b.ant,
+        motivo:b.ev.length+' registo'+(b.ev.length>1?'s':'')+' a partir das '+hm(e0.s)+(b.vazio? ' sem operador.' : ' ainda com o operador do turno anterior ('+b.ant+'): a sessão ficou aberta.'),
+        acao:'Passar para o operador do turno.', sugestao:b.ti, sugestaoTxt:b.ti+' (operador com mais horas neste turno)'}) });
+    return out } });
 /* R4 · produção num turno sem horas disponíveis registadas pelo supervisor */
 regra({id:'sem-horas', nome:'Produção sem horas disponíveis', afeta:['Horas disponíveis'], porTurno:true,
   verificar:function(c){ if(!c.horas.length) return []; var vis={}, out=[];
@@ -241,29 +264,56 @@ regra({id:'sem-horas', nome:'Produção sem horas disponíveis', afeta:['Horas d
       var temDia=c.horas.some(function(x){ return x.data===t.dia }); if(!temDia) return;
       out.push({k:e.k, campo:'disp', valor:'0 h', motivo:'Há registos no SAP neste turno mas o registo de horas não tem horas disponíveis para a máquina.', acao:'Rever o registo de horas deste turno (Indicadores › Registo de horas).', sugestao:null, irHoras:true}) });
     return out } });
-
-/* R6 · turno com 6 h ou mais de trabalho e sem refeição registada (o operador esqueceu-se do motivo Refeição) */
-regra({id:'refeicao-em-falta', nome:'Refeição não registada', afeta:['Horas trabalhadas','Uptime','Velocidade'],
+/* R5 · "Interrupção da ordem fabrico" (sem tempo) seguida de trabalho no mesmo turno: na BD passa a "Microparagens" (conta como paragem) */
+regra({id:'interrupcao-ordem', nome:'Interrupção da ordem que pode ser microparagem', nivel:'aviso', afeta:['Horas trabalhadas','Horas de paragem','Uptime'],
+  verificar:function(c){ return c.seg.filter(function(g){ if(g.e.mot!=='Z005' || !g.nx || g.e.fronteira) return false; var t=turnoDe(g.e.s), L=limitesTurno(t.dia,t.turno); return g.nx.s<=L.fim && g.dur<=4 }).map(function(g){ var e=g.e;
+    return {k:e.k, campo:'motivo', valor:'Interrupção da ordem fabrico', motivo:'Interrupção da ordem às '+hm(e.s)+' e a máquina voltou a trabalhar às '+hm(g.nx.s)+' no mesmo turno: '+fmtH(g.dur)+' ficam sem contar.',
+      acao:'Às vezes a BD muda para "Microparagens" (para estas '+fmtH(g.dur)+' contarem como paragem); confirmar com o operador.', sugestao:'Z024', sugestaoTxt:'motivo "Microparagens"'} }) } });
+/* R6 · paletes criadas com quantidade 0: uma ocorrência por OF. Na BD copia-se a quantidade da palete vizinha da mesma OF
+   (anterior, ou a seguinte se for a primeira); sem vizinhas, lê-se a etiqueta (mostra-se a estimativa pelo peso consumido).
+   Pasaban: corrigir sempre (a BD preenche quase todas); outras máquinas: aviso (a BD preenche só às vezes). */
+var MAQ_PALETE=['CORCT'];
+function pesoFolha(nome){ var m=String(nome||'').match(/(\d{3})\s*(?:G|GR)?\s+(\d+(?:,\d+)?)\s*[xX]\s*(\d+(?:,\d+)?)/); if(!m) return null; return +m[1]/1000*parseFloat(m[2].replace(',','.'))/100*parseFloat(m[3].replace(',','.'))/100 }
+regra({id:'palete-sem-qtd', nome:'Paletes sem quantidade', afeta:['Tiragem','Uptime','Velocidade','Lote médio'],
+  verificar:function(c){ var O={}, out=[];
+    c.eventos.forEach(function(e){ if(e.fronteira) return; var o=O[e.maq+'|'+e.of]=O[e.maq+'|'+e.of]||{pal:[], kg:0, nome:e.matNome, maq:e.maq}; if(e.ev==='04') o.pal.push(e); o.kg+=e.qCons||0 });
+    Object.keys(O).forEach(function(k){ var o=O[k], z=o.pal.filter(function(e){ return !e.qOut }); if(!z.length) return; var e0=z[0];
+      var reg=o.pal.reduce(function(a,e){ return a+(e.qOut>0? e.qOut : 0) },0), pf=o.maq==='CORCT'? pesoFolha(o.nome) : null, est=pf&&o.kg? Math.round(o.kg/pf) : null;
+      var viz=z.map(function(e){ var i=o.pal.indexOf(e), j; for(j=i-1;j>=0;j--) if(o.pal[j].qOut>0) return o.pal[j].qOut; for(j=i+1;j<o.pal.length;j++) if(o.pal[j].qOut>0) return o.pal[j].qOut; return null });
+      var sug=viz.every(function(x){ return x>0 })? viz.reduce(function(a,b){ return a+b },0) : null;
+      out.push({k:e0.k, campo:'qOutOF', nivel:MAQ_PALETE.indexOf(o.maq)>=0? 'corrigir' : 'aviso', valor:z.length+' palete'+(z.length>1?'s':'')+' a 0',
+        motivo:'OF '+e0.of+': '+z.length+' de '+o.pal.length+' palete'+(o.pal.length>1?'s':'')+' sem quantidade. Registadas '+reg+(est? '; pelo peso consumido ('+Math.round(o.kg)+' kg) a OF terá cerca de '+est+' folhas.' : '.'),
+        acao:sug? 'Confirmar: na BD as paletes a 0 ficam com a quantidade da palete vizinha da mesma OF.' : 'Indicar a quantidade destas paletes (etiqueta da palete).',
+        sugestao:sug, sugestaoTxt:sug? sug+(z.length>1? ' no total ('+viz.join(' + ')+')' : '')+' (igual à palete vizinha)' : null, estimativa:est? Math.max(0,est-reg) : null, nPaletes:z.length}) });
+    return out } });
+/* R7 · paragem longa com motivo de paragem curta: na BD às vezes passa a AVARIA ou Setup. Só aviso. */
+var CURTOS={Z024:1, Z017:1.5, Z061:1.5};
+regra({id:'paragem-longa', nome:'Paragem longa com motivo de paragem curta', nivel:'aviso', afeta:['Horas de paragem','Horas avaria'],
+  verificar:function(c){ return c.seg.filter(function(g){ var t=turnoDe(g.e.s), L=limitesTurno(t.dia,t.turno); return CURTOS[g.e.mot] && g.dur>CURTOS[g.e.mot] && g.nx && g.nx.s<=L.fim+c.tol }).map(function(g){ var e=g.e;
+    return {k:e.k, campo:'motivo', valor:e.motNome, motivo:e.motNome+' de '+fmtH(g.dur)+' às '+hm(e.s)+'.', acao:'Confirmar o motivo: uma paragem tão longa costuma ser avaria'+(e.mot==='Z061'?' ou setup':'')+'.', sugestao:null} }) } });
+/* R8 · turno sem refeição registada: desligada (a BD não corrige; ver comparação W46–W47). Liga-se em config/kpi.regras */
+regra({id:'refeicao-em-falta', nome:'Refeição não registada', ativo:false, nivel:'aviso', afeta:['Horas trabalhadas','Uptime','Velocidade'],
   verificar:function(c){ var T={}, out=[];
     c.seg.forEach(function(g){ var t=turnoDe(g.e.s), k=g.e.maq+'|'+t.dia+'|'+t.turno, x=T[k]=T[k]||{ht:0, ref:0, maior:null}, cl=classificar({dur:g.dur, e:Object.assign({}, g.e, {refeicaoMin:0})});
       x.ht+=cl.ht; if(TIPO_MOT[g.e.mot]===3) x.ref+=g.dur; if(g.e.ev==='01' && (!x.maior || g.dur>x.maior.dur)) x.maior=g });
     Object.keys(T).forEach(function(k){ var x=T[k]; if(x.ht<6 || x.ref>=5/60 || !x.maior) return;
-      out.push({k:x.maior.e.k, campo:'refeicao', valor:'0 min', motivo:'Turno com '+fmtH(x.ht)+' trabalhadas e nenhuma refeição registada: os '+REFEICAO_MIN+' min de refeição estão a contar como trabalho.',
-        acao:'Confirmar com o operador se fez a refeição; se sim, descontar '+REFEICAO_MIN+' min (ficam como refeição, fora das horas trabalhadas).', sugestao:REFEICAO_MIN, sugestaoTxt:REFEICAO_MIN+' min de refeição'}) });
+      out.push({k:x.maior.e.k, campo:'refeicao', valor:'0 min', motivo:'Turno com '+fmtH(x.ht)+' trabalhadas e nenhuma refeição registada.',
+        acao:'Se fez refeição, descontar '+REFEICAO_MIN+' min.', sugestao:REFEICAO_MIN, sugestaoTxt:REFEICAO_MIN+' min de refeição'}) });
     return out } });
-/* R5 · eventos de tempo repetidos no mesmo segundo: a BD!_2026 conta o tempo duas vezes */
-regra({id:'evento-duplicado', nome:'Evento repetido no mesmo segundo', afeta:['Horas trabalhadas','Uptime','Horas de paragem'],
-  verificar:function(c){ return c.seg.filter(function(g){ return g.dup>1 && g.durGrupo===0 }).map(function(g){ var e=g.e;
-    return {k:e.k, campo:'anular', valor:(EV_NOME[e.ev]||e.evNome)+(e.motNome?' · '+e.motNome:'')+' às '+hm(e.s), motivo:'O SAP tem '+g.dup+' eventos de tempo no mesmo segundo nesta máquina: o tempo seguinte ('+fmtH(g.dur)+') é contado '+g.dup+' vezes.', acao:'Confirmar que é um registo repetido e anulá-lo.', sugestao:'1', sugestaoTxt:'anular o registo repetido'} }) } });
+/* R9 · eventos de tempo repetidos no mesmo segundo: a BD conta o tempo duas vezes e não corrige. Só aviso. */
+regra({id:'evento-duplicado', nome:'Evento repetido no mesmo segundo', nivel:'aviso', afeta:['Horas trabalhadas','Uptime','Horas de paragem'],
+  verificar:function(c){ return c.seg.filter(function(g){ return g.dup>1 && g.durGrupo===0 && g.dur>0.05 }).map(function(g){ var e=g.e;
+    return {k:e.k, campo:'anular', valor:(EV_NOME[e.ev]||e.evNome)+(e.motNome?' · '+e.motNome:'')+' às '+hm(e.s), motivo:'O SAP tem '+g.dup+' eventos de tempo no mesmo segundo: o tempo seguinte ('+fmtH(g.dur)+') conta '+g.dup+' vezes (também na BD).', acao:'Pode anular o repetido; a BD não o faz.', sugestao:'1', sugestaoTxt:'anular o registo repetido'} }) } });
 function fmtH(h){ var m=Math.round((h||0)*60); return Math.floor(m/60)+' h '+('0'+(m%60)).slice(-2) }
 /* corre todas as regras; uma ocorrência fica "resolvida" se houver correção/confirmação para (k, campo) */
 function validar(evs, corr, horas, opc){
   var c=ctxDe(evs, corr, horas, opc), res=[], feitas={};
   (corr||[]).forEach(function(x){ if(x.estado!=='anulada') feitas[x.k+'|'+x.campo]=x });
-  REGRAS.forEach(function(r){ var l=[]; try{ l=r.verificar(c)||[] }catch(err){ l=[] }
+  var lig=(opc&&opc.regras)||{};
+  REGRAS.forEach(function(r){ var on=lig[r.id]!=null? !!lig[r.id] : r.ativo!==false; if(!on) return; var l=[]; try{ l=r.verificar(c)||[] }catch(err){ l=[] }
     var porK={}; c.eventos.forEach(function(x){ porK[x.k]=x });
     l.forEach(function(o){ var e=porK[o.k]||{}, t=e.s!=null? turnoDe(e.s) : {};
-      o.regra=r.id; o.regraNome=r.nome; o.afeta=r.afeta; o.maq=e.maq; o.dia=t.dia; o.turno=t.turno; o.op=e.op; o.of=e.of; o.hora=e.s!=null? hm(e.s) : '';
+      o.regra=r.id; o.regraNome=r.nome; o.afeta=r.afeta; o.nivel=o.nivel||r.nivel||'corrigir'; o.maq=e.maq; o.dia=t.dia; o.turno=t.turno; o.op=e.op; o.of=e.of; o.hora=e.s!=null? hm(e.s) : '';
       o.id=r.id+'|'+o.k+'|'+o.campo; var f=feitas[o.k+'|'+o.campo]; o.estado=f? 'resolvida' : 'pendente'; if(f) o.resolucao=f; res.push(o) }) });
   /* correções feitas cujo evento já não está nos dados (nova extração) */
   var ks={}; c.eventos.forEach(function(e){ ks[e.k]=1 });
@@ -290,7 +340,7 @@ var CMP=['maq','s','of','ev','mot','qIn','qCons','qOut','op','opNum','mat','matN
 function compactar(evs){ return JSON.stringify(evs.map(function(e){ return CMP.map(function(c){ return e[c]==null? '' : e[c] }) })) }
 function descompactar(s){ var L=typeof s==='string'? JSON.parse(s) : s; return L.map(function(a){ var e={}; CMP.forEach(function(c,i){ e[c]=a[i] }); e.s=+e.s; e.qIn=+e.qIn||0; e.qCons=+e.qCons||0; e.qOut=+e.qOut||0; return e }) }
 
-var API={semaforo:semaforo, REFEICAO_MIN:REFEICAO_MIN, NOME_COL:NOME_COL, EV_TEMPO:EV_TEMPO, EV_NOME:EV_NOME, TIPO_MOT:TIPO_MOT, TIPO_NOME:TIPO_NOME, MAQ:MAQ, SETORES:SETORES, COM_TOTAL:COM_TOTAL, TURNOS:TURNOS, MED:MED,
+var API={MOT_NOME:MOT_NOME, pesoFolha:pesoFolha, semaforo:semaforo, REFEICAO_MIN:REFEICAO_MIN, NOME_COL:NOME_COL, EV_TEMPO:EV_TEMPO, EV_NOME:EV_NOME, TIPO_MOT:TIPO_MOT, TIPO_NOME:TIPO_NOME, MAQ:MAQ, SETORES:SETORES, COM_TOTAL:COM_TOTAL, TURNOS:TURNOS, MED:MED,
   serialDe:serialDe, segDe:segDe, ymd:ymd, hm:hm, semanaExcel:semanaExcel, periodo:periodo, turnoDe:turnoDe, limitesTurno:limitesTurno, fmtH:fmtH,
   mapearColunas:mapearColunas, normalizar:normalizar, aplicarCorrecoes:aplicarCorrecoes, segmentos:segmentos, classificar:classificar,
   factos:factos, somar:somar, indicadores:indicadores, relatorio:relatorio, maqInfo:maqInfo, REGRAS:REGRAS, regra:regra, validar:validar, comparar:comparar,

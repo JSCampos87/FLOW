@@ -324,7 +324,8 @@ function validar(evs, corr, horas, opc){
       o.id=r.id+'|'+o.k+'|'+o.campo; var f=feitas[o.k+'|'+o.campo]; o.estado=f? 'resolvida' : 'pendente'; if(f) o.resolucao=f; res.push(o) }) });
   /* correções feitas cujo evento já não está nos dados (nova extração) */
   var ks={}; c.eventos.forEach(function(e){ ks[e.k]=1 });
-  (corr||[]).forEach(function(x){ if(x.estado!=='anulada' && x.k && !ks[x.k] && x.periodo && evs.length && evs.some(function(e){ return e.maq===x.maq })) res.push({regra:'corr-orfa', regraNome:'Correção sem registo', k:x.k, campo:x.campo, maq:x.maq, dia:x.dia, turno:x.turno, op:x.op, of:x.of,
+  var semDe=function(k){ var s=+String(k).split('|')[1]; if(!isFinite(s)) return null; var p=periodo(s); return p.anoSem+'-W'+('0'+p.sem).slice(-2) };
+  (corr||[]).forEach(function(x){ if(x.estado!=='anulada' && x.k && !ks[x.k] && x.periodo && evs.length && evs.some(function(e){ return e.maq===x.maq }) && (!opc || !opc.wk || semDe(x.k)===opc.wk)) res.push({regra:'corr-orfa', regraNome:'Correção sem registo', k:x.k, campo:x.campo, maq:x.maq, dia:x.dia, turno:x.turno, op:x.op, of:x.of,
     valor:String(x.valor), motivo:'A nova extração do SAP já não tem o registo que foi corrigido.', acao:'Ver se o SAP já foi corrigido na origem; se sim, anular esta correção.', estado:'pendente', id:'corr-orfa|'+x.k+'|'+x.campo, afeta:['Horas trabalhadas'], orfa:x.id}) });
   return res;
 }
@@ -347,7 +348,9 @@ var CMP=['maq','s','of','ev','mot','qIn','qCons','qOut','op','opNum','mat','matN
 function compactar(evs){ return JSON.stringify(evs.map(function(e){ return CMP.map(function(c){ return e[c]==null? '' : e[c] }) })) }
 function descompactar(s){ var L=typeof s==='string'? JSON.parse(s) : s; return L.map(function(a){ var e={}; CMP.forEach(function(c,i){ e[c]=a[i] }); e.s=+e.s; e.qIn=+e.qIn||0; e.qCons=+e.qCons||0; e.qOut=+e.qOut||0; return e }) }
 
-var API={MOT_NOME:MOT_NOME, pesoFolha:pesoFolha, semaforo:semaforo, REFEICAO_MIN:REFEICAO_MIN, NOME_COL:NOME_COL, EV_TEMPO:EV_TEMPO, EV_NOME:EV_NOME, TIPO_MOT:TIPO_MOT, TIPO_NOME:TIPO_NOME, MAQ:MAQ, SETORES:SETORES, COM_TOTAL:COM_TOTAL, TURNOS:TURNOS, MED:MED,
+/* semana do calendário a que pertence o evento de uma chave (maq|segundos|evento|OF|n) */
+function semanaDaChave(k){ var s=+String(k).split('|')[1]; if(!isFinite(s)) return null; var p=periodo(s); return p.anoSem+'-W'+('0'+p.sem).slice(-2) }
+var API={semanaDaChave:semanaDaChave, MOT_NOME:MOT_NOME, pesoFolha:pesoFolha, semaforo:semaforo, REFEICAO_MIN:REFEICAO_MIN, NOME_COL:NOME_COL, EV_TEMPO:EV_TEMPO, EV_NOME:EV_NOME, TIPO_MOT:TIPO_MOT, TIPO_NOME:TIPO_NOME, MAQ:MAQ, SETORES:SETORES, COM_TOTAL:COM_TOTAL, TURNOS:TURNOS, MED:MED,
   serialDe:serialDe, segDe:segDe, ymd:ymd, hm:hm, semanaExcel:semanaExcel, periodo:periodo, turnoDe:turnoDe, limitesTurno:limitesTurno, fmtH:fmtH,
   mapearColunas:mapearColunas, normalizar:normalizar, aplicarCorrecoes:aplicarCorrecoes, segmentos:segmentos, classificar:classificar,
   factos:factos, somar:somar, indicadores:indicadores, relatorio:relatorio, maqInfo:maqInfo, REGRAS:REGRAS, regra:regra, validar:validar, comparar:comparar,

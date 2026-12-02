@@ -19,7 +19,7 @@ function pad(n){ return ('0'+n).slice(-2) }
 function WK(a,s){ return a+'-W'+pad(s) }
 function wkDe(ymd){ var p=K.periodo(K.segDe(ymd,0)); return WK(p.anoSem, p.sem) }
 function podeEditar(){ return A.can('producao') || (S.nivel!=='diretor' && (A.NIVEL_R[S.nivel]||0)>=2) }
-function opc(){ var c=A.cfg('kpi'); return {tolFimMin:c.tolFimMin!=null? +c.tolFimMin : 30, maxSegH:+c.maxSegH||8, regras:c.regras||{}} }
+function opc(wk){ var c=A.cfg('kpi'); return {tolFimMin:c.tolFimMin!=null? +c.tolFimMin : 30, maxSegH:+c.maxSegH||8, regras:c.regras||{}, wk:wk} }
 function objMap(ano){ var c=A.cfg('kpi'), o={}; K.MAQ.forEach(function(m){ o[m.id]=m.obj }); var x=(c.obj||{})[ano]||{}; Object.keys(x).forEach(function(k){ if(+x[k]>0) o[k]=+x[k] }); return o }
 function nomeOp(v){ return v? (A.canon? A.canon('operador', v) : v) : '' }
 function nomeCli(v){ return v? (A.canon? A.canon('cliente', v) : v) : '' }
@@ -64,13 +64,13 @@ function wkAnt(wk){ var l=idx().filter(function(x){ return x.id<wk }); return l.
 /* primeiro evento de tempo de cada máquina na semana seguinte: fecha o último segmento desta semana */
 function fronteira(prox){ var vis={}, out=[]; (prox||[]).forEach(function(e){ if(vis[e.maq] || !K.EV_TEMPO[e.ev]) return; vis[e.maq]=1; out.push(Object.assign({}, e, {fronteira:true, k:'fr|'+e.k})) }); return out }
 function horasLista(){ var out=[]; A.list('kpi_horas').forEach(function(h){ Object.keys(h.maqs||{}).forEach(function(m){ var x=h.maqs[m]||{}; out.push({maq:m, data:h.data, turno:h.turno, disp:+x.disp||0, ops:x.ops||[]}) }) }); return out }
-function corrSemana(wk){ return A.list('kpi_corr').filter(function(c){ return c.wk===wk && c.estado!=='anulada' }) }
+function corrSemana(wk){ return A.list('kpi_corr').filter(function(c){ return c.estado!=='anulada' && (c.wk===wk || K.semanaDaChave(c.k)===wk) }) }
 function ordenar(e){ return e.sort(function(a,b){ return a.maq<b.maq?-1 : a.maq>b.maq?1 : a.s-b.s }) }
 /* recalcula a semana (factos + validação) e grava; evs = eventos da semana (sem fronteira) */
 async function recalcular(wk, evs, prox){
   if(!evs) evs=await eventosSemana(wk);
   if(prox===undefined){ var sw=wkSeg(wk); prox=sw? await eventosSemana(sw) : [] }
-  var tudo=ordenar(evs.concat(fronteira(prox))), corr=corrSemana(wk), F=K.factos(tudo, corr), V=K.validar(tudo, corr, horasLista(), opc()), pend=V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }), nAv=V.filter(function(o){ return o.estado==='pendente' && o.nivel==='aviso' }).length;
+  var tudo=ordenar(evs.concat(fronteira(prox))), corr=corrSemana(wk), F=K.factos(tudo, corr), V=K.validar(tudo, corr, horasLista(), opc(wk)), pend=V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }), nAv=V.filter(function(o){ return o.estado==='pendente' && o.nivel==='aviso' }).length;
   var reg={}, af={}; pend.forEach(function(o){ reg[o.regra]=(reg[o.regra]||0)+1; (o.afeta||[]).forEach(function(a){ af[a]=1 }) });
   var v=new Date().toISOString(), txt=facComp(F), ix=idxDe(wk)||{};
   await gravarGrande('kpi_fac', wk, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v}, await gzB64(txt));
@@ -84,7 +84,7 @@ async function gravarEventos(wk, evs){ var txt=K.compactar(evs), v=new Date().to
   await gravarGrande('kpi_sem', wk, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v, n:evs.length}, await gzB64(txt));
   cSet('ev|'+wk, {v:v, t:txt}); MEM.ev[wk]={v:v, e:evs}; return v }
 async function validarSemana(wk){ var evs=await eventosSemana(wk), sw=wkSeg(wk), prox=sw? await eventosSemana(sw) : [];
-  var V=K.validar(ordenar(evs.concat(fronteira(prox))), corrSemana(wk), horasLista(), opc()); MEM.val[wk]=V; return V }
+  var V=K.validar(ordenar(evs.concat(fronteira(prox))), corrSemana(wk), horasLista(), opc(wk)); MEM.val[wk]=V; return V }
 
 /* =====================================================================
    1) REGISTO DE HORAS
@@ -158,12 +158,13 @@ function importarHoras(){
         plano=Object.keys(por).map(function(k){ return por[k] }).filter(function(p){ return Object.keys(p.maqs).some(function(m){ return p.maqs[m]>0 }) });
         $('khS').textContent=plano.length+' turnos com horas, de '+(plano.length? plano[0].data+' a '+plano[plano.length-1].data : '–')+'.'; $('khG').disabled=!plano.length }
       catch(err){ $('khS').textContent='Não foi possível ler o ficheiro.' } };
-    $('khG').onclick=async function(){ var b=this; b.disabled=true; var n=0;
+    $('khG').onclick=async function(){ var b=this; b.disabled=true; var n=0, erros=0, ultErro='';
       for(var i=0;i<plano.length;i+=20){ await Promise.all(plano.slice(i,i+20).map(function(p){ var id=p.data+'_'+p.turno, ant=A.get('kpi_horas',id), maqs=Object.assign({}, ant&&ant.maqs||{});
           Object.keys(p.maqs).forEach(function(m){ var a=maqs[m]||{ops:[]}; if(p.maqs[m]>0 || a.disp) maqs[m]={disp:p.maqs[m], ops:a.ops||[]} });
-          return A.put('kpi_horas', id, Object.assign({}, ant? A.clean(ant) : {}, {data:p.data, turno:p.turno, maqs:maqs, fonte:'excel'})).then(function(){ n++ }) }));
-        $('khS').textContent='Importados '+n+' de '+plano.length+'…' }
-      A.closeModal(); A.toast(n+' turnos importados.') };
+          return A.put('kpi_horas', id, Object.assign({}, ant? A.clean(ant) : {}, {data:p.data, turno:p.turno, maqs:maqs, fonte:'excel'})).then(function(){ n++ }, function(e){ erros++; ultErro=(e&&e.message)||'erro' }) }));
+        $('khS').textContent='Importados '+n+' de '+plano.length+'…'+(erros?' ('+erros+' com erro)':'') }
+      if(erros){ $('khS').innerHTML='<b style="color:var(--bad)">'+erros+' turnos não foram gravados</b> ('+esc(ultErro)+'). Confirme que as regras do Firebase estão publicadas e tente outra vez.'; b.disabled=false; return }
+      var ult=plano[plano.length-1]; H.data=ult.data; H.turno=ult.turno; A.closeModal(); A.toast(n+' turnos importados (de '+plano[0].data+' a '+ult.data+').') };
   });
 }
 
@@ -348,7 +349,7 @@ function aplicarLote(){
     '<div class="foot"><span class="err" id="loE"></span><button class="btn" id="loX">Cancelar</button><button class="btn primary" id="loOk">Confirmo, aplicar</button></div>', function(){
     $('loX').onclick=A.closeModal;
     $('loOk').onclick=async function(){ var b=this; b.disabled=true; var por={};
-      try{ for(var i=0;i<L.length;i++){ var o=L[i], wk=wkDe(o.dia), ev=(await eventosSemana(wk)).filter(function(e){ return e.k===o.k })[0]||{};
+      try{ for(var i=0;i<L.length;i++){ var o=L[i], wk=K.semanaDaChave(o.k)||wkDe(o.dia), ev=(await eventosSemana(wk)).filter(function(e){ return e.k===o.k })[0]||{};
           var vt=o.campo==='fim'? K.ymd(o.sugestao)+' '+K.hm(o.sugestao) : o.campo==='refeicao'? o.sugestao+' min de refeição' : o.campo==='motivo'? (K.MOT_NOME[o.sugestao]||o.sugestao) : o.campo==='qOutOF'? o.sugestao+' (total das paletes)' : String(o.sugestao);
           await A.add('kpi_corr',{k:o.k, ks:o.ks||null, nome:o.campo==='motivo'? K.MOT_NOME[o.sugestao]||'' : '', campo:o.campo, original:o.valorNum!=null? o.valorNum : o.valor, originalTxt:o.valor, regra:o.regra, wk:wk, maq:o.maq, dia:o.dia, turno:o.turno, op:ev.op||'', of:ev.of||'',
             valor:o.sugestao, valorTxt:vt, lote:true, por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso(), estado:'ativa', periodo:wk}); por[wk]=1; b.textContent='A gravar '+(i+1)+'/'+L.length+'…' }
@@ -362,7 +363,7 @@ function acharOc(id){ var o=null; Object.keys(MEM.val).forEach(function(w){ (MEM
 function bindCorrigir(root){ root.querySelectorAll('[data-corr]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var o=acharOc(b.dataset.corr); if(o) corrigir(o) } }) }
 /* formulário de correção: mostra a linha afetada e os registos à volta, pede o valor e guarda original + corrigido + quem + quando */
 async function corrigir(o){
-  var wk=wkDe(o.dia), evs=await eventosSemana(wk), i=evs.map(function(e){ return e.k }).indexOf(o.k), e=evs[i];
+  var wk=K.semanaDaChave(o.k)||wkDe(o.dia), evs=await eventosSemana(wk), i=evs.map(function(e){ return e.k }).indexOf(o.k), e=evs[i];
   if(!e && o.regra!=='corr-orfa'){ A.toast('Registo não encontrado. Recarregue a página.'); return }
   if(o.regra==='corr-orfa'){ var c=A.get('kpi_corr', o.orfa); if(!c) return; await A.put('kpi_corr', c.id, Object.assign({}, A.clean(c), {estado:'anulada', anuladaEm:A.nowIso(), anuladaPor:S.names[S.uid]||''})); await recalcular(c.wk); A.toast('Correção anulada.'); A.render(); return }
   if(o.irHoras){ H.data=o.dia; H.turno=o.turno; A.closeModal(); location.hash='#kpi-horas'; return }
@@ -394,7 +395,7 @@ async function corrigir(o){
 }
 function motivosConhecidos(evs){ var o={}; evs.forEach(function(e){ if(e.mot) o[e.mot]=e.motNome }); Object.keys(K.TIPO_MOT).forEach(function(z){ if(!o[z]) o[z]=z });
   return Object.keys(o).sort(function(a,b){ return o[a]<o[b]?-1:1 }).map(function(z){ return [z, o[z]+' ('+z+')'] }) }
-async function guardarCorr(o, e, x){ var wk=wkDe(o.dia);
+async function guardarCorr(o, e, x){ var wk=K.semanaDaChave(o.k)||wkDe(o.dia);
   await A.add('kpi_corr', Object.assign({k:o.k, campo:o.campo, original:o.valorNum!=null? o.valorNum : o.valor, originalTxt:o.valor, regra:o.regra, wk:wk, maq:o.maq, dia:o.dia, turno:o.turno, op:e.op||'', of:e.of||'',
     por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso(), estado:'ativa', periodo:wk}, x));
   await new Promise(function(r){ setTimeout(r, 60) });   /* a correção nova chega à lista viva */

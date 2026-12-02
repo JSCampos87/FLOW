@@ -110,7 +110,7 @@ function carga(crew, byK){ return (crew.jobs||[]).reduce(function(s,k){ var j=by
 /* fix = entregas finalizadas: ficam na equipa onde estão e não se redistribuem */
 function distribuir(js, turnos, cap, fix){
   var T={}, crews=[], byK={}; fix=fix||{}; js.forEach(function(j){ byK[j.k]=j });
-  TURNOS.forEach(function(t){ T[t[0]]=(turnos[t[0]]||[]).map(function(c){ var x={id:c.id,n:c.n,min:c.min,cais:c.cais,jobs:(c.jobs||[]).filter(function(k){return fix[k]}),t:t[0]}; crews.push(x); return x }) });
+  TURNOS.forEach(function(t){ T[t[0]]=(turnos[t[0]]||[]).map(function(c){ var x={id:c.id,n:c.n,min:c.min,cais:c.cais,pessoas:c.pessoas,jobs:(c.jobs||[]).filter(function(k){return fix[k]}),t:t[0]}; crews.push(x); return x }) });
   var load=function(c){ return carga(c,byK) };
   var postos={}, grupo={}; js.forEach(function(j){ if(j.r.grupo && !j.base) (grupo[j.r.grupo]=grupo[j.r.grupo]||[]).push(j) });
   crews=crews.filter(function(c){ return !c.cais }); TURNOS.forEach(function(t){ T[t[0]]=T[t[0]].filter(function(c){ return !c.cais }) });
@@ -126,7 +126,7 @@ function distribuir(js, turnos, cap, fix){
     pick.jobs.push(j.k); postos[j.k]=1;
     if(j.r.grupo && !j.base) (grupo[j.r.grupo]||[]).forEach(function(x){ if(!postos[x.k] && !fix[x.k] && x.t1!=null){ pick.jobs.push(x.k); postos[x.k]=1 } });
   });
-  var out={}; TURNOS.forEach(function(t){ out[t[0]]=T[t[0]].map(function(c){ var o={id:c.id,n:c.n,jobs:c.jobs}; if(c.min) o.min=c.min; return o }).concat((turnos[t[0]]||[]).filter(function(c){ return c.cais })) }); return out;
+  var out={}; TURNOS.forEach(function(t){ out[t[0]]=T[t[0]].map(function(c){ var o={id:c.id,n:c.n,jobs:c.jobs}; if(c.min) o.min=c.min; if(c.pessoas&&c.pessoas.length) o.pessoas=c.pessoas; return o }).concat((turnos[t[0]]||[]).filter(function(c){ return c.cais })) }); return out;
 }
 function hm(min){ if(min==null) return '–'; var h=Math.floor(min/60), m=Math.round(min%60); return (h?h+' h ':'')+(m||!h?m+' min':'') }
 
@@ -276,7 +276,8 @@ function crewHtml(tid, c, byK, capT){
   var pct=tot/cap*100;
   return '<div class="eb-crew'+(c.cais?' cais':'')+'" data-crew="'+tid+'|'+esc(c.id)+'"><div class="lbl">'+
       (c.cais? '<span class="eb-n"><b>Cais</b> <button class="eb-cp" data-caisp="'+tid+'|'+esc(c.id)+'" title="Quem está no cais">'+esc(c.pessoa||'escolher pessoa')+'</button></span>' :
-      '<span class="eb-n"><button data-crewn="'+tid+'|'+esc(c.id)+'|-1" title="Menos uma pessoa">−</button><b>'+c.n+'</b> '+(c.n>1?'pessoas':'pessoa')+'<button data-crewn="'+tid+'|'+esc(c.id)+'|1" title="Mais uma pessoa">+</button></span>')+
+      '<span class="eb-n"><button data-crewn="'+tid+'|'+esc(c.id)+'|-1" title="Menos uma pessoa">−</button><b>'+c.n+'</b> '+(c.n>1?'pessoas':'pessoa')+'<button data-crewn="'+tid+'|'+esc(c.id)+'|1" title="Mais uma pessoa">+</button></span>'+
+      '<button class="eb-quem'+((c.pessoas||[]).length?'':' falta')+'" data-crewp="'+tid+'|'+esc(c.id)+'" title="Quem faz parte desta equipa (sai no plano impresso)">'+((c.pessoas||[]).length? esc(c.pessoas.map(primeiroNome).join(' + ')) : 'Quem?')+'</button>')+
       '<button class="eb-h'+(cap<capT?' parcial':'')+'" data-crewh="'+tid+'|'+esc(c.id)+'" title="Horas desta equipa no setor (toque para mudar)">'+hm(cap)+'</button>'+
       '<button class="eb-x" data-delcrew="'+tid+'|'+esc(c.id)+'" title="Tirar equipa">×</button></div>'+
     '<div class="eb-stack" style="height:'+Math.ceil(Math.max(capPx,accPx)+12)+'px">'+blocks+'<span class="cap" style="bottom:'+capPx.toFixed(1)+'px"></span></div>'+
@@ -482,6 +483,16 @@ A.register('cargas',{
       if($('ebPrint')) $('ebPrint').onclick=function(){ imprimirForm(E) };
       /* cais: lugar de quem dá entrada às paletes; recebe trabalhos à mão, fora da distribuição automática (sugestão Mónica, 27/11/2026) */
       r.querySelectorAll('[data-addcais]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var T=turnosDe(E.plano); T[b.dataset.addcais].push({id:uid(), n:1, cais:true, jobs:[]}); save(T) } });
+      /* pessoas de cada equipa: escolhem-se das disponíveis no turno; o n.º de pessoas acompanha */
+      r.querySelectorAll('[data-crewp]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var ref=b.dataset.crewp, tid=ref.split('|')[0], x=TURNOS.filter(function(t){ return t[0]===tid })[0], T=turnosDe(E.plano), c=findCrewRef(T,ref); if(!c) return;
+        var noutras={}; T[tid].forEach(function(o){ if(o!==c) (o.pessoas||[]).concat(o.pessoa?[o.pessoa]:[]).forEach(function(n){ noutras[n]=o.cais? 'cais' : 'outra equipa' }) });
+        var nomes=Array.from(new Set(genteDe(E.plano,x).concat(c.pessoas||[], pessoasEmb().map(function(o){ return o.nome })))).filter(Boolean), dispo=genteDe(E.plano,x);
+        nomes.sort(function(a,b){ var da=dispo.indexOf(a)<0, db=dispo.indexOf(b)<0; return da!==db? (da?1:-1) : a.localeCompare(b,'pt') });
+        A.showModal('<h2>Quem faz esta equipa?</h2><p class="muted" style="margin:0">'+esc(x[1])+' · '+esc(fdate(E.data))+'. Os nomes saem no plano impresso, em cada OF desta equipa. Primeiro as pessoas disponíveis no turno.</p>'+
+          '<div class="eb-gform">'+nomes.map(function(n){ return '<label><input type="checkbox" value="'+esc(n)+'"'+((c.pessoas||[]).indexOf(n)>=0?' checked':'')+'> '+esc(n)+(noutras[n]?' <span class="small muted">· já está n'+(noutras[n]==='cais'?'o cais':'outra equipa')+'</span>':'')+(dispo.indexOf(n)<0?' <span class="small muted">· não está no turno</span>':'')+'</label>' }).join('')+'</div>'+
+          '<div class="foot"><button class="btn" id="cpX">Cancelar</button><button class="btn primary" id="cpOk">Guardar</button></div>', function(box){
+          $('cpX').onclick=A.closeModal;
+          $('cpOk').onclick=function(){ var sel=[].slice.call(box.querySelectorAll('.eb-gform input:checked')).map(function(i){ return i.value }); c.pessoas=sel; if(sel.length) c.n=sel.length; A.closeModal(); save(T) } }) } });
       r.querySelectorAll('[data-caisp]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var p=b.dataset.caisp.split('|'), x=TURNOS.filter(function(t){ return t[0]===p[0] })[0], T=turnosDe(E.plano), c=findCrewRef(T,b.dataset.caisp); if(!c) return;
         var nomes=Array.from(new Set(genteDe(E.plano,x).concat(pessoasEmb().map(function(o){ return o.nome })))).filter(Boolean);
         A.openForm({title:'Cais · '+x[1], intro:'Quem dá entrada às paletes neste turno. Os trabalhos que arrastar para o cais ficam com esta pessoa.', values:{p:c.pessoa||''},
@@ -625,6 +636,7 @@ function herdarPlano(mapa, data, todos){
   return {plano:p, fin:fin, n:n, de:ant};
 }
 /* ---------- planeamento por cliente ---------- */
+function primeiroNome(n){ var p=String(n||'').trim().split(/\s+/); return p.length>1? p[0]+' '+p[p.length-1].charAt(0)+'.' : p[0]||'' }
 function vistaCli(){ if(S._ebVista) return S._ebVista==='cli'; try{ return localStorage.getItem('flow_eb_vista')==='cli' }catch(e){ return false } }
 function cliDe(j){ return j.r.cliente||'(sem cliente)' }
 function ordemEntrega(a,b){ var ha=(a.r.data||'')+(a.r.hora||'99'), hb=(b.r.data||'')+(b.r.hora||'99'); return ha<hb?-1:ha>hb?1:0 }
@@ -646,9 +658,11 @@ function imprimirForm(E){
   var op=datas.map(function(d){ return [d, fdate(d)] });
   A.openForm({title:'Imprimir plano de embalamento', intro:'Uma folha por turno, com as OF de cada equipa pela ordem do plano.',
     values:{de:E.data&&datas.indexOf(E.data)>=0? E.data : datas[0], ate:E.data&&datas.indexOf(E.data)>=0? E.data : datas[0], t1:true, t2:true, t3:true, specs:true, resp:S.names[S.uid]||''},
-    fields:[{k:'de',l:'De',t:'select',req:1,o:op},{k:'ate',l:'Até',t:'select',req:1,o:op},{k:'t1',l:'Turno 1 (06–14h)',t:'check'},{k:'t2',l:'Turno 2 (14–22h)',t:'check'},{k:'t3',l:'Turno 3 (22–06h)',t:'check'},{k:'specs',l:'Mostrar as specs de embalamento',t:'check'},{k:'resp',l:'Responsável (valida as cargas deste plano)',req:1,full:1,help:'Sai em cada folha, com a data e hora da impressão e uma linha para assinatura. Fica registado no plano.'}],
+    fields:[{k:'de',l:'De',t:'select',req:1,o:op},{k:'ate',l:'Até',t:'select',req:1,o:op},{k:'t1',l:'Turno 1 (06–14h)',t:'check'},{k:'t2',l:'Turno 2 (14–22h)',t:'check'},{k:'t3',l:'Turno 3 (22–06h)',t:'check'},{k:'specs',l:'Mostrar as specs de embalamento',t:'check'},{k:'semNomes',l:'Imprimir mesmo assim se faltarem pessoas nalguma equipa',t:'check'},{k:'resp',l:'Responsável (valida as cargas deste plano)',req:1,full:1,help:'Sai em cada folha, com a data e hora da impressão e uma linha para assinatura. Fica registado no plano.'}],
     ok:'Imprimir', done:'Plano pronto a imprimir.',
-    validate:function(v){ if(v.ate<v.de) return 'A data final é anterior à inicial.'; if(!v.t1&&!v.t2&&!v.t3) return 'Escolha pelo menos um turno.' },
+    validate:function(v){ if(v.ate<v.de) return 'A data final é anterior à inicial.'; if(!v.t1&&!v.t2&&!v.t3) return 'Escolha pelo menos um turno.';
+      var sem=[]; planos.filter(function(p){ return p.data>=v.de && p.data<=v.ate }).forEach(function(p){ TURNOS.forEach(function(t,ti){ if(!v[t[0]]) return; var cs=(p.turnos[t[0]]||[]); cs.forEach(function(c){ if((c.jobs||[]).length && !(c.cais? c.pessoa : (c.pessoas||[]).length)) sem.push(fdate(p.data)+' '+t[1]+' · '+(c.cais? 'Cais' : 'Equipa '+(cs.filter(function(x){ return !x.cais }).indexOf(c)+1))) }) }) });
+      if(sem.length && !v.semNomes) return 'Faltam as pessoas em: '+sem.join('; ')+'. Defina-as no plano (botão "Quem?" de cada equipa) ou marque "Imprimir mesmo assim".' },
     submit:function(v){ var ts=TURNOS.filter(function(t){ return v[t[0]] }).map(function(t){ return t[0] }), sel=planos.filter(function(p){ return p.data>=v.de && p.data<=v.ate }), em=A.nowIso();
       imprimirPlano(E, sel, ts, v.specs, {nome:String(v.resp).trim(), em:em});
       /* quem validou as cargas fica no plano (registo de alterações) */
@@ -668,7 +682,8 @@ function imprimirPlano(E, planos, ts, comSpecs, resp){
     TURNOS.filter(function(t){ return ts.indexOf(t[0])>=0 }).forEach(function(t){ var cs=(p.turnos[t[0]]||[]).filter(function(c){ return (c.jobs||[]).length }); if(!cs.length) return;
       var gente=(p.gente&&p.gente[t[0]])||[], nOF=0, nLate=0;
       var cols=cs.map(function(c){ var segs=segsDe(c,byK), cc=capC(c,cap), tot=segs.length? segs[segs.length-1].fim : 0, pct=cc? tot/cc*100 : 0;
-        var nome=c.cais? 'Cais' : 'Equipa '+(cs.filter(function(x){ return !x.cais }).indexOf(c)+1), sub=c.cais? (c.pessoa||'') : c.n+' pessoa'+(c.n>1?'s':'');
+        var nome=c.cais? 'Cais' : 'Equipa '+(cs.filter(function(x){ return !x.cais }).indexOf(c)+1), sub=c.cais? (c.pessoa||'') : c.n+' pessoa'+(c.n>1?'s':''),
+          quem=c.cais? (c.pessoa? [c.pessoa] : []) : (c.pessoas||[]), quemTxt=quem.length? quem.join(' + ') : 'Pessoas por definir';
         var barra=pct>100? 'var(--st-crit)' : pct>85? 'var(--st-warn)' : 'var(--st-good)';
         var cards=segs.map(function(x,i){ var j=x.j, sx=j.s||{}, sp=[]; nOF++;
           if(comSpecs && temSpec(sx)){ if(sx.macosBase||sx.camadas) sp.push((sx.macosBase||'?')+'×'+(sx.camadas||'?')+' maços'); if(sx.unMaco) sp.push(fmt(sx.unMaco,0)+'/maço'); if(sx.alturaPalete) sp.push(fmt(sx.alturaPalete,0)+' mm'); if(sx.palete) sp.push(sx.palete) }
@@ -676,12 +691,13 @@ function imprimirPlano(E, planos, ts, comSpecs, resp){
           var late=x.fim>cc && !j.fin; if(late) nLate++;
           return '<div class="of'+(late?' late':'')+(j.fin?' fin':'')+'" style="--cor:'+j.cor+'">'+
             '<div class="l1"><span class="n">'+(i+1)+'</span><span class="h">'+hora(INI[t[0]],x.ini)+' – '+hora(INI[t[0]],x.fim)+'</span><span class="ok">'+(j.fin?'✓':'')+'</span></div>'+
+            '<div class="quem'+(quem.length?'':' falta')+'">Responsáveis: '+esc(quem.length? quem.map(primeiroNome).join(' + ') : 'por definir')+'</div>'+
             '<div class="l2"><b>'+esc(j.r.of||'MM '+j.r.mm)+'</b>'+(j.base?'<i>parte</i>':'')+'<span>'+esc(j.r.cliente||'–')+'</span></div>'+
             '<div class="l3">'+esc((j.desc||'').slice(0,52))+' <small>· MM '+esc(j.r.mm)+'</small></div>'+
             '<div class="l4"><span><b>'+(j.r.qtd!=null?fmt(j.r.qtd,0):'–')+'</b> uds</span><span><b>'+(j.pal!=null?fmt(j.pal,0):'–')+'</b> pal</span><span><b>'+hm(x.t)+'</b></span></div>'+
             (sp.length||tags.length? '<div class="l5">'+esc(sp.join(' · '))+tags.map(function(g){ return ' <em>'+esc(g)+'</em>' }).join('')+'</div>' : (comSpecs&&!temSpec(sx)?'<div class="l5 sem">sem specs</div>':''))+
             (late?'<div class="aviso">Passa do fim do turno</div>':'')+'</div>' }).join('');
-        return '<div class="col'+(c.cais?' cais':'')+'"><div class="ch"><b>'+esc(nome)+'</b><span>'+esc(sub)+'</span></div>'+
+        return '<div class="col'+(c.cais?' cais':'')+'"><div class="ch"><b>'+esc(nome)+'</b><span>'+esc(sub)+'</span></div><div class="pq'+(quem.length?'':' falta')+'">'+esc(quemTxt)+'</div>'+
           '<div class="carga"><i style="width:'+Math.min(100,pct).toFixed(0)+'%;background:'+barra+'"></i></div><div class="cl">'+hm(tot)+' de '+hm(cc)+' · '+fmt(pct,0)+'%</div>'+cards+'</div>' }).join('');
       folhas.push('<section class="folha" style="--ct:'+COR_T[t[0]]+'"><header><img class="logo" src="'+esc(logo)+'" alt="Hinojosa"><div class="tt"><b>'+esc(t[1])+'</b><span>'+esc(t[2])+'</span></div>'+
         '<div class="ti"><h1>Plano de embalamento</h1><p>'+esc(dataLonga(p.data))+(gente.length?' · <b>No turno:</b> '+esc(gente.join(', ')):'')+'</p></div>'+
@@ -710,6 +726,7 @@ function imprimirPlano(E, planos, ts, comSpecs, resp){
     '.l3{font-size:8.5pt}.l3 small{color:var(--muted)}.l4{display:flex;gap:3mm;margin-top:.6mm}.l4 b{font-size:10.5pt}'+
     '.l5{font-size:8pt;color:var(--muted);margin-top:.5mm}.l5 em{font-style:normal;font-weight:bold;color:var(--fg);background:var(--warn-soft);border-radius:1mm;padding:0 1mm}.l5.sem{color:var(--st-crit)}'+
     '.aviso{margin-top:.8mm;font-size:8pt;font-weight:bold;color:var(--st-crit)}'+
+    '.pq{font-weight:bold;font-size:10pt;margin-top:.5mm}.pq.falta,.quem.falta{color:var(--st-crit)}.quem{font-size:7.5pt;color:var(--muted);margin-top:.6mm}'+
     '.logo{height:11mm;align-self:center;margin-right:1mm}footer{margin-top:2mm;font-size:8pt;color:var(--muted)}footer .val{display:flex;justify-content:space-between;gap:6mm;font-size:10pt;color:var(--fg);border-top:.3mm solid var(--line);padding-top:2mm;margin-bottom:1.5mm}@media screen{body{background:var(--surface-2);padding:6mm}.folha{background:#fff;padding:6mm;box-shadow:0 1px 4px rgba(0,0,0,.15)}}';
   var w=window.open('','_blank'); if(!w){ A.toast('O browser bloqueou a janela de impressão: permita pop-ups para o FLOW.'); return }
   w.document.write('<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Plano de embalamento</title><style>'+css+'</style></head><body>'+folhas.join('')+'<script>window.onload=function(){ window.print() }<\/script></body></html>'); w.document.close();

@@ -59,7 +59,7 @@ var G={
   cargas:{s:'Do mapa de entregas às equipas de cada turno',
     p:[['upload','Carregar o mapa','Botão “Carregar mapa de entregas”: o Excel do mapa (Cliente, OF, MM, Quantidade, Data Entrega). Um mapa novo mantém o plano: equipas, horas, cais e as OF que continuam no mapa ficam onde estavam.'],
        ['tray','Bandeja','Todas as OF do mapa ficam na bandeja “por atribuir”, até serem finalizadas, mesmo que a data já tenha passado.'],
-       ['people','Equipas nos turnos','Arraste “1 pessoa”, “2 pessoas”… para o Turno 1, 2 ou 3. Cada equipa é uma coluna.'],
+       ['people','Equipas nos turnos','Arraste “1 pessoa”, “2 pessoas”… para o Turno 1, 2 ou 3. Cada equipa é uma coluna. Em “Quem?” escolha as pessoas da equipa: saem no plano impresso em cada OF.'],
        ['drag','Distribuir','Arraste cada OF da bandeja para uma equipa, ou carregue em “Sugerir distribuição” (pelos uptimes).'],
        ['check','Finalizar','Quando a OF está embalada, clique no bloco e finalize. O FLOW pede o tempo real: fica como medição do cortante e a velocidade fica mais certa.'],
        ['tray','Dividir e devolver','Se não acabar, divida-a. Ao devolver uma parte à bandeja, as partes livres voltam a juntar-se numa só OF.'],

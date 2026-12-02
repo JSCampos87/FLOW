@@ -35,7 +35,8 @@ var NIVEL_R={posto:1, operador:1, supervisor:2, gestor:3, diretor:3, master:9};
 var COLCAP={incidencias:'qualidade', recfor:'qualidade', ensaios:'qualidade', cartolinactrl:'qualidade', cartolinas:'qualidade',
   emb_mm:'embalamento', emb_mmx:'embalamento', emb_cort:'embalamento', emb_cortx:'embalamento', emb_mapas:'embalamento', emb_planos:'embalamento', emb_pdfs:'embalamento', emb_cortreg:'embalamento',
   kpi_horas:'producao', kpi_corr:'producao', kpi_idx:'producao', kpi_imp:'producao', kpi_sem:'producao', kpi_fac:'producao'};
-var SUPCAP={emb_cortx:1, emb_cortreg:1};
+/* coleções que o supervisor (ou acima) altera sem precisar da permissão do módulo */
+var SUPCAP={emb_cortx:1, emb_cortreg:1, kpi_horas:1, kpi_corr:1, kpi_idx:1, kpi_imp:1, kpi_sem:1, kpi_fac:1};
 function semPerm(m){ return uerr(m+' Peça a permissão ao responsável do FLOW.') }
 function guarda(c, id, apagar){
   if(!S.nivel || S.nivel==='master' || c==='auditoria') return;
@@ -209,7 +210,8 @@ var PREFIX=[]; function registerPrefix(p, view){ PREFIX.push({p:p, v:view}) }
 function routeArg(){ var r=S.route; for(var i=0;i<PREFIX.length;i++) if(r.indexOf(PREFIX[i].p)===0) return decodeURIComponent(r.slice(PREFIX[i].p.length)); return '' }
 /* conta de setor (S.setores): vê o início e a lista de todos os setores; só entra nos seus.
    Nos outros aparece "Sem acesso" com o que lá existe e um botão para pedir acesso (nada de redirecionar: o "voltar" do browser tem de funcionar). */
-function setorOk(s){ return !S.setores || (s && S.setores.indexOf(s.id)>=0) }
+/* Indicadores: todos os supervisores (ou acima) entram, mesmo sem o setor na lista */
+function setorOk(s){ return !S.setores || (s && (S.setores.indexOf(s.id)>=0 || (s.id==='indicadores' && (NIVEL_R[S.nivel]||0)>=2))) }
 function rotaOk(r){ var s=sectorOf(r); return !S.setores || !s || setorOk(s) }
 var LOCK='<svg class="lk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 function renderNav(){

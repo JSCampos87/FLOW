@@ -18,7 +18,7 @@ var TN={M:'Manhã · 06–14', T:'Tarde · 14–22', N:'Noite · 22–06'};
 function pad(n){ return ('0'+n).slice(-2) }
 function WK(a,s){ return a+'-W'+pad(s) }
 function wkDe(ymd){ var p=K.periodo(K.segDe(ymd,0)); return WK(p.anoSem, p.sem) }
-function podeEditar(){ return A.can('producao') }
+function podeEditar(){ return A.can('producao') || (S.nivel!=='diretor' && (A.NIVEL_R[S.nivel]||0)>=2) }
 function opc(){ var c=A.cfg('kpi'); return {tolFimMin:c.tolFimMin!=null? +c.tolFimMin : 30, maxSegH:+c.maxSegH||8, regras:c.regras||{}} }
 function objMap(ano){ var c=A.cfg('kpi'), o={}; K.MAQ.forEach(function(m){ o[m.id]=m.obj }); var x=(c.obj||{})[ano]||{}; Object.keys(x).forEach(function(k){ if(+x[k]>0) o[k]=+x[k] }); return o }
 function nomeOp(v){ return v? (A.canon? A.canon('operador', v) : v) : '' }
@@ -233,7 +233,7 @@ A.register('kpi-sap',{
     var ed=podeEditar(), I=idx(), pend=I.filter(function(x){ return x.pend>0 }), tb=A.tab('kpiS', pend.length? 'oc' : 'imp');
     var imps=A.list('kpi_imp').slice().sort(function(a,b){ return (b.em||'')<(a.em||'')?-1:1 });
     return A.head({c:C, mod:'Indicadores · Produção', title:'Importar SAP e validar', p:'Carregue o Excel extraído do SAP (Document Export). O FLOW junta-o ao que já existe sem duplicar, mostra o que mudou e abre as incongruências para corrigir aqui mesmo.',
-        acts:ed?'<label class="btn primary" style="cursor:pointer">Carregar Excel do SAP<input type="file" id="ksF" accept=".xlsx,.xls,.xlsb,.gz,.json" hidden></label>':''})+
+        acts:ed?(window.showDirectoryPicker?'<button class="btn primary" id="ksPasta" title="Lê a exportação mais recente da pasta KPIs, importa e muda-lhe o nome para SAP_export_KPIs_Produção_Wss">Importar da pasta</button>':'')+'<label class="btn'+(window.showDirectoryPicker?'':' primary')+'" style="cursor:pointer">Carregar Excel do SAP<input type="file" id="ksF" accept=".xlsx,.xls,.xlsb,.gz,.json" hidden></label>':''})+
       A.kpis([{v:I.length,l:'Semanas com dados'},{v:I.length? fdt(I[I.length-1].fim) : '–',l:'Último registo'},{v:pend.reduce(function(s,x){ return s+x.pend },0),l:'Ocorrências por resolver',cls:pend.length?'warn':''},{v:A.list('kpi_corr').filter(function(c){ return c.estado!=='anulada' }).length,l:'Correções feitas'}])+
       A.tabs('kpiS',[['oc','Ocorrências'],['sem','Semanas'],['imp','Importações'],['corr','Correções']],tb)+
       (tb==='oc'? ocorrencias() : tb==='sem'? semanasTab(I) : tb==='corr'? correcoesTab() :
@@ -244,6 +244,7 @@ A.register('kpi-sap',{
   },
   bind:function(r){
     if($('ksF')) $('ksF').onchange=function(e){ var f=e.target.files[0]; e.target.value=''; if(f) janelaImport(f) };
+    if($('ksPasta')) $('ksPasta').onclick=function(){ importarPasta().catch(function(e){ A.toast(e&&e.message? e.message : 'Não foi possível ler a pasta.') }) };
     bindOcorrencias(r);
     r.querySelectorAll('[data-wkval]').forEach(function(b){ b.onclick=function(){ OC.wks=[b.dataset.wkval]; OC.est='pendente'; S.tabs.kpiS='oc'; MEM.val[b.dataset.wkval]=null; A.render() } });
     r.querySelectorAll('[data-wkrec]').forEach(function(b){ b.onclick=async function(){ b.disabled=true; try{ await recalcular(b.dataset.wkrec); A.toast('Semana recalculada.') }catch(e){ A.toast('Não foi possível recalcular.') } A.render() } });
@@ -251,6 +252,25 @@ A.register('kpi-sap',{
       await A.put('kpi_corr', c.id, Object.assign({}, A.clean(c), {estado:'anulada', anuladaPor:S.names[S.uid]||'', anuladaEm:A.nowIso()})); await recalcular(c.wk); A.toast('Correção anulada; semana recalculada.') } });
   }
 });
+/* ---------- importar da pasta (Edge/Chrome): a pasta onde se guardam as exportações do Fiori ----------
+   Escolhe-se a pasta uma vez (fica lembrada neste browser). Cada exportação nova (ex.: "Eventos (58).xlsx") é importada
+   e passa a chamar-se "SAP_export_KPIs_Produção_W48.xlsx". As que já têm esse nome não voltam a ser importadas. */
+var NOME_EXP=/^SAP_export_KPIs_Produção_Wd+/i;
+async function pastaKpi(){ var h=await cGet('pastaKpi');
+  if(h){ try{ var p=await h.queryPermission({mode:'readwrite'}); if(p==='granted' || (await h.requestPermission({mode:'readwrite'}))==='granted') return h }catch(e){} }
+  h=await window.showDirectoryPicker({id:'flow-kpis', mode:'readwrite'}); cSet('pastaKpi', h); return h }
+async function importarPasta(){
+  var dir=await pastaKpi(), novos=[];
+  for await (var ent of dir.values()){ if(ent.kind==='file' && /.xlsx?$/i.test(ent.name) && !NOME_EXP.test(ent.name) && !/^~$/.test(ent.name)) novos.push(ent) }
+  if(!novos.length){ A.toast('Não há exportações novas na pasta "'+dir.name+'". Exporte do Fiori (ZKPI-opreport) e guarde lá o Excel.'); return }
+  var com=await Promise.all(novos.map(async function(h){ var f=await h.getFile(); return {h:h, f:f} })); com.sort(function(a,b){ return a.f.lastModified-b.f.lastModified });
+  var x=com[com.length-1];   /* a mais recente; as outras ficam para o próximo clique */
+  janelaImport(x.f, async function(I){ var c={}; Object.keys(I.W).forEach(function(w){ c[w]=I.W[w].novos.length });
+    var wk=Object.keys(c).sort(function(a,b){ return c[b]-c[a] })[0], base='SAP_export_KPIs_Produção_W'+wk.slice(6), nome=base+'.xlsx', n=2;
+    while(true){ try{ await dir.getFileHandle(nome); nome=base+' ('+(n++)+').xlsx' }catch(e){ break } }
+    if(x.h.move){ await x.h.move(nome) } else { var w=await (await dir.getFileHandle(nome,{create:true})).createWritable(); await w.write(await x.f.arrayBuffer()); await w.close(); await dir.removeEntry(x.h.name) }
+    A.toast('Importado e guardado como '+nome+(com.length>1? '. Há mais '+(com.length-1)+' exportação(ões) na pasta: carregue outra vez em "Importar da pasta".' : '.')) });
+}
 function semanasTab(I){ return A.table(I.slice().reverse(),[{l:'Semana',v:function(x){ return '<b class="mono">'+esc(x.id)+'</b><div class="small muted">'+fdt(x.ini)+' a '+fdt(x.fim)+'</div>' }},
   {l:'Registos SAP',n:1,v:function(x){ return fmt(x.nEv,0) }},{l:'Linhas da tabela-mãe',n:1,v:function(x){ return fmt(x.nFac,0) }},
   {l:'Ocorrências',v:function(x){ return (x.pend? '<span class="pill warn">'+x.pend+' por corrigir</span><div class="small muted">'+esc((x.afeta||[]).join(', '))+'</div>' : '<span class="pill ok">validada</span>')+(x.avisos? ' <span class="small muted">'+x.avisos+' avisos</span>' : '') }},
@@ -263,14 +283,14 @@ function correcoesTab(){ var L=A.list('kpi_corr').slice().sort(function(a,b){ re
     {l:'Estado',v:function(c){ return c.estado==='anulada'? '<span class="pill mute">anulada</span>' : '<span class="pill ok">ativa</span>'+(podeEditar()?' <button class="btn sm ghost" data-canul="'+esc(c.id)+'">Anular</button>':'') }}],{empty:'Ainda sem correções.'}) }
 var CAMPO={qOutOF:'Quantidade das paletes', refeicao:'Refeição', fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', qOut:'Qtd saída', anular:'Registo repetido', disp:'Horas disponíveis'};
 
-function janelaImport(f){
+function janelaImport(f, depois){
   A.showModal('<h2>Importar Excel do SAP</h2><p class="muted" id="kiS" style="margin:0">A ler…</p><div id="kiR"></div><div class="foot"><span class="err" id="kiE"></span><button class="btn" id="kiX">Cancelar</button><button class="btn primary" id="kiOk" disabled>Guardar importação</button></div>', function(){
     $('kiX').onclick=function(){ IMP=null; A.closeModal() };
     var out=function(t){ if($('kiS')) $('kiS').textContent=t };
     prepararImport(f, out).then(function(I){ IMP=I; out(I.nome+' · folha "'+I.folha+'"'); $('kiR').innerHTML=resumoImport(I); $('kiOk').disabled=false })
       .catch(function(e){ out(''); $('kiE').textContent=e&&e.message? e.message : 'Não foi possível ler o ficheiro.' });
     $('kiOk').onclick=async function(){ var b=this; b.disabled=true; $('kiX').disabled=true;
-      try{ var r=await gravarImport(IMP, out); IMP=null; A.closeModal(); OC.wks=r.wks; OC.est='pendente'; S.tabs.kpiS='oc'; S.route!=='kpi-sap'? (location.hash='#kpi-sap') : A.render();
+      try{ var feito=IMP, r=await gravarImport(IMP, out); IMP=null; if(depois) try{ await depois(feito) }catch(e){} A.closeModal(); OC.wks=r.wks; OC.est='pendente'; S.tabs.kpiS='oc'; S.route!=='kpi-sap'? (location.hash='#kpi-sap') : A.render();
         if(r.pend) setTimeout(function(){ janelaValidacao(r.wks) }, 300); else A.toast('Importação guardada. Sem incongruências.') }
       catch(e){ $('kiE').textContent=e&&e.user? e.message : 'Não foi possível guardar: '+(e&&e.message||''); b.disabled=false; $('kiX').disabled=false } };
   });
@@ -583,5 +603,18 @@ async function gerarPdf(ano, sem, resp){
   if(resp && resp!==(A.cfg('kpi').responsavel||'') && S.admin){ try{ await A.put('config','kpi',Object.assign({}, A.clean(A.cfg('kpi')), {responsavel:resp})) }catch(e){} }
 }
 
+A.registerPrefix('kpi-obj=',{
+  html:function(){ var d=null; try{ d=JSON.parse(decodeURIComponent(escape(atob(A.routeArg())))) }catch(e){}
+    var head=A.head({c:C, mod:'Indicadores', title:'Objetivos por máquina'});
+    if(!d || !d.ano || !d.obj) return head+'<div class="empty">Link de objetivos inválido.</div>';
+    if(!S.admin) return head+'<div class="empty">Só o master guarda os objetivos.</div>';
+    var at=((A.cfg('kpi').obj||{})[d.ano])||{};
+    return head+'<p>Objetivos de <b>'+d.ano+'</b> (uptime por hora). Confirme e guarde: ficam na configuração, não no código do site.</p>'+
+      A.table(K.MAQ.map(function(m){ return {id:m.id, m:m, v:d.obj[m.id], a:at[m.id]} }),[{l:'Máquina',v:function(x){ return '<b>'+esc(x.m.nome)+'</b> <span class="small muted">'+esc(x.m.setor)+'</span>' }},
+        {l:'Novo',n:1,v:function(x){ return x.v!=null? fmt(x.v,0) : '–' }},{l:'Atual',n:1,v:function(x){ return x.a!=null? fmt(x.a,0) : '–' }}])+
+      '<div class="foot" style="justify-content:flex-start"><button class="btn primary" id="koOk">Guardar objetivos de '+d.ano+'</button><a class="btn ghost" href="#kpi">Cancelar</a></div>' },
+  bind:function(){ if(!$('koOk')) return; $('koOk').onclick=async function(){ var d=JSON.parse(decodeURIComponent(escape(atob(A.routeArg())))), c=A.cfg('kpi'), o=Object.assign({}, c.obj||{}); o[d.ano]=d.obj; this.disabled=true;
+    try{ await A.put('config','kpi',Object.assign({}, A.clean(c), {obj:o})); A.toast('Objetivos de '+d.ano+' guardados.'); location.hash='#kpi' }catch(e){ this.disabled=false; A.toast('Não foi possível guardar.') } } }
+});
 window.KPI={gerarPdf:gerarPdf, recalcular:recalcular, validarSemana:validarSemana, blocosPdf:blocosPdf, grupos:grupos, P:P, carr:function(){ return CARR }, MEM:MEM, prepararImport:prepararImport, gravarImport:gravarImport, juntar:juntar};
 })();

@@ -33,13 +33,15 @@ service cloud.firestore {
     function emb(col) { return col.matches('flow_emb_.*'); }
     function kpi(col) { return col.matches('flow_kpi_.*'); }
     // velocidades por cortante e medições: também supervisor, gestor e master (sugestão de 02/12/2026)
+    // indicadores de produção: todos os supervisores, gestores e master (registo de horas, importar SAP, corrigir)
+    function supKpi() { return aprovado() && nivel() in ['supervisor', 'gestor', 'master']; }
     function velSup(col) { return col in ['flow_emb_cortx', 'flow_emb_cortreg'] && aprovado() && nivel() in ['supervisor', 'gestor', 'master']; }
     function altera(col) {
-      return (qual(col) && cap('qualidade')) || (emb(col) && (cap('embalamento') || velSup(col))) || (kpi(col) && cap('producao'))
+      return (qual(col) && cap('qualidade')) || (emb(col) && (cap('embalamento') || velSup(col))) || (kpi(col) && (cap('producao') || supKpi()))
         || (!qual(col) && !emb(col) && !kpi(col) && escreve());
     }
     function elimina(col) {
-      return master() || (escreve() && nivel() == 'gestor' && altera(col)) || (qual(col) && cap('qualidade')) || (emb(col) && cap('embalamento')) || (kpi(col) && cap('producao'));
+      return master() || (escreve() && nivel() == 'gestor' && altera(col)) || (qual(col) && cap('qualidade')) || (emb(col) && cap('embalamento')) || (kpi(col) && (cap('producao') || supKpi()));
     }
 
     // ---------- utilizadores: cada um cria a sua conta "pendente"; só o master dá nível e permissões ----------

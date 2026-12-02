@@ -264,12 +264,13 @@ async function importarPasta(){
   for await (var ent of dir.values()){ if(ent.kind==='file' && /.xlsx?$/i.test(ent.name) && !NOME_EXP.test(ent.name) && !/^~$/.test(ent.name)) novos.push(ent) }
   if(!novos.length){ A.toast('Não há exportações novas na pasta "'+dir.name+'". Exporte do Fiori (ZKPI-opreport) e guarde lá o Excel.'); return }
   var com=await Promise.all(novos.map(async function(h){ var f=await h.getFile(); return {h:h, f:f} })); com.sort(function(a,b){ return a.f.lastModified-b.f.lastModified });
-  var x=com[com.length-1];   /* a mais recente; as outras ficam para o próximo clique */
+  var x=com[0];   /* da mais antiga para a mais recente; no fim de cada uma abre-se a seguinte */
   janelaImport(x.f, async function(I){ var c={}; Object.keys(I.W).forEach(function(w){ c[w]=I.W[w].novos.length });
     var wk=Object.keys(c).sort(function(a,b){ return c[b]-c[a] })[0], base='SAP_export_KPIs_Produção_W'+wk.slice(6), nome=base+'.xlsx', n=2;
     while(true){ try{ await dir.getFileHandle(nome); nome=base+' ('+(n++)+').xlsx' }catch(e){ break } }
     if(x.h.move){ await x.h.move(nome) } else { var w=await (await dir.getFileHandle(nome,{create:true})).createWritable(); await w.write(await x.f.arrayBuffer()); await w.close(); await dir.removeEntry(x.h.name) }
-    A.toast('Importado e guardado como '+nome+(com.length>1? '. Há mais '+(com.length-1)+' exportação(ões) na pasta: carregue outra vez em "Importar da pasta".' : '.')) });
+    A.toast('Importado e guardado como '+nome+'.'+(com.length>1? ' A seguir: '+(com.length-1)+' exportação(ões) na pasta.' : ''));
+    if(com.length>1) setTimeout(function(){ importarPasta().catch(function(){}) }, 1200) });
 }
 function semanasTab(I){ return A.table(I.slice().reverse(),[{l:'Semana',v:function(x){ return '<b class="mono">'+esc(x.id)+'</b><div class="small muted">'+fdt(x.ini)+' a '+fdt(x.fim)+'</div>' }},
   {l:'Registos SAP',n:1,v:function(x){ return fmt(x.nEv,0) }},{l:'Linhas da tabela-mãe',n:1,v:function(x){ return fmt(x.nFac,0) }},
@@ -387,7 +388,7 @@ async function corrigir(o){
       if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); x.valor=s; x.valorTxt=fdt(v.data)+' '+v.hora+' ('+K.fmtH((s-e.s)/3600)+')' }
       else if(o.campo==='motivo'){ x.valor=v.mot; x.nome=(motivosConhecidos(evs).filter(function(m){ return m[0]===v.mot })[0]||[])[1]||v.mot; x.valorTxt=x.nome }
       else if(o.campo==='op'){ x.valor=v.op; x.valorTxt=v.op; x.ks=o.ks||null } else if(o.campo==='anular'){ x.valor='1'; x.valorTxt='anulado' }
-      else if(o.campo==='qOutOF'){ x.valor=+v.q; x.valorTxt=fmt(+v.q,0)+' (total das paletes a 0)' }
+      else if(o.campo==='qOutOF'){ x.valor=+v.q; x.valorTxt=fmt(+v.q,0)+' (total das paletes a 0)'; x.ks=o.ks||null }
       else if(o.campo==='refeicao'){ var mn=Math.max(0,Math.min(60,+v.min||0)); x.valor=mn; x.valorTxt=mn+' min de refeição' }
       return guardarCorr(o, e, x) }});
 }

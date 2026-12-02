@@ -113,11 +113,13 @@ function normalizar(linhas, cab){
 /* correção = {k (chave do evento), campo:'fim'|'motivo'|'op'|'qOut'|'anular', valor, original, por, em, estado}
    'fim' = fim efetivo do segmento que começa neste evento (segundos); o resto do intervalo até ao evento seguinte fica "sem tempo" */
 function aplicarCorrecoes(evs, corr){
-  var C={}; (corr||[]).forEach(function(c){ if(!c || !c.k || c.estado==='anulada') return; (c.ks&&c.ks.length? c.ks : [c.k]).forEach(function(k){ (C[k]=C[k]||[]).push(c) }) });
+  /* paletes de uma OF: só conta a primeira correção (protege contra correções repetidas da mesma OF) */
+  var ofVista={}; corr=(corr||[]).slice().sort(function(a,b){ return String(a.em||'')<String(b.em||'')?-1:1 }).filter(function(c){ if(!c || c.campo!=='qOutOF' || c.estado==='anulada' || !c.of) return true; var k=(c.maq||'')+'|'+c.of; if(ofVista[k]) return false; ofVista[k]=1; return true });
+  var C={}; corr.forEach(function(c){ if(!c || !c.k || c.estado==='anulada') return; (c.ks&&c.ks.length? c.ks : [c.k]).forEach(function(k){ (C[k]=C[k]||[]).push(c) }) });
   return evs.map(function(e){ var cs=C[e.k]; if(!cs) return e; var x=Object.assign({}, e, {corr:{}});
     cs.forEach(function(c){ if(c.confirmado){ x.corr[c.campo]={de:c.original, para:'confirmado', por:c.por, em:c.em}; return }
       if(c.campo==='motivo'){ x.mot=c.valor; x.motNome=c.nome||MOT_NOME[c.valor]||c.valor } else if(c.campo==='op'){ var o=opDe(c.valor); x.op=o.nome; x.opNum=o.num||x.opNum }
-      else if(c.campo==='qOut' || c.campo==='qOutOF') x.qOut=n0(c.valor); else if(c.campo==='refeicao') x.refeicaoMin=n0(c.valor); else if(c.campo==='fim') x.fim=+c.valor; else if(c.campo==='anular') x.anulado=true;
+      else if(c.campo==='qOut') x.qOut=n0(c.valor); else if(c.campo==='qOutOF'){ if(e.k===c.k) x.qOut=n0(c.valor); else x.palCoberta=true } else if(c.campo==='refeicao') x.refeicaoMin=n0(c.valor); else if(c.campo==='fim') x.fim=+c.valor; else if(c.campo==='anular') x.anulado=true;
       x.corr[c.campo]={de:c.original, para:c.valor, por:c.por, em:c.em} });
     return x });
 }
@@ -272,19 +274,24 @@ regra({id:'interrupcao-ordem', nome:'Interrupção da ordem que pode ser micropa
 /* R6 · paletes criadas com quantidade 0: uma ocorrência por OF. Na BD copia-se a quantidade da palete vizinha da mesma OF
    (anterior, ou a seguinte se for a primeira); sem vizinhas, lê-se a etiqueta (mostra-se a estimativa pelo peso consumido).
    Pasaban: corrigir sempre (a BD preenche quase todas); outras máquinas: aviso (a BD preenche só às vezes). */
-var MAQ_PALETE=['CORCT'];
+var MAQ_PALETE=['CORCT'], APROV_PESO=0.94;
 function pesoFolha(nome){ var m=String(nome||'').match(/(\d{3})\s*(?:G|GR)?\s+(\d+(?:,\d+)?)\s*[xX]\s*(\d+(?:,\d+)?)/); if(!m) return null; return +m[1]/1000*parseFloat(m[2].replace(',','.'))/100*parseFloat(m[3].replace(',','.'))/100 }
 regra({id:'palete-sem-qtd', nome:'Paletes sem quantidade', afeta:['Tiragem','Uptime','Velocidade','Lote médio'],
   verificar:function(c){ var O={}, out=[];
     c.eventos.forEach(function(e){ if(e.fronteira) return; var o=O[e.maq+'|'+e.of]=O[e.maq+'|'+e.of]||{pal:[], kg:0, nome:e.matNome, maq:e.maq}; if(e.ev==='04') o.pal.push(e); o.kg+=e.qCons||0 });
-    Object.keys(O).forEach(function(k){ var o=O[k], z=o.pal.filter(function(e){ return !e.qOut }); if(!z.length) return; var e0=z[0];
+    Object.keys(O).forEach(function(k){ var o=O[k];
+      var z=o.pal.filter(function(e){ return !e.qOut && !e.palCoberta && !(e.corr && e.corr.qOutOF) }); if(!z.length) return; var e0=z[0];
+      /* correção antiga (sem ks) já feita nesta OF: as outras paletes a 0 ficam cobertas por ela */
+      if(o.pal.some(function(e){ return e.corr && e.corr.qOutOF })) return;
       var reg=o.pal.reduce(function(a,e){ return a+(e.qOut>0? e.qOut : 0) },0), pf=o.maq==='CORCT'? pesoFolha(o.nome) : null, est=pf&&o.kg? Math.round(o.kg/pf) : null;
       var viz=z.map(function(e){ var i=o.pal.indexOf(e), j; for(j=i-1;j>=0;j--) if(o.pal[j].qOut>0) return o.pal[j].qOut; for(j=i+1;j<o.pal.length;j++) if(o.pal[j].qOut>0) return o.pal[j].qOut; return null });
-      var sug=viz.every(function(x){ return x>0 })? viz.reduce(function(a,b){ return a+b },0) : null;
-      out.push({k:e0.k, campo:'qOutOF', nivel:MAQ_PALETE.indexOf(o.maq)>=0? 'corrigir' : 'aviso', valor:z.length+' palete'+(z.length>1?'s':'')+' a 0',
+      var sug=viz.every(function(x){ return x>0 })? viz.reduce(function(a,b){ return a+b },0) : null, porPeso=false;
+      /* OF sem nenhuma palete com quantidade (Pasaban): na BD fica ≈ 94% da estimativa pelo peso consumido (aparas). W47: 91–98%. */
+      if(sug==null && !reg && est){ sug=Math.round(est*APROV_PESO); porPeso=true }
+      out.push({k:e0.k, ks:z.map(function(e){ return e.k }), campo:'qOutOF', nivel:MAQ_PALETE.indexOf(o.maq)>=0? 'corrigir' : 'aviso', valor:z.length+' palete'+(z.length>1?'s':'')+' a 0',
         motivo:'OF '+e0.of+': '+z.length+' de '+o.pal.length+' palete'+(o.pal.length>1?'s':'')+' sem quantidade. Registadas '+reg+(est? '; pelo peso consumido ('+Math.round(o.kg)+' kg) a OF terá cerca de '+est+' folhas.' : '.'),
         acao:sug? 'Confirmar: na BD as paletes a 0 ficam com a quantidade da palete vizinha da mesma OF.' : 'Indicar a quantidade destas paletes (etiqueta da palete).',
-        sugestao:sug, sugestaoTxt:sug? sug+(z.length>1? ' no total ('+viz.join(' + ')+')' : '')+' (igual à palete vizinha)' : null, estimativa:est? Math.max(0,est-reg) : null, nPaletes:z.length}) });
+        sugestao:sug, sugestaoTxt:!sug? null : porPeso? sug+' no total ('+Math.round(APROV_PESO*100)+'% da estimativa pelo peso, '+est+' folhas): confirmar com a etiqueta' : sug+(z.length>1? ' no total ('+viz.join(' + ')+')' : '')+' (igual à palete vizinha)', estimativa:est? Math.max(0,est-reg) : null, nPaletes:z.length}) });
     return out } });
 /* R7 · paragem longa com motivo de paragem curta: na BD às vezes passa a AVARIA ou Setup. Só aviso. */
 var CURTOS={Z024:1, Z017:1.5, Z061:1.5};

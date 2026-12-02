@@ -147,7 +147,11 @@ var extra0=A.alertasExtra;
 A.alertasExtra=function(add){ if(extra0) extra0(add); if(S.nivel!=='master') return;
   porLer().forEach(function(s){ if(s.tipo==='acesso'){ add('bad','Acessos',(s.nome||s.email||'Alguém')+' pede acesso a '+String(s.texto||'').replace(/^Pede acesso ao setor |.$/g,''),'#utilizadores','sug|'+s.id); return }
     if(s.tipo==='dados'){ add('warn','Dados mestre','Confirmar: '+String(s.texto||'').slice(0,160),'#utilizadores','sug|'+s.id); return }
-    add('warn','Sugestões',(s.nome||s.email||'Alguém')+(s.tipo==='pouco-uso'?' (usa pouco o FLOW)':'')+': '+String(resumoSug(s)).slice(0,110),'#utilizadores','sug|'+s.id) }) };
+    add('warn','Sugestões',(s.nome||s.email||'Alguém')+(s.tipo==='pouco-uso'?' (usa pouco o FLOW)':'')+': '+String(resumoSug(s)).slice(0,110),'#utilizadores','sug|'+s.id) });
+  /* melhorias entregues nos últimos 7 dias: o master sabe se a pessoa já viu a notícia */
+  A.list('sugestoes').filter(function(s){ return s.estado==='feita' && s.avisado==='feita' && s.respondidoEm && A.days(s.respondidoEm)<=7 }).forEach(function(s){
+    var u=A.get('utilizadores',s.uid), a=u&&(u.avisos||[]).filter(function(x){ return x.sug===s.id })[0], viu=!!(a&&a.visto), n=String(s.nome||'').split(' ')[0]||'A pessoa';
+    add('info','Sugestões',viu? n+' já viu que a sua ideia foi implementada.' : 'Ideia de '+n+' implementada; a notícia aparece-lhe quando entrar no FLOW.','#utilizadores','sugok|'+s.id+'|'+(viu?1:0)) }) };
 
 /* ---------- arranque: quando os dados chegam ---------- */
 var tent=0, iv=setInterval(function(){
@@ -224,13 +228,29 @@ function estSug(x){ return x.estado || (x.lida? 'analise' : 'nova') }
 function ideias(){ return A.list('sugestoes').filter(function(x){ return x.tipo==='sugestao' || x.tipo==='pouco-uso' }) }
 function textoSug(x){ return [(x.motivos||[]).join(', '), x.texto].filter(Boolean).join(' — ') }
 var RESP={
-  feita:function(n){ return 'Já está no FLOW. Obrigado, '+n+': foi a tua ideia que o tornou melhor. Esperamos que gostes, e continua a fazer a empresa evoluir assim!' },
+  feita:function(n){ return 'Já está no FLOW, '+n+'. A ideia foi tua e agora toda a equipa trabalha melhor com ela. É assim que crescemos juntos: continua a olhar para o teu trabalho e a dizer-nos o que pode ser melhor.' },
   aceite:function(n){ return 'Gostámos muito da tua ideia, '+n+'. Já está aceite e vai ser posta em prática; avisamos-te quando estiver pronta.' },
   rejeitada:function(n){ return 'Obrigado pela ideia, '+n+'. Desta vez não vamos avançar com ela, mas cada sugestão ajuda-nos a perceber o que falta. Continua a mandar!' }
 };
 /* texto para colar no Claude Code (/sugestoes) */
-function paraClaude(){ var L=ideias().filter(function(x){ return ['nova','analise','aceite'].indexOf(estSug(x))>=0 });
-  return '# Sugestões do FLOW ('+A.today()+')\n\n'+L.map(function(x){ return '## '+x.id+'\n- Quem: '+(x.nome||'–')+' ('+(x.nivel||'')+')\n- Ecrã: '+(A.TOOLS[x.ecra]||x.ecra||'–')+'\n- Tipo: '+x.tipo+'\n- Estado: '+estSug(x)+'\n- Disse: '+textoSug(x)+(x.resumo?'\n- Resumo anterior: '+x.resumo:'') }).join('\n\n') }
+function paraClaude(modo){ var exe=modo==='executar', L=ideias().filter(function(x){ return exe? estSug(x)==='aceite' : ['nova','analise'].indexOf(estSug(x))>=0 });
+  return '# Sugestões do FLOW ('+A.today()+') · '+(exe? 'APROVADAS: implementar todas e devolver o bloco FLOW-RESPOSTAS' : 'POR DECIDIR: só resumo, viabilidade e esforço (não implementar)')+'\n\n'+L.map(function(x){ return '## '+x.id+'\n- Quem: '+(x.nome||'–')+' ('+(x.nivel||'')+')\n- Ecrã: '+(A.TOOLS[x.ecra]||x.ecra||'–')+'\n- Tipo: '+x.tipo+'\n- Estado: '+estSug(x)+'\n- Disse: '+textoSug(x)+(x.resumo?'\n- Resumo anterior: '+x.resumo:'') }).join('\n\n') }
+/* pessoas diferentes que já viram uma ideia sua implementada (para a mensagem de equipa) */
+function autoresCom(x){ var o={}; ideias().forEach(function(y){ if(y.id!==x.id && estSug(y)==='feita' && y.uid) o[y.uid]=1 }); if(x.uid) o[x.uid]=1; return Object.keys(o).length }
+async function aplicar(x, v){
+  var nAut=autoresCom(x), nome=String(x.nome||'').split(' ')[0]||'colega', msg=v.resposta || (RESP[v.estado]? RESP[v.estado](nome) : '');
+  await S.db.doc('sugestoes/'+x.id).update({estado:v.estado, esforco:v.esforco||x.esforco||'', resumo:v.resumo||x.resumo||'', resposta:msg, lida:true, respondidoEm:A.nowIso()});
+  /* avisa a pessoa quando muda para um estado com resposta (uma vez por estado) */
+  var u=A.get('utilizadores', x.uid);
+  if(u && RESP[v.estado] && x.avisado!==v.estado){
+    var a={sug:x.id, tipo:v.estado, ideia:String(textoSug(x)).slice(0,200), texto:msg, em:A.nowIso()};
+    if(v.estado==='feita') a.n=nAut;
+    var av=(u.avisos||[]).filter(function(b){ return b.sug!==x.id }).concat([a]).slice(-20);
+    await S.db.doc('utilizadores/'+x.uid).update({avisos:av}); await S.db.doc('sugestoes/'+x.id).update({avisado:v.estado});
+    return true;
+  }
+  return false;
+}
 function responder(x){
   var nome=String(x.nome||'').split(' ')[0]||'colega', ini=estSug(x)==='nova'? 'analise' : estSug(x);
   A.openForm({title:'Sugestão de '+(x.nome||'–'), intro:'<b>'+esc(textoSug(x))+'</b>'+(x.ecra?'<br><span class="small muted">no ecrã '+esc(A.TOOLS[x.ecra]||x.ecra)+'</span>':''), leitura:1,
@@ -241,25 +261,54 @@ function responder(x){
       {k:'resposta',l:'Mensagem para '+nome,t:'textarea',rows:3,full:1,help:'Aparece-lhe ao entrar no FLOW quando a sugestão fica Aceite, Implementada ou Não avança. Vazio = mensagem automática.'}],
     after:function(){ var e=$('f_estado'), r=$('f_resposta'); e.onchange=function(){ if(!r.dataset.mexeu && RESP[e.value]) r.value=RESP[e.value](nome) }; r.oninput=function(){ r.dataset.mexeu=1 }; if(!r.value && RESP[e.value]) r.value=RESP[e.value](nome) },
     ok:'Guardar', done:'Sugestão atualizada.',
-    submit:async function(v){
-      var msg=v.resposta || (RESP[v.estado]? RESP[v.estado](nome) : '');
-      await S.db.doc('sugestoes/'+x.id).update({estado:v.estado, esforco:v.esforco||'', resumo:v.resumo||'', resposta:msg, lida:true, respondidoEm:A.nowIso()});
-      /* avisa a pessoa quando muda para um estado com resposta (uma vez por estado) */
-      var u=A.get('utilizadores', x.uid);
-      if(u && RESP[v.estado] && x.avisado!==v.estado){
-        var av=(u.avisos||[]).filter(function(a){ return a.sug!==x.id }).concat([{sug:x.id, tipo:v.estado, ideia:String(textoSug(x)).slice(0,200), texto:msg, em:A.nowIso()}]).slice(-20);
-        await S.db.doc('utilizadores/'+x.uid).update({avisos:av}); await S.db.doc('sugestoes/'+x.id).update({avisado:v.estado});
-      }
-    }});
+    submit:function(v){ return aplicar(x, v) }});
 }
+/* colar o bloco FLOW-RESPOSTAS que o Claude devolve depois de implementar */
+function lerRespostas(t){ var i=t.indexOf('['), j=t.lastIndexOf(']'); if(i<0||j<i) throw new Error('Não encontrei o bloco FLOW-RESPOSTAS.');
+  var L=JSON.parse(t.slice(i,j+1)); if(!Array.isArray(L)) throw new Error('O bloco não é uma lista.');
+  return L.map(function(r){ var x=A.get('sugestoes', r.id); return {r:r, x:x, ok:!!x && !!EST_SUG[r.estado] && r.estado!=='nova'} }) }
+function colarRespostas(){
+  caixa('<div class="eb">Passo 4 · Entregar</div><h2>Colar as respostas do Claude</h2><p class="muted" style="margin:0">No fim do <span class="mono">/sugestoes</span> o Claude dá-te um bloco que começa por <span class="mono">FLOW-RESPOSTAS</span>. Cola-o aqui: cada sugestão muda de estado e cada pessoa recebe a sua mensagem ao entrar no FLOW.</p>'+
+    '<textarea id="crT" rows="8" style="width:100%;font:13px var(--f-mono)" placeholder="FLOW-RESPOSTAS\n[{&quot;id&quot;:&quot;…&quot;,&quot;estado&quot;:&quot;feita&quot;, …}]"></textarea><div id="crV"></div>'+
+    '<div class="foot"><span class="err" id="crE"></span><button class="btn ghost" id="crX">Cancelar</button><button class="btn" id="crVer">Pré-visualizar</button><button class="btn primary" id="crOk" disabled>Entregar e avisar</button></div>',
+  function(){ var lista=null;
+    $('crX').onclick=A.closeModal;
+    $('crVer').onclick=function(){ $('crE').textContent=''; $('crOk').disabled=true;
+      try{ lista=lerRespostas($('crT').value) }catch(e){ lista=null; $('crV').innerHTML=''; $('crE').textContent=e.message||'Texto inválido.'; return }
+      $('crV').innerHTML='<div class="cr-lista">'+lista.map(function(l){ var e=EST_SUG[l.r.estado]||['bad','?'];
+        return '<div class="'+(l.ok?'':'cr-mau')+'"><span class="pill '+e[0]+'">'+esc(e[1])+'</span> <b>'+esc(l.x? (l.x.nome||'–') : 'id desconhecido')+'</b>'+
+          (l.ok? '<div class="small">'+esc(l.r.mensagem||l.r.resposta||'(mensagem automática)')+'</div>' : '<div class="small">Ignorada: '+esc(l.r.id||'sem id')+'</div>')+'</div>' }).join('')+'</div>';
+      $('crOk').disabled=!lista.some(function(l){ return l.ok }) };
+    $('crOk').onclick=async function(){ var b=this; b.disabled=true; var feitas=[], avis=0, erro=0;
+      for(var i=0;i<lista.length;i++){ var l=lista[i]; if(!l.ok) continue;
+        try{ if(await aplicar(l.x,{estado:l.r.estado, esforco:l.r.esforco, resumo:l.r.resumo, resposta:l.r.mensagem||l.r.resposta})) avis++;
+          if(l.r.estado==='feita') feitas.push(l.x.nome||'–') }catch(e){ erro++ } }
+      A.closeModal(); setTimeout(function(){ festaMaster(feitas, avis, erro) }, 250) };
+  });
+}
+/* o master também é avisado: resumo do que foi entregue */
+function festaMaster(feitas, avis, erro){
+  caixa('<div class="eb">Melhorias entregues</div><h2>'+(feitas.length? feitas.length+(feitas.length===1?' ideia ganhou vida':' ideias ganharam vida')+' hoje.' : 'Respostas entregues.')+'</h2>'+
+    (feitas.length?'<div class="pu-q feita"><i>'+ICO.luz+'</i><div><b>Graças a '+esc(feitas.filter(function(n,i){ return feitas.indexOf(n)===i }).join(', '))+'</b><span>O FLOW ficou melhor com ideias de quem faz o trabalho. É isto que transforma uma app numa ferramenta da equipa.</span></div></div>':'')+
+    '<p class="small muted" style="margin:0">'+avis+(avis===1?' pessoa vai':' pessoas vão')+' ver a notícia ao entrar no FLOW. No sino vês quando cada uma a leu.'+(erro?' <b>'+erro+' não foi possível gravar; tenta de novo.</b>':'')+'</p>'+
+    '<div class="foot"><button class="btn primary" id="fmOk">Fechar</button></div>', function(){ $('fmOk').onclick=A.closeModal }) }
 function sugestoes(){
   var all=A.list('sugestoes').slice().sort(function(a,b){ return (b.em||'')<(a.em||'')?-1:1 }), nl=all.filter(function(s){return !s.lida}).length, I=ideias();
   var mot={}; all.filter(function(s){return s.tipo==='pouco-uso'}).forEach(function(s){ (s.motivos||[]).forEach(function(m){ mot[m]=(mot[m]||0)+1 }) });
   var mk=Object.keys(mot).sort(function(a,b){ return mot[b]-mot[a] }), mx=mk.length? mot[mk[0]] : 1;
-  var abertas=I.filter(function(x){ return ['nova','analise','aceite'].indexOf(estSug(x))>=0 }).length, feitas=I.filter(function(x){ return estSug(x)==='feita' }).length;
+  var abertas=I.filter(function(x){ return ['nova','analise','aceite'].indexOf(estSug(x))>=0 }).length, feitas=I.filter(function(x){ return estSug(x)==='feita' }).length,
+    porDec=I.filter(function(x){ return ['nova','analise'].indexOf(estSug(x))>=0 }).length, aprov=I.filter(function(x){ return estSug(x)==='aceite' }).length;
   return A.kpis([{v:nl,l:'Por ler',cls:nl?'warn':''},{v:abertas,l:'Ideias em aberto'},{v:feitas,l:'Ideias implementadas',cls:feitas?'ok':''},{v:all.filter(function(s){return s.tipo==='pouco-uso'}).length,l:'Respostas de quem usa pouco'}])+
-    '<div class="panel sug-ciclo"><div><h3 style="font-size:17px;margin:0 0 4px">Do pedido à melhoria</h3><p class="small muted" style="margin:0">1. <b>Enviar ao Claude</b> copia as ideias em aberto. 2. No Claude Code escreve <span class="mono">/sugestoes</span> e cola: ele resume, estima o esforço e implementa as que aceitares. 3. Aqui, marca <b>Implementada</b>: a pessoa recebe a notícia ao entrar no FLOW.</p></div>'+
-      '<button class="btn primary" id="sgClaude"'+(abertas?'':' disabled')+'>Enviar ao Claude ('+abertas+')</button></div>'+
+    '<div class="panel sug-ciclo"><h3 style="font-size:17px;margin:0">Da ideia à melhoria, em 4 passos</h3>'+
+      '<ol class="sug-passos">'+
+        '<li><b>Aprovas</b><span>Em "Por decidir", carrega em <b>Aprovar</b> ou em <b>Não avança</b>. Na dúvida, "Pedir opinião ao Claude" dá-te um resumo e o esforço de cada uma. A pessoa é avisada logo que a ideia foi aceite.</span></li>'+
+        '<li><b>Envias ao Claude</b><span><b>Enviar aprovadas ao Claude</b> copia as aceites. No Claude Code (VS Code) escreve <span class="mono">/sugestoes</span> e cola.</span></li>'+
+        '<li><b>O Claude executa</b><span>Implementa cada uma, verifica e publica no FLOW. No fim dá-te um bloco <span class="mono">FLOW-RESPOSTAS</span> com uma mensagem pessoal para cada autor.</span></li>'+
+        '<li><b>Entregas</b><span><b>Colar respostas do Claude</b>: as sugestões passam a Implementadas, cada pessoa recebe a sua mensagem ao entrar e tu recebes o resumo e, no sino, quando cada uma a leu.</span></li>'+
+      '</ol><div class="sug-bts">'+
+        '<button class="btn ghost" id="sgOpin"'+(porDec?'':' disabled')+'>Pedir opinião ao Claude ('+porDec+')</button>'+
+        '<button class="btn primary" id="sgClaude"'+(aprov?'':' disabled')+'>Enviar aprovadas ao Claude ('+aprov+')</button>'+
+        '<button class="btn" id="sgCola">Colar respostas do Claude</button></div></div>'+
     (mk.length?'<div class="panel" style="margin-bottom:14px"><h3 style="font-size:17px;margin-bottom:8px">Porque é que usam pouco</h3>'+mk.map(function(m){ return '<div class="mot"><span>'+esc(m)+'</span>'+barra(mot[m],mx)+'<b class="mono">'+mot[m]+'</b></div>' }).join('')+'</div>':'')+
     /* filtro por estado: saber o que já foi feito, o que falta fazer e o que não avança */
     (function(){ var c=function(f){ return all.filter(f).length }, ide=function(e){ return function(x){ return (x.tipo==='sugestao'||x.tipo==='pouco-uso') && estSug(x)===e } };
@@ -273,13 +322,22 @@ function sugestoes(){
       {l:'O que disse',v:function(s){ return (s.motivos&&s.motivos.length?'<div class="small"><b>'+esc(s.motivos.join(' · '))+'</b></div>':'')+(s.texto?'<div style="white-space:pre-wrap">'+esc(s.texto)+'</div>':'')+(s.ecra?'<div class="small muted">no ecrã '+esc(A.TOOLS[s.ecra]||s.ecra)+'</div>':'')+
         (s.resumo?'<div class="small sug-res"><b>Resumo:</b> '+esc(s.resumo)+(s.esforco?' · esforço '+esc((ESF[s.esforco]||s.esforco).split(' ')[0].toLowerCase()):'')+'</div>':'') }},
       {l:'Estado',v:function(s){ if(s.tipo==='dados'||s.tipo==='acesso') return s.lida? '<span class="pill mute">Lida</span>' : '<button class="btn sm" data-lida="'+esc(s.id)+'">Marcar como lida</button>';
-        var e=EST_SUG[estSug(s)]; return '<span class="pill '+e[0]+'">'+e[1]+'</span>'+(s.avisado?'<div class="small muted">pessoa avisada</div>':'')+'<div style="margin-top:4px"><button class="btn sm" data-resp="'+esc(s.id)+'">Responder</button></div>' }}],{empty:'Ainda sem sugestões. Chegam aqui as respostas às perguntas do FLOW e o botão "Sugestão" do topo.'});
+        var e=EST_SUG[estSug(s)], dec=['nova','analise'].indexOf(estSug(s))>=0;
+        return '<span class="pill '+e[0]+'">'+e[1]+'</span>'+(s.avisado?'<div class="small muted">pessoa avisada</div>':'')+
+          '<div class="sug-acoes">'+(dec?'<button class="btn sm primary" data-apr="'+esc(s.id)+'">Aprovar</button><button class="btn sm ghost" data-nao="'+esc(s.id)+'">Não avança</button>':'')+
+          '<button class="btn sm" data-resp="'+esc(s.id)+'">'+(dec?'Responder…':'Responder')+'</button></div>' }}],{empty:'Ainda sem sugestões. Chegam aqui as respostas às perguntas do FLOW e o botão "Sugestão" do topo.'});
 }
 function bindPainel(r){ r.querySelectorAll('[data-lida]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); b.disabled=true;
   S.db.doc('sugestoes/'+b.dataset.lida).update({lida:true, lidaEm:A.nowIso()}).catch(function(){ b.disabled=false; A.toast('Não foi possível gravar.') }) } });
   r.querySelectorAll('[data-resp]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var x=A.get('sugestoes',b.dataset.resp); if(x) responder(x) } });
-  if($('sgClaude')) $('sgClaude').onclick=function(){ var t=paraClaude(); var ok=function(){ A.toast('Copiado. No Claude Code escreve /sugestoes e cola.') };
+  r.querySelectorAll('[data-apr]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var x=A.get('sugestoes',b.dataset.apr); if(!x) return; b.disabled=true;
+    aplicar(x,{estado:'aceite'}).then(function(){ A.toast('Aprovada. '+(String(x.nome||'').split(' ')[0]||'A pessoa')+' vai saber que a ideia foi aceite.') }, function(){ b.disabled=false; A.toast('Não foi possível gravar.') }) } });
+  r.querySelectorAll('[data-nao]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var x=A.get('sugestoes',b.dataset.nao); if(x) responder(Object.assign({},x,{estado:'rejeitada'})) } });
+  var copiar=function(modo){ var t=paraClaude(modo); var ok=function(){ A.toast('Copiado. No Claude Code escreve /sugestoes e cola.') };
     try{ navigator.clipboard.writeText(t).then(ok,function(){ mostrar(t) }) }catch(e){ mostrar(t) } };
+  if($('sgClaude')) $('sgClaude').onclick=function(){ copiar('executar') };
+  if($('sgOpin')) $('sgOpin').onclick=function(){ copiar('opiniao') };
+  if($('sgCola')) $('sgCola').onclick=colarRespostas;
   function mostrar(t){ A.showModal('<h2>Enviar ao Claude</h2><p class="muted" style="margin:0">Copia este texto e cola no Claude Code depois de <span class="mono">/sugestoes</span>.</p><textarea style="width:100%;min-height:300px;font:13px var(--f-mono)">'+esc(t)+'</textarea><div class="foot"><button class="btn primary" id="sgX">Fechar</button></div>',function(){ $('sgX').onclick=A.closeModal }) }
 }
 /* ao entrar: a pessoa vê o que aconteceu às suas ideias */
@@ -289,6 +347,7 @@ function mostrarAvisos(){
   var a=av[0], t=AV[a.tipo]||['Sobre a tua ideia',''];
   caixa('<div class="eb">'+esc(t[1])+'</div><h2>'+esc(t[0])+'</h2>'+
     '<div class="pu-q'+(a.tipo==='feita'?' feita':'')+'"><i>'+ICO.luz+'</i><div><b>“'+esc(a.ideia)+'”</b><span>'+esc(a.texto)+'</span></div></div>'+
+    (a.tipo==='feita'? '<p class="meu-frase" style="margin:0">'+(a.n>1? 'Já são '+a.n+' pessoas da equipa com ideias no FLOW. Tu és uma delas.' : 'És a primeira pessoa da equipa com uma ideia no FLOW. Abriste caminho.')+'</p>' : '')+
     '<div class="foot"><button class="btn ghost" id="avOk">Fechar</button><button class="btn primary" id="avSug">Tenho outra ideia</button></div>',
   function(){ var marca=function(){ atualizar({avisos:(u.avisos||[]).map(function(x){ return x===a? Object.assign({},x,{visto:A.nowIso()}) : x })}) };
     $('avOk').onclick=function(){ marca(); A.closeModal() }; $('avSug').onclick=function(){ marca(); A.closeModal(); setTimeout(A.sugestao,200) } });

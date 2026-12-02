@@ -334,7 +334,7 @@ A.register('cargas',{
           {v:pessoas,l:'Pessoas nas equipas',cls:pessoas>disp?'warn':'',s:disp+' disponíveis hoje'},{v:livres.length,l:'Por atribuir',cls:livres.length?'warn':''},
           {v:semSp.length,l:'MM sem specs',cls:semSp.length?'warn':'',s:semSp.length?'<a href="#" id="ebMiss">preencher agora</a>':(nEst?nEst+' com velocidade estimada':'')}])+
         cumprimento(js,turnos,byK,cap)+
-        '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Equipas por turno</h2><div class="acts"><button class="btn sm" id="ebPrint" title="Folha para as equipas: OF por turno e equipa, pela ordem do plano">Imprimir plano</button><button class="btn sm primary" id="ebSug">Sugerir distribuição</button><button class="btn sm ghost" id="ebClr">Limpar entregas</button><button class="btn sm ghost" id="ebClrAll">Limpar tudo</button></div></div>'+
+        '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Equipas por turno</h2>'+(plano.validado?'<span class="small muted">Plano impresso e validado por <b>'+esc(plano.validado.por)+'</b> em '+esc(String(plano.validado.em).slice(0,16).replace('T',' '))+'</span>':'')+'<div class="acts"><button class="btn sm" id="ebPrint" title="Folha para as equipas: OF por turno e equipa, pela ordem do plano">Imprimir plano</button><button class="btn sm primary" id="ebSug">Sugerir distribuição</button><button class="btn sm ghost" id="ebClr">Limpar entregas</button><button class="btn sm ghost" id="ebClrAll">Limpar tudo</button></div></div>'+
           '<div class="eb-pal"><span class="small muted">Arraste para um turno (nova equipa) ou para uma equipa (muda o n.º de pessoas):</span>'+[1,2,4].map(function(n){ return '<span class="eb-chip" draggable="true" data-chip="'+n+'">'+n+' '+(n>1?'pessoas':'pessoa')+'</span>' }).join('')+
           '<span class="eb-chip" draggable="true" data-chip="'+(S._ebN||3)+'" id="ebChipN"><input id="ebN" type="number" min="1" max="30" value="'+(S._ebN||3)+'" aria-label="Número de pessoas"> pessoas</span>'+
           '<span class="small muted">No telemóvel: toque na equipa e depois no turno.</span></div>'+
@@ -557,16 +557,21 @@ function imprimirForm(E){
   if(!datas.length){ A.toast('Ainda não há equipas planeadas neste mapa.'); return }
   var op=datas.map(function(d){ return [d, fdate(d)] });
   A.openForm({title:'Imprimir plano de embalamento', intro:'Uma folha por turno, com as OF de cada equipa pela ordem do plano.',
-    values:{de:E.data&&datas.indexOf(E.data)>=0? E.data : datas[0], ate:E.data&&datas.indexOf(E.data)>=0? E.data : datas[0], t1:true, t2:true, t3:true, specs:true},
-    fields:[{k:'de',l:'De',t:'select',req:1,o:op},{k:'ate',l:'Até',t:'select',req:1,o:op},{k:'t1',l:'Turno 1 (06–14h)',t:'check'},{k:'t2',l:'Turno 2 (14–22h)',t:'check'},{k:'t3',l:'Turno 3 (22–06h)',t:'check'},{k:'specs',l:'Mostrar as specs de embalamento',t:'check'}],
+    values:{de:E.data&&datas.indexOf(E.data)>=0? E.data : datas[0], ate:E.data&&datas.indexOf(E.data)>=0? E.data : datas[0], t1:true, t2:true, t3:true, specs:true, resp:S.names[S.uid]||''},
+    fields:[{k:'de',l:'De',t:'select',req:1,o:op},{k:'ate',l:'Até',t:'select',req:1,o:op},{k:'t1',l:'Turno 1 (06–14h)',t:'check'},{k:'t2',l:'Turno 2 (14–22h)',t:'check'},{k:'t3',l:'Turno 3 (22–06h)',t:'check'},{k:'specs',l:'Mostrar as specs de embalamento',t:'check'},{k:'resp',l:'Responsável (valida as cargas deste plano)',req:1,full:1,help:'Sai em cada folha, com a data e hora da impressão e uma linha para assinatura. Fica registado no plano.'}],
     ok:'Imprimir', done:'Plano pronto a imprimir.',
     validate:function(v){ if(v.ate<v.de) return 'A data final é anterior à inicial.'; if(!v.t1&&!v.t2&&!v.t3) return 'Escolha pelo menos um turno.' },
-    submit:function(v){ var ts=TURNOS.filter(function(t){ return v[t[0]] }).map(function(t){ return t[0] }); imprimirPlano(E, planos.filter(function(p){ return p.data>=v.de && p.data<=v.ate }), ts, v.specs); return Promise.resolve() }});
+    submit:function(v){ var ts=TURNOS.filter(function(t){ return v[t[0]] }).map(function(t){ return t[0] }), sel=planos.filter(function(p){ return p.data>=v.de && p.data<=v.ate }), em=A.nowIso();
+      imprimirPlano(E, sel, ts, v.specs, {nome:String(v.resp).trim(), em:em});
+      /* quem validou as cargas fica no plano (registo de alterações) */
+      sel.forEach(function(p){ A.put('emb_planos', p.id, Object.assign({}, A.clean(p), {validado:{por:String(v.resp).trim(), uid:S.uid||'', em:em, turnos:ts}})).catch(function(){}) });
+      return Promise.resolve() }});
 }
 function dataLonga(d){ var s=new Date(d+"T12:00:00").toLocaleDateString("pt-PT",{weekday:"long",day:"numeric",month:"long",year:"numeric"}); return s.charAt(0).toUpperCase()+s.slice(1) }
 /* folha A4 horizontal por turno: uma coluna por equipa (como o quadro do plano), cada OF num cartão com a cor da OF,
    pela ordem do plano, com hora prevista, quantidades, specs e caixa para marcar. Cores dos tokens do FLOW. */
-function imprimirPlano(E, planos, ts, comSpecs){
+function imprimirPlano(E, planos, ts, comSpecs, resp){
+  resp=resp||{nome:'', em:A.nowIso()}; var logo=new URL('assets/logo.png', location.href).href, quando=new Date(resp.em).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
   var L=E.mapa.linhas.map(function(r){ return r.data }).sort(), X=A.get('emb_planos',E.xid)||{}, todos=jobs(E.mapa, L[0], L[L.length-1], X.split), byK={};
   corOFs(todos); todos.forEach(function(j){ byK[j.k]=j });
   var hora=function(ini, min){ var t=(ini*60+min)%1440; return ('0'+Math.floor(t/60)).slice(-2)+':'+('0'+Math.round(t%60)).slice(-2) };
@@ -590,11 +595,12 @@ function imprimirPlano(E, planos, ts, comSpecs){
             (late?'<div class="aviso">Passa do fim do turno</div>':'')+'</div>' }).join('');
         return '<div class="col'+(c.cais?' cais':'')+'"><div class="ch"><b>'+esc(nome)+'</b><span>'+esc(sub)+'</span></div>'+
           '<div class="carga"><i style="width:'+Math.min(100,pct).toFixed(0)+'%;background:'+barra+'"></i></div><div class="cl">'+hm(tot)+' de '+hm(cc)+' · '+fmt(pct,0)+'%</div>'+cards+'</div>' }).join('');
-      folhas.push('<section class="folha" style="--ct:'+COR_T[t[0]]+'"><header><div class="tt"><b>'+esc(t[1])+'</b><span>'+esc(t[2])+'</span></div>'+
+      folhas.push('<section class="folha" style="--ct:'+COR_T[t[0]]+'"><header><img class="logo" src="'+esc(logo)+'" alt="Hinojosa"><div class="tt"><b>'+esc(t[1])+'</b><span>'+esc(t[2])+'</span></div>'+
         '<div class="ti"><h1>Plano de embalamento</h1><p>'+esc(dataLonga(p.data))+(gente.length?' · <b>No turno:</b> '+esc(gente.join(', ')):'')+'</p></div>'+
         '<div class="tr"><b>'+nOF+'</b> OF'+(nLate?' · <span class="bad">'+nLate+' passam do turno</span>':'')+'</div></header>'+
         '<div class="cols" style="grid-template-columns:repeat('+Math.min(cs.length,5)+',minmax(0,1fr))">'+cols+'</div>'+
-        '<footer>Fazer pela ordem de cada coluna. Hora prevista a partir do início do turno. Marcar ✓ ao terminar. · Notas: ______________________________________</footer></section>') }) });
+        '<footer><div class="val"><span>Validado por: <b>'+esc(resp.nome||'________________________')+'</b></span><span>Impresso em '+esc(quando)+'</span><span>Assinatura: ______________________________</span></div>'+
+        '<div>Fazer pela ordem de cada coluna. Hora prevista a partir do início do turno. Marcar ✓ ao terminar. · Notas: ______________________________________</div></footer></section>') }) });
   if(!folhas.length){ A.toast('Não há OF nas equipas dos turnos escolhidos.'); return }
   /* as cores vêm dos tokens do FLOW (css/flow.css), copiados para a janela de impressão */
   var cs=getComputedStyle(document.documentElement), vars=['--s1','--s2','--s3','--s4','--s5','--s6','--s7','--s8','--fg','--muted','--line','--surface','--surface-2','--st-good','--st-warn','--st-crit','--bad','--bad-soft','--ok','--warn-soft','--info-soft']
@@ -616,7 +622,7 @@ function imprimirPlano(E, planos, ts, comSpecs){
     '.l3{font-size:8.5pt}.l3 small{color:var(--muted)}.l4{display:flex;gap:3mm;margin-top:.6mm}.l4 b{font-size:10.5pt}'+
     '.l5{font-size:8pt;color:var(--muted);margin-top:.5mm}.l5 em{font-style:normal;font-weight:bold;color:var(--fg);background:var(--warn-soft);border-radius:1mm;padding:0 1mm}.l5.sem{color:var(--st-crit)}'+
     '.aviso{margin-top:.8mm;font-size:8pt;font-weight:bold;color:var(--st-crit)}'+
-    'footer{margin-top:2mm;font-size:8pt;color:var(--muted)}@media screen{body{background:var(--surface-2);padding:6mm}.folha{background:#fff;padding:6mm;box-shadow:0 1px 4px rgba(0,0,0,.15)}}';
+    '.logo{height:11mm;align-self:center;margin-right:1mm}footer{margin-top:2mm;font-size:8pt;color:var(--muted)}footer .val{display:flex;justify-content:space-between;gap:6mm;font-size:10pt;color:var(--fg);border-top:.3mm solid var(--line);padding-top:2mm;margin-bottom:1.5mm}@media screen{body{background:var(--surface-2);padding:6mm}.folha{background:#fff;padding:6mm;box-shadow:0 1px 4px rgba(0,0,0,.15)}}';
   var w=window.open('','_blank'); if(!w){ A.toast('O browser bloqueou a janela de impressão: permita pop-ups para o FLOW.'); return }
   w.document.write('<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Plano de embalamento</title><style>'+css+'</style></head><body>'+folhas.join('')+'<script>window.onload=function(){ window.print() }<\/script></body></html>'); w.document.close();
 }

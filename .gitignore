@@ -15,3 +15,6 @@ __pycache__/
 # Histórico do SAP preparado para os indicadores (scripts/kpi_preparar.mjs): dados da empresa
 data/*.gz
 data/kpi_*
+
+# Exportações do Fiori (dados da empresa)
+KPIs/

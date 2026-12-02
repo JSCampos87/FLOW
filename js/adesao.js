@@ -266,7 +266,11 @@ function responder(x){
 /* colar o bloco FLOW-RESPOSTAS que o Claude devolve depois de implementar */
 function lerRespostas(t){ var i=t.indexOf('['), j=t.lastIndexOf(']'); if(i<0||j<i) throw new Error('Não encontrei o bloco FLOW-RESPOSTAS.');
   var L=JSON.parse(t.slice(i,j+1)); if(!Array.isArray(L)) throw new Error('O bloco não é uma lista.');
-  return L.map(function(r){ var x=A.get('sugestoes', r.id); return {r:r, x:x, ok:!!x && !!EST_SUG[r.estado] && r.estado!=='nova'} }) }
+  return L.map(function(r){ var x=(r.id && A.get('sugestoes', r.id)) || porQuemQuando(r); return {r:r, x:x, ok:!!x && !!EST_SUG[r.estado] && r.estado!=='nova'} }) }
+/* sem id (texto copiado da lista): a sugestão reconhece-se pela pessoa e pela hora ("quem":"Mónica", "em":"2026-12-02 09:36"), com 2 min de folga */
+function porQuemQuando(r){ if(!r.quem || !r.em) return null; var q=A.norm? A.norm(r.quem) : String(r.quem).toLowerCase(), t=String(r.em).trim().replace(' ','T'), tu=Date.parse(t+(t.length<=16?':00':'')+'Z'), tl=new Date(t).getTime();
+  var c=A.list('sugestoes').filter(function(s){ var n=A.norm? A.norm(s.nome||'') : String(s.nome||'').toLowerCase(), e=Date.parse(s.em||''); return n.indexOf(q)>=0 && (Math.abs(e-tu)<120000 || Math.abs(e-tl)<120000) });
+  return c.length===1? c[0] : null }
 function colarRespostas(){
   caixa('<div class="eb">Passo 4 · Entregar</div><h2>Colar as respostas do Claude</h2><p class="muted" style="margin:0">No fim do <span class="mono">/sugestoes</span> o Claude dá-te um bloco que começa por <span class="mono">FLOW-RESPOSTAS</span>. Cola-o aqui: cada sugestão muda de estado e cada pessoa recebe a sua mensagem ao entrar no FLOW.</p>'+
     '<textarea id="crT" rows="8" style="width:100%;font:13px var(--f-mono)" placeholder="FLOW-RESPOSTAS\n[{&quot;id&quot;:&quot;…&quot;,&quot;estado&quot;:&quot;feita&quot;, …}]"></textarea><div id="crV"></div>'+

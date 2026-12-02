@@ -32,8 +32,10 @@ service cloud.firestore {
     function qual(col) { return col in ['flow_incidencias', 'flow_recfor', 'flow_ensaios', 'flow_cartolinactrl', 'flow_cartolinas']; }
     function emb(col) { return col.matches('flow_emb_.*'); }
     function kpi(col) { return col.matches('flow_kpi_.*'); }
+    // velocidades por cortante e medições: também supervisor, gestor e master (sugestão de 02/12/2026)
+    function velSup(col) { return col in ['flow_emb_cortx', 'flow_emb_cortreg'] && aprovado() && nivel() in ['supervisor', 'gestor', 'master']; }
     function altera(col) {
-      return (qual(col) && cap('qualidade')) || (emb(col) && cap('embalamento')) || (kpi(col) && cap('producao'))
+      return (qual(col) && cap('qualidade')) || (emb(col) && (cap('embalamento') || velSup(col))) || (kpi(col) && cap('producao'))
         || (!qual(col) && !emb(col) && !kpi(col) && escreve());
     }
     function elimina(col) {

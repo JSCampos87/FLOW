@@ -1,6 +1,6 @@
 /* Graphicsleader Operações — núcleo: estado, base de dados, perfis, navegação, formulários e tabelas. */
 (function(){
-var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_mat','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp'];
+var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_mat','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp','emb_cortreg'];
 var S = { hist:{fii:[],fiq:[],rf:[],mm:[],cort:null,sap:[],ok:false}, db:null, user:null, uid:null, admin:false, live:false, data:{}, names:{}, route:'inicio', views:{}, tabs:{} };
 COLS.forEach(function(c){ S.data[c] = [] });
 
@@ -33,8 +33,9 @@ var ROLES = { stock:'Stock e compras · cauchos, verniz, aprovar e entregar requ
 var NIVEL_R={posto:1, operador:1, supervisor:2, gestor:3, diretor:3, master:9};
 /* coleções que só se alteram com uma permissão; o resto: qualquer utilizador aprovado (menos diretor) */
 var COLCAP={incidencias:'qualidade', recfor:'qualidade', ensaios:'qualidade', cartolinactrl:'qualidade', cartolinas:'qualidade',
-  emb_mm:'embalamento', emb_mmx:'embalamento', emb_cort:'embalamento', emb_cortx:'embalamento', emb_mapas:'embalamento', emb_planos:'embalamento', emb_pdfs:'embalamento',
+  emb_mm:'embalamento', emb_mmx:'embalamento', emb_cort:'embalamento', emb_cortx:'embalamento', emb_mapas:'embalamento', emb_planos:'embalamento', emb_pdfs:'embalamento', emb_cortreg:'embalamento',
   kpi_horas:'producao', kpi_corr:'producao', kpi_idx:'producao', kpi_imp:'producao', kpi_sem:'producao', kpi_fac:'producao'};
+var SUPCAP={emb_cortx:1, emb_cortreg:1};
 function semPerm(m){ return uerr(m+' Peça a permissão ao responsável do FLOW.') }
 function guarda(c, id, apagar){
   if(!S.nivel || S.nivel==='master' || c==='auditoria') return;
@@ -43,7 +44,8 @@ function guarda(c, id, apagar){
   if(S.nivel==='diretor') throw semPerm('O seu perfil é só de consulta.');
   if(c==='utilizadores' || (c==='config' && (id==='acessos'||id==='perfis'))) throw semPerm('Só o master gere utilizadores e permissões.');
   if(c==='config'){ if(id==='relqualidade'? can('qualidade') : S.admin) return; throw semPerm('Sem permissão para alterar a configuração.') }
-  var cap=COLCAP[c]; if(cap && !can(cap)) throw semPerm('Sem permissão: '+ROLES[cap]+'.');
+  /* velocidades por cortante: também o supervisor (ou acima) altera e regista medições */
+  var cap=COLCAP[c]; if(cap && !can(cap) && !(SUPCAP[c] && (NIVEL_R[S.nivel]||0)>=2)) throw semPerm('Sem permissão: '+ROLES[cap]+'.');
   if(apagar && (NIVEL_R[S.nivel]||0)<3 && !cap) throw semPerm('Só gestores eliminam registos.');
 }
 /* todas as escritas passam por aqui, incluindo as que usam S.db diretamente */
@@ -353,7 +355,8 @@ function conv(v,t){
   }
   return String(v==null?'':v).trim();
 }
-function parse(aoa, cols){
+/* fills: cor de fundo de cada célula (opcional); cada linha fica com _cor = a primeira cor (não branca) das colunas reconhecidas */
+function parse(aoa, cols, fills){
   for(var r=0;r<Math.min(aoa.length,30);r++){
     var h=(aoa[r]||[]).map(norm), map={}, used={};
     cols.forEach(function(c){ var i=h.findIndex(function(x,j){ return !used[j] && x && c.re.test(x) }); if(i>=0){ map[c.k]=i; used[i]=1 } });
@@ -362,12 +365,16 @@ function parse(aoa, cols){
       for(var k=r+1;k<aoa.length;k++){ var a=aoa[k]||[], o={}, ok=true;
         cols.forEach(function(c){ if(map[c.k]==null) return; o[c.k]=conv(a[map[c.k]],c.t); if(c.fill){ if(o[c.k]===''||o[c.k]==null) o[c.k]=last[c.k]; else last[c.k]=o[c.k] } });
         cols.forEach(function(c){ if(c.req && (o[c.k]===''||o[c.k]==null)) ok=false });
+        if(fills && fills[k]){ var cor=null; Object.keys(map).some(function(kk){ var f=fills[k][map[kk]]; if(f && !/^(FFFFFF|000000)$/i.test(f)){ cor=f; return true } }); if(cor) o._cor=cor }
         if(ok) out.push(o) }
       return {rows:out, found:Object.keys(map)};
     }
   }
   return null;
 }
+function fillsDe(ws, n){ if(!ws['!ref']) return null; var R=XLSX.utils.decode_range(ws['!ref']), out=[];
+  for(var r=0;r<n;r++){ var row=[]; for(var c=R.s.c;c<=R.e.c;c++){ var x=ws[XLSX.utils.encode_cell({r:R.s.r+r,c:c})], s=x&&x.s, f=s&&(s.fgColor||s.bgColor); row[c-R.s.c]=f&&s.patternType!=='none'&&(f.rgb||f.theme!=null)? (f.rgb? String(f.rgb).slice(-6).toUpperCase() : (f.theme===0&&!f.tint? null : 'T'+f.theme+'_'+(f.tint||0))) : null } out.push(row) }
+  return out }
 A.importDialog=function(o){
   A.showModal('<h2>'+esc(o.title)+'</h2><p class="muted" style="margin:0">'+o.intro+'</p>'+
     '<p class="small" style="margin:0"><b>Colunas reconhecidas:</b> '+o.cols.map(function(c){return esc(c.l)+(c.req?' *':'')}).join(' · ')+'</p>'+
@@ -381,7 +388,8 @@ A.importDialog=function(o){
     $('imT').addEventListener('input',function(){ var t=this.value; if(!t.trim()) return; show(parse(t.split(/\r?\n/).map(function(l){return l.split(/\t|;/)}), o.cols)) });
     $('imF').onchange=async function(e){ var f=e.target.files[0]; if(!f) return; $('imS').textContent='A ler…';
       try{ await loadX() }catch(err){ $('imS').textContent='Não foi possível carregar o leitor de Excel.'; return }
-      try{ var wb=XLSX.read(await f.arrayBuffer(),{type:'array'}), best=null; wb.SheetNames.forEach(function(n){ var p=parse(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''}),o.cols); if(p&&(!best||p.rows.length>best.rows.length)) best=p }); show(best) }
+      try{ var wb=XLSX.read(await f.arrayBuffer(),{type:'array', cellStyles:!!o.cor}), best=null; wb.SheetNames.forEach(function(n){ var ws=wb.Sheets[n], aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:'',blankrows:true});
+          var p=parse(aoa,o.cols,o.cor? fillsDe(ws,aoa.length) : null); if(p&&(!best||p.rows.length>best.rows.length)) best=p }); show(best) }
       catch(err){ $('imS').textContent='Não foi possível ler o ficheiro.' } };
     $('imOk').onclick=async function(){ this.disabled=true; $('imS').textContent='A gravar…';
       try{ var msg=await o.onRows(rows); A.closeModal(); A.toast(msg||'Importado.') }catch(err){ $('imS').textContent=(err&&err.user)?err.message:'Não foi possível gravar.'; this.disabled=false } };
@@ -408,7 +416,7 @@ A.EXPORT={
   'impressao':[['producao','Produção'],['verniz','Reservas de verniz'],['rv_libx','Reservas de verniz (alterações)'],['op_linhas','Offset Print'],['op_rolos','Offset Print (rolos)'],['op_folhas','Offset Print (folhas)'],['imp_tec','Ficha técnica'],['densidades','Densidades'],['cauchos_req','Cauchos (requisições)'],['cauchos','Cauchos (registo anterior)'],['intervencoes','Intervenções'],['aguas','Controlo de águas']],
   'corte-vinco':[['producao','Produção'],['intervencoes','Intervenções']],
   'colagem':[['producao','Produção'],['requisicoes','Requisições de materiais'],['mat_cat','Catálogo de materiais']],
-  'embalamento':[['emb_planos','Planos do dia'],['emb_mmx','Specs (alterações)'],['emb_cortx','Velocidades (alterações)'],['emb_pdfs','PDFs de paletização'],['emb_mapas','Mapas de entregas']],
+  'embalamento':[['emb_planos','Planos do dia'],['emb_mmx','Specs (alterações)'],['emb_cortx','Velocidades (alterações)'],['emb_cortreg','Medições por cortante'],['emb_pdfs','PDFs de paletização'],['emb_mapas','Mapas de entregas']],
   'logistica':[['log_planos','Mapa de entregas (planos)'],['log_recx','Recebedores (alterações)']],
   'qualidade':[['incidencias','FII-FIQ (FLOW)'],['recfor','Rec. fornecedores (FLOW)'],['cartolinactrl','Controlo de cartolina'],['ensaios','Ensaios de laboratório']],
   'config':null   /* null = todas as coleções */

@@ -43,6 +43,7 @@ FLOW-RESPOSTAS
 ]
 ```
 
+- Sem id (texto copiado da lista em vez de "Enviar aprovadas"): em vez de `id` usa `"quem":"<primeiro nome>"` e `"em":"AAAA-MM-DD HH:MM"`. A app encontra a sugestão pela pessoa e pela hora.
 - `estado`: `feita` (implementada), `aceite` (fica para depois) ou `rejeitada` (não avança).
 - `esforco`: `pequeno`, `medio` ou `grande`.
 - `mensagem`: para a pessoa que deu a ideia. Trata-a por tu e usa o primeiro nome, no tom de `docs/DESIGN.md` › "Tom da motivação". Máximo 3 frases, sem emojis. A mensagem deve:

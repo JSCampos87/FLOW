@@ -38,6 +38,9 @@ var COM_TOTAL={'Impressão':1,'Corte e Vinco':1,'Colagem':1};
    Assim, o que se regista depois das 00:00 de um turno da noite conta no dia, mês e semana seguintes. */
 var TURNOS=[{id:'M',nome:'Manhã',ini:6,fim:14},{id:'T',nome:'Tarde',ini:14,fim:22},{id:'N',nome:'Noite',ini:22,fim:30}];
 var DESVIO_SEMANA_H=0;
+var REFEICAO_MIN=20;   /* cada turno tem 20 min de refeição */
+/* semáforo: verde dentro do objetivo, amarelo até 10% abaixo, vermelho mais longe */
+function semaforo(up, obj){ if(up==null || !obj) return null; return up>=obj? 'verde' : up>=obj*0.9? 'amarelo' : 'vermelho' }
 
 /* ---------- datas: segundos "locais" desde 1899-12-30 (como o Excel), sem fusos ---------- */
 var DIA=86400;
@@ -67,22 +70,27 @@ function limitesTurno(dia, t){ var T=TURNOS.filter(function(x){ return x.id===t 
 /* ---------- 1) normalizar: linhas do Excel do SAP (ou da extração Fiori) → eventos ---------- */
 /* cabeçalhos reais do "SAP Document Export"; aceita variantes sem acentos/maiúsculas */
 var CAMPOS={of:['ordem'], mat:['material (of)'], matNome:['denominação do material (of)','denominacao do material (of)'], centro:['centro trabalho','centro de trabalho'],
-  evento:['evento'], motivo:['motivo'], qIn:['qtd entrada'], qCons:['qtd consumida'], qOut:['qtd saída','qtd saida'], um:['um'], data:['data'], hora:['hora'],
-  op:['operador'], compNome:['denominação do material','denominacao do material'], cart:['tipo de cartolina'], larg:['larg.','larg'], comp:['comp.','comp'], gr:['gr.','gr'],
+  evento:['evento'], motivo:['motivo'], qIn:['qtd entrada','quantidade de entrada'], qCons:['qtd consumida','quantidade consumida'], qOut:['qtd saída','qtd saida','quantidade de saída','quantidade de saida'],
+  um:['um','um básica','um basica'], data:['data'], hora:['hora'],
+  op:['operador'], compNome:['denominação do material','denominacao do material'], cart:['tipo de cartolina'], larg:['larg.','larg','largura'], comp:['comp.','comp','comprimento'], gr:['gr.','gr','gramagem'],
   cli:['nome do cliente','cliente'], cort:['cortante']};
 function normCab(s){ return String(s==null?'':s).trim().toLowerCase().replace(/\s+/g,' ') }
 function mapearColunas(cab){ var m={}, falta=[], C=cab.map(normCab);
   Object.keys(CAMPOS).forEach(function(k){ var i=-1; CAMPOS[k].some(function(n){ i=C.indexOf(n); return i>=0 }); if(i>=0) m[k]=i; else falta.push(k) });
-  return {map:m, falta:falta.filter(function(k){ return ['of','centro','evento','data','hora','qOut','op'].indexOf(k)>=0 }), opcionais:falta} }
+  return {map:m, falta:falta.filter(function(k){ return ['of','centro','evento','data','hora','qOut','op'].indexOf(k)>=0 }).map(function(k){ return NOME_COL[k] }), opcionais:falta.map(function(k){ return NOME_COL[k] })} }
+var NOME_COL={of:'Ordem', mat:'Material (OF)', matNome:'Denominação do Material (OF)', centro:'Centro trabalho', evento:'Evento', motivo:'Motivo', qIn:'Quantidade de entrada', qCons:'Quantidade consumida', qOut:'Quantidade de saída',
+  um:'UM básica', data:'Data', hora:'Hora', op:'Operador', compNome:'Denominação do Material', cart:'Tipo de cartolina', larg:'Largura', comp:'Comprimento', gr:'Gramagem', cli:'Nome do cliente', cort:'Cortante'};
 function codigo(s, re){ var m=String(s||'').match(re); return m? m[1] : '' }
 function maqDe(centro){ return codigo(centro,/\(([^()]+)\)\s*$/).trim() || String(centro||'').trim() }
 function opDe(s){ s=String(s||'').trim(); var m=s.match(/^(.*?)\s*\((\d+)\)\s*$/); return m? {nome:m[1].trim(), num:String(+m[2])} : {nome:s, num:''} }
-function n0(v){ if(v==null||v==='') return 0; var n=typeof v==='number'? v : parseFloat(String(v).replace(/\s/g,'').replace(',','.')); return isFinite(n)? n : 0 }
+/* números: aceita 2300, "2300.5" e o formato do Fiori "2.300,00" */
+function n0(v){ if(v==null||v==='') return 0; if(typeof v==='number') return v; var t=String(v).replace(/\s/g,'').replace(/[A-Za-z]+$/,'');
+  if(t.indexOf(',')>=0) t=t.replace(/\./g,'').replace(',','.'); var n=parseFloat(t); return isFinite(n)? n : 0 }
 /* chave estável de um evento: o SAP não traz n.º de documento na exportação, por isso usa-se
    máquina + instante (ao segundo) + evento + ordem + n.º de ocorrência igual (para eventos repetidos no mesmo segundo) */
 function normalizar(linhas, cab){
   var mc=mapearColunas(cab), m=mc.map, out=[], erros=[], vistos={};
-  if(mc.falta.length) return {eventos:[], erros:[{linha:0, msg:'Faltam colunas: '+mc.falta.join(', ')}], colunas:mc};
+  if(mc.falta.length) return {eventos:[], erros:[{linha:0, msg:'Faltam colunas: '+mc.falta.join(', ')+'.'+(mc.falta.indexOf('Centro trabalho')>=0? ' No Fiori (ZKPI-opreport), acrescente a coluna "Centro trabalho" à tabela (roda dentada › Colunas) e guarde a variante antes de exportar.' : '')}], colunas:mc};
   linhas.forEach(function(r, i){ if(!r || r.every(function(v){ return v==null||v==='' })) return;
     var centro=r[m.centro], s=segDe(r[m.data], r[m.hora]);
     if(!centro || s==null){ erros.push({linha:i+2, msg:'Linha sem máquina ou sem data/hora'}); return }
@@ -108,7 +116,7 @@ function aplicarCorrecoes(evs, corr){
   return evs.map(function(e){ var cs=C[e.k]; if(!cs) return e; var x=Object.assign({}, e, {corr:{}});
     cs.forEach(function(c){ if(c.confirmado){ x.corr[c.campo]={de:c.original, para:'confirmado', por:c.por, em:c.em}; return }
       if(c.campo==='motivo'){ x.mot=c.valor; x.motNome=c.nome||c.valor } else if(c.campo==='op'){ var o=opDe(c.valor); x.op=o.nome; x.opNum=o.num||x.opNum }
-      else if(c.campo==='qOut') x.qOut=n0(c.valor); else if(c.campo==='fim') x.fim=+c.valor; else if(c.campo==='anular') x.anulado=true;
+      else if(c.campo==='qOut') x.qOut=n0(c.valor); else if(c.campo==='refeicao') x.refeicaoMin=n0(c.valor); else if(c.campo==='fim') x.fim=+c.valor; else if(c.campo==='anular') x.anulado=true;
       x.corr[c.campo]={de:c.original, para:c.valor, por:c.por, em:c.em} });
     return x });
 }
@@ -148,6 +156,8 @@ function classificar(g){
   r.ht=AA-r.sTempo-r.aprov-r.manut;
   r.iniciar= e.ev==='01'? AA : 0;
   r.semTipo= e.ev==='02' && t==null? AA : 0;
+  /* refeição em falta confirmada pelo supervisor: sai das horas trabalhadas (como uma refeição registada) */
+  if(e.refeicaoMin>0 && r.ht>0){ var m=Math.min(r.ht, e.refeicaoMin/60); r.ht-=m; r.aprov+=m; r.refeicao+=m; if(r.iniciar) r.iniciar=Math.max(0,r.iniciar-m) }
   return r;
 }
 
@@ -211,7 +221,7 @@ regra({id:'fim-turno', nome:'Registo não fechado no fim do turno', afeta:['Hora
       var sug=L.ini+Math.round(prev*3600); if(sug<=e.s) sug=L.fim;
       out.push({k:e.k, campo:'fim', valor:fimEf==null? 'sem fim' : ymd(fimEf)+' '+hm(fimEf), valorNum:fimEf,
         motivo:(EV_NOME[e.ev]||e.evNome)+(e.motNome?' · '+e.motNome:'')+' às '+hm(e.s)+' sem fecho no fim do turno: '+(fimEf==null? 'não há evento seguinte no ficheiro, o tempo fica a zero.' : 'o tempo corre até '+ymd(fimEf)+' '+hm(fimEf)+' ('+fmtH(g.dur)+' contadas).'),
-        acao:'Confirmar a hora de fim real deste registo (ou a duração efetiva). Horário previsto do turno: '+hm(L.ini)+'–'+hm(L.fim)+(h&&h.disp>0?' · '+fmtH(prev)+' disponíveis registadas':' · 8 h de referência')+'. Contado neste turno: '+fmtH(apur)+'.',
+        acao:'Confirmar a hora de fim real deste registo (ou a duração efetiva). Horário previsto do turno: '+hm(L.ini)+'–'+hm(L.fim)+(h&&h.disp>0?' · '+fmtH(prev)+' disponíveis registadas':' · 8 h de referência, das quais '+REFEICAO_MIN+' min de refeição')+'. Contado neste turno: '+fmtH(apur)+'.',
         apurado:apur, previsto:prev,
         sugestao:sug, sugestaoTxt:hm(sug)+' (fim do horário previsto)'}) });
     return out } });
@@ -232,6 +242,15 @@ regra({id:'sem-horas', nome:'Produção sem horas disponíveis', afeta:['Horas d
       out.push({k:e.k, campo:'disp', valor:'0 h', motivo:'Há registos no SAP neste turno mas o registo de horas não tem horas disponíveis para a máquina.', acao:'Rever o registo de horas deste turno (Indicadores › Registo de horas).', sugestao:null, irHoras:true}) });
     return out } });
 
+/* R6 · turno com 6 h ou mais de trabalho e sem refeição registada (o operador esqueceu-se do motivo Refeição) */
+regra({id:'refeicao-em-falta', nome:'Refeição não registada', afeta:['Horas trabalhadas','Uptime','Velocidade'],
+  verificar:function(c){ var T={}, out=[];
+    c.seg.forEach(function(g){ var t=turnoDe(g.e.s), k=g.e.maq+'|'+t.dia+'|'+t.turno, x=T[k]=T[k]||{ht:0, ref:0, maior:null}, cl=classificar({dur:g.dur, e:Object.assign({}, g.e, {refeicaoMin:0})});
+      x.ht+=cl.ht; if(TIPO_MOT[g.e.mot]===3) x.ref+=g.dur; if(g.e.ev==='01' && (!x.maior || g.dur>x.maior.dur)) x.maior=g });
+    Object.keys(T).forEach(function(k){ var x=T[k]; if(x.ht<6 || x.ref>=5/60 || !x.maior) return;
+      out.push({k:x.maior.e.k, campo:'refeicao', valor:'0 min', motivo:'Turno com '+fmtH(x.ht)+' trabalhadas e nenhuma refeição registada: os '+REFEICAO_MIN+' min de refeição estão a contar como trabalho.',
+        acao:'Confirmar com o operador se fez a refeição; se sim, descontar '+REFEICAO_MIN+' min (ficam como refeição, fora das horas trabalhadas).', sugestao:REFEICAO_MIN, sugestaoTxt:REFEICAO_MIN+' min de refeição'}) });
+    return out } });
 /* R5 · eventos de tempo repetidos no mesmo segundo: a BD!_2026 conta o tempo duas vezes */
 regra({id:'evento-duplicado', nome:'Evento repetido no mesmo segundo', afeta:['Horas trabalhadas','Uptime','Horas de paragem'],
   verificar:function(c){ return c.seg.filter(function(g){ return g.dup>1 && g.durGrupo===0 }).map(function(g){ var e=g.e;
@@ -271,7 +290,7 @@ var CMP=['maq','s','of','ev','mot','qIn','qCons','qOut','op','opNum','mat','matN
 function compactar(evs){ return JSON.stringify(evs.map(function(e){ return CMP.map(function(c){ return e[c]==null? '' : e[c] }) })) }
 function descompactar(s){ var L=typeof s==='string'? JSON.parse(s) : s; return L.map(function(a){ var e={}; CMP.forEach(function(c,i){ e[c]=a[i] }); e.s=+e.s; e.qIn=+e.qIn||0; e.qCons=+e.qCons||0; e.qOut=+e.qOut||0; return e }) }
 
-var API={EV_TEMPO:EV_TEMPO, EV_NOME:EV_NOME, TIPO_MOT:TIPO_MOT, TIPO_NOME:TIPO_NOME, MAQ:MAQ, SETORES:SETORES, COM_TOTAL:COM_TOTAL, TURNOS:TURNOS, MED:MED,
+var API={semaforo:semaforo, REFEICAO_MIN:REFEICAO_MIN, NOME_COL:NOME_COL, EV_TEMPO:EV_TEMPO, EV_NOME:EV_NOME, TIPO_MOT:TIPO_MOT, TIPO_NOME:TIPO_NOME, MAQ:MAQ, SETORES:SETORES, COM_TOTAL:COM_TOTAL, TURNOS:TURNOS, MED:MED,
   serialDe:serialDe, segDe:segDe, ymd:ymd, hm:hm, semanaExcel:semanaExcel, periodo:periodo, turnoDe:turnoDe, limitesTurno:limitesTurno, fmtH:fmtH,
   mapearColunas:mapearColunas, normalizar:normalizar, aplicarCorrecoes:aplicarCorrecoes, segmentos:segmentos, classificar:classificar,
   factos:factos, somar:somar, indicadores:indicadores, relatorio:relatorio, maqInfo:maqInfo, REGRAS:REGRAS, regra:regra, validar:validar, comparar:comparar,

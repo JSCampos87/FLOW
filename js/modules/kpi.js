@@ -260,7 +260,7 @@ function correcoesTab(){ var L=A.list('kpi_corr').slice().sort(function(a,b){ re
     {l:'Campo',v:function(c){ return esc(CAMPO[c.campo]||c.campo) }},{l:'Valor do SAP',v:function(c){ return '<span class="mono small">'+esc(c.originalTxt||c.original||'')+'</span>' }},
     {l:'Corrigido para',v:function(c){ return '<b class="mono small">'+esc(c.valorTxt||c.valor)+'</b>'+(c.nota?'<div class="small muted">'+esc(c.nota)+'</div>':'') }},
     {l:'Estado',v:function(c){ return c.estado==='anulada'? '<span class="pill mute">anulada</span>' : '<span class="pill ok">ativa</span>'+(podeEditar()?' <button class="btn sm ghost" data-canul="'+esc(c.id)+'">Anular</button>':'') }}],{empty:'Ainda sem correções.'}) }
-var CAMPO={fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', qOut:'Qtd saída', anular:'Registo repetido', disp:'Horas disponíveis'};
+var CAMPO={refeicao:'Refeição', fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', qOut:'Qtd saída', anular:'Registo repetido', disp:'Horas disponíveis'};
 
 function janelaImport(f){
   A.showModal('<h2>Importar Excel do SAP</h2><p class="muted" id="kiS" style="margin:0">A ler…</p><div id="kiR"></div><div class="foot"><span class="err" id="kiE"></span><button class="btn" id="kiX">Cancelar</button><button class="btn primary" id="kiOk" disabled>Guardar importação</button></div>', function(){
@@ -297,7 +297,8 @@ function ocorrencias(){
   return '<div class="filters"><label class="small">Semanas <select id="ocW" multiple size="1" style="min-width:140px">'+I.map(function(x){ return '<option value="'+x.id+'"'+(wks.indexOf(x.id)>=0?' selected':'')+'>'+x.id+(x.pend?' ('+x.pend+')':'')+'</option>' }).join('')+'</select></label>'+
       '<select id="ocE"><option value="pendente"'+(OC.est==='pendente'?' selected':'')+'>Pendentes</option><option value="resolvida"'+(OC.est==='resolvida'?' selected':'')+'>Resolvidas</option><option value="todas"'+(OC.est==='todas'?' selected':'')+'>Todas</option></select>'+
       '<select id="ocR"><option value="">Todas as regras</option>'+Object.keys(reg).map(function(k){ return '<option value="'+k+'"'+(OC.regra===k?' selected':'')+'>'+esc(reg[k])+'</option>' }).join('')+'</select>'+
-      '<span class="small muted">'+L.length+' ocorrência'+(L.length===1?'':'s')+'</span></div>'+
+      '<span class="small muted">'+L.length+' ocorrência'+(L.length===1?'':'s')+'</span>'+
+      (podeEditar() && OC.regra && OC.est==='pendente' && L.some(function(o){ return o.sugestao!=null })? '<button class="btn sm" id="ocLote">Aplicar a sugestão às '+L.filter(function(o){ return o.sugestao!=null }).length+'</button>' : '')+'</div>'+
     A.table(L.map(function(o){ return Object.assign({}, o, {id:o.id}) }),[
       {l:'Estado',v:function(o){ return '<span class="pill '+(o.estado==='pendente'?'warn':'ok')+'">'+(o.estado==='pendente'?'Pendente':'Resolvida')+'</span>' }},
       {l:'Registo',v:function(o){ return '<b>'+esc(K.maqInfo(o.maq).nome)+'</b> · '+fdt(o.dia)+' '+esc(o.hora||'')+'<div class="small muted">'+esc(TN[o.turno]||'')+' · '+esc(nomeOp(o.op)||'sem operador')+(o.of?' · OF '+esc(o.of):'')+'</div>' }},
@@ -310,7 +311,28 @@ function bindOcorrencias(r){
   if($('ocW')) $('ocW').onchange=function(){ OC.wks=[].filter.call(this.options,function(o){ return o.selected }).map(function(o){ return o.value }); A.render() };
   if($('ocE')) $('ocE').onchange=function(){ OC.est=this.value; A.render() };
   if($('ocR')) $('ocR').onchange=function(){ OC.regra=this.value; A.render() };
+  if($('ocLote')) $('ocLote').onclick=aplicarLote;
   bindCorrigir(r);
+}
+/* aplicar a sugestão a todas as ocorrências pendentes da regra escolhida (o supervisor confirma antes) */
+function aplicarLote(){
+  var wks=OC.wks && OC.wks.length? OC.wks : idx().filter(function(x){ return x.pend>0 }).map(function(x){ return x.id }).slice(-4), L=[];
+  wks.forEach(function(w){ (MEM.val[w]||[]).forEach(function(o){ if(o.estado==='pendente' && o.regra===OC.regra && o.sugestao!=null) L.push(o) }) });
+  if(!L.length) return;
+  A.showModal('<h2>Aplicar a sugestão a '+L.length+' ocorrências</h2><p class="muted" style="margin:0"><b>'+esc(L[0].regraNome)+'</b>: '+esc(L[0].sugestaoTxt||'')+'. Fica registado como correção sua em cada linha (valor do SAP, valor corrigido, quem e quando) e pode anular qualquer uma em Correções.</p>'+
+    '<div class="kv-lista">'+L.slice(0,12).map(function(o){ return '<div class="small">'+esc(K.maqInfo(o.maq).nome)+' · '+fdt(o.dia)+' · '+esc(TN[o.turno]||'')+' · '+esc(nomeOp(o.op)||'')+'</div>' }).join('')+(L.length>12?'<div class="small muted">e mais '+(L.length-12)+'…</div>':'')+'</div>'+
+    '<div class="foot"><span class="err" id="loE"></span><button class="btn" id="loX">Cancelar</button><button class="btn primary" id="loOk">Confirmo, aplicar</button></div>', function(){
+    $('loX').onclick=A.closeModal;
+    $('loOk').onclick=async function(){ var b=this; b.disabled=true; var por={};
+      try{ for(var i=0;i<L.length;i++){ var o=L[i], wk=wkDe(o.dia), ev=(await eventosSemana(wk)).filter(function(e){ return e.k===o.k })[0]||{};
+          var vt=o.campo==='fim'? K.ymd(o.sugestao)+' '+K.hm(o.sugestao) : o.campo==='refeicao'? o.sugestao+' min de refeição' : String(o.sugestao);
+          await A.add('kpi_corr',{k:o.k, campo:o.campo, original:o.valorNum!=null? o.valorNum : o.valor, originalTxt:o.valor, regra:o.regra, wk:wk, maq:o.maq, dia:o.dia, turno:o.turno, op:ev.op||'', of:ev.of||'',
+            valor:o.sugestao, valorTxt:vt, lote:true, por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso(), estado:'ativa', periodo:wk}); por[wk]=1; b.textContent='A gravar '+(i+1)+'/'+L.length+'…' }
+        await new Promise(function(r){ setTimeout(r,80) });
+        for(var w in por){ await recalcular(w); MEM.val[w]=null }
+        A.closeModal(); A.toast(L.length+' correções aplicadas. Indicadores atualizados.') }
+      catch(e){ $('loE').textContent='Parou a meio: '+(e&&e.message||'erro')+'. As já gravadas ficam.'; b.disabled=false } };
+  });
 }
 function acharOc(id){ var o=null; Object.keys(MEM.val).forEach(function(w){ (MEM.val[w]||[]).forEach(function(x){ if(x.id===id) o=x }) }); return o }
 function bindCorrigir(root){ root.querySelectorAll('[data-corr]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var o=acharOc(b.dataset.corr); if(o) corrigir(o) } }) }
@@ -328,17 +350,19 @@ async function corrigir(o){
   else if(o.campo==='motivo'){ var MOT=motivosConhecidos(evs); f.push({k:'mot',l:'Motivo da paragem',t:'select',req:1,o:MOT}) }
   else if(o.campo==='op'){ f.push({k:'op',l:'Operador',t:'select',req:1,o:A.operadores().map(function(x){ return [x.nome,x.nome] })}) }
   else if(o.campo==='anular'){ f.push({k:'conf',l:'Confirmo que este registo é repetido e não deve contar',t:'check'}) }
+  else if(o.campo==='refeicao'){ f.push({k:'min',l:'Minutos de refeição a descontar',t:'number',req:1,help:'Por defeito '+K.REFEICAO_MIN+' min por turno.'}); vals={min:K.REFEICAO_MIN} }
   f.push({k:'nota',l:'Nota (opcional)',t:'textarea',rows:2,full:1});
   A.openForm({title:'Corrigir registo · '+K.maqInfo(o.maq).nome+' · '+fdt(o.dia)+' '+(o.hora||''), fields:f, values:vals, ok:'Guardar correção', done:'Correção guardada. Indicadores atualizados.',
     after:function(box){ if(o.campo!=='anular'){ var b=document.createElement('button'); b.type='button'; b.className='btn ghost'; b.textContent='O valor do SAP está certo'; b.onclick=async function(){ b.disabled=true;
       try{ await guardarCorr(o, e, {valor:o.valorNum!=null? o.valorNum : o.valor, valorTxt:'(confirmado o valor do SAP)', confirmado:true}); A.closeModal(); A.toast('Confirmado. Ocorrência resolvida.') }catch(err){ b.disabled=false; A.toast('Não foi possível guardar.') } };
       box.querySelector('.foot').insertBefore(b, $('fcancel')) } },
-    validate:function(v){ if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); if(s==null) return 'Data/hora inválida.'; if(s<=e.s) return 'A hora de fim tem de ser depois do início ('+K.hm(e.s)+').'; if((s-e.s)/3600>14) return 'Mais de 14 h depois do início: confirme a data.' }
+    validate:function(v){ if(o.campo==='refeicao' && !(+v.min>0 && +v.min<=60)) return 'Entre 1 e 60 minutos.'; if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); if(s==null) return 'Data/hora inválida.'; if(s<=e.s) return 'A hora de fim tem de ser depois do início ('+K.hm(e.s)+').'; if((s-e.s)/3600>14) return 'Mais de 14 h depois do início: confirme a data.' }
       if(o.campo==='anular' && !v.conf) return 'Confirme que o registo é repetido.' },
     submit:function(v){ var x={nota:v.nota||''};
       if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); x.valor=s; x.valorTxt=fdt(v.data)+' '+v.hora+' ('+K.fmtH((s-e.s)/3600)+')' }
       else if(o.campo==='motivo'){ x.valor=v.mot; x.nome=(motivosConhecidos(evs).filter(function(m){ return m[0]===v.mot })[0]||[])[1]||v.mot; x.valorTxt=x.nome }
       else if(o.campo==='op'){ x.valor=v.op; x.valorTxt=v.op } else if(o.campo==='anular'){ x.valor='1'; x.valorTxt='anulado' }
+      else if(o.campo==='refeicao'){ var mn=Math.max(0,Math.min(60,+v.min||0)); x.valor=mn; x.valorTxt=mn+' min de refeição' }
       return guardarCorr(o, e, x) }});
 }
 function motivosConhecidos(evs){ var o={}; evs.forEach(function(e){ if(e.mot) o[e.mot]=e.motNome }); Object.keys(K.TIPO_MOT).forEach(function(z){ if(!o[z]) o[z]=z });
@@ -415,10 +439,10 @@ A.register('kpi',{
     var objU=G.tot.obj;
     var tabela=A.table(G.rows.concat([{id:'__tot', nome:'Total', ind:G.tot, tot:1}]),[{l:d.l,v:function(x){ return x.tot? '<b>Total</b>' : '<b>'+esc(x.nome)+'</b>'+(x.corr?' <span class="pill info" title="Inclui valores corrigidos na FLOW">corrigido</span>':'') }}]
       .concat(IND.filter(function(i){ return i[0]!=='hDisp' || G.tot.hDisp!=null }).map(function(i){ return {l:i[1], n:1, v:function(x){ var v=x.ind[i[0]], c='';
-        if(i[0]==='uptime' && x.ind.obj) c=v>=x.ind.obj? 'ok' : 'bad'; if(i[0]==='desvio' && v!=null) c=v>=0? 'ok' : 'bad';
+        var sm={verde:'ok', amarelo:'warn', vermelho:'bad'}[K.semaforo(x.ind.uptime, x.ind.obj)]; if((i[0]==='uptime' || i[0]==='desvio') && sm) c=sm;
         return '<span class="mono'+(c?' kp-'+c:'')+'">'+vfmt(i[0], v)+'</span>' }} }))
       .concat([{l:'',v:function(x){ return x.tot? '' : '<button class="btn sm ghost" data-kreg="'+esc(x.id)+'" title="Ver os registos">Registos</button>' }}]),{click:1, max:500});
-    var grafico='<div class="panel">'+Charts.hbars({rows:G.rows.map(function(x){ var v=x.ind[P.ind]; return {l:x.nome, v:P.ind==='desvio'? (v||0)*100 : v||0, c:P.ind==='uptime'&&x.ind.obj? (v>=x.ind.obj? 'var(--st-good)' : 'var(--st-crit)') : null} }),
+    var grafico='<div class="panel">'+Charts.hbars({rows:G.rows.map(function(x){ var v=x.ind[P.ind]; return {l:x.nome, v:P.ind==='desvio'? (v||0)*100 : v||0, c:P.ind==='uptime'? ({verde:'var(--st-good)', amarelo:'var(--st-warn)', vermelho:'var(--st-crit)'}[K.semaforo(v, x.ind.obj)]||null) : null} }),
       unit:P.ind==='desvio'?'%':'', dec:0, empty:'Sem valores para este indicador.'})+'</div>';
     return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção', p:'Escolha o período, filtre e mude o agrupamento. Clique numa linha para descer ao detalhe; "Registos" mostra as linhas da tabela-mãe que compõem o valor.',
         acts:(S.admin?'<button class="btn" id="kpObj">Objetivos</button>':'')+'<button class="btn primary" id="kpPdf">PDF de produção</button>'})+(Object.keys(objMap(P.ano)).some(function(k){ return objMap(P.ano)[k]>0 })? '' : '<div class="banner">Ainda sem objetivos por máquina para '+P.ano+': o Desvio e o Objetivo ficam vazios. '+(S.admin?'Carregue em "Objetivos".':'Peça ao responsável do FLOW.')+'</div>')+
@@ -504,7 +528,7 @@ function blocosPdf(ano, sem){
   return [
     {t:'Acumulado '+ano, tir:'Tiragem Total', desvio:1, cols:K.relatorio(F, function(f){ return f.ano===ano && ate(f) }, hd(function(f){ return f.ano===ano && ateC(f) }), ob)},
     {t:'Analise Mensal', n:String(mes), tir:'Tiragem Mensal', cols:K.relatorio(F, function(f){ return f.ano===ano && f.mes===mes && ate(f) }, hd(function(f){ return f.ano===ano && f.mes===mes && ateC(f) }), ob)},
-    {t:'Analise Semanal', n:String(sem), tir:'Tiragem Semanal', cols:K.relatorio(F, function(f){ return f.anoSem===ano && f.sem===sem }, hd(function(f){ return f.anoSem===ano && f.sem===sem }), ob)}];
+    {t:'Analise Semanal', n:String(sem), tir:'Tiragem Semanal', barra:1, cols:K.relatorio(F, function(f){ return f.anoSem===ano && f.sem===sem }, hd(function(f){ return f.anoSem===ano && f.sem===sem }), ob)}];
 }
 var LIN=[['hDisp','Horas Disponiveis'],['ht','Horas trabalhadas'],['tiragem',null],['obj','Objectivo'],['uptime','Uptime'],['desvio','Desvio %'],['velocidade','Velocidade'],['tms','TMS(m)'],['entradas','Nº Entradas'],['lote','Lote Medio'],
   ['hParagem','Horas paragem'],['hParNProg','Horas Paragem Ñ Prog.'],['hAvaria','Horas Avaria'],['hParProg','Horas Paragem Programada'],['hManut','Horas Manutenção']];
@@ -516,7 +540,7 @@ var COR_SETOR={'Cortadora':'--st-crit','Impressão':'--c-man','Corte e Vinco':'-
 async function gerarPdf(ano, sem, resp){
   if(!(window.jspdf&&window.jspdf.jsPDF)) await loadJs(LIBS[0]);
   var B=blocosPdf(ano, sem), pend=idx().filter(function(x){ return x.pend && x.ano===ano && x.sem<=sem });
-  var nl=B.reduce(function(s,b){ return s+LIN.length-(b.desvio?0:1)+1+(b.n?1:0) },0)+1;
+  var nl=B.reduce(function(s,b){ return s+LIN.length-(b.desvio?0:1)+1+(b.n?1:0)+(b.barra?1:0) },0)+1;
   var doc=new window.jspdf.jsPDF({orientation:'l', unit:'mm', format:'a4', compress:true}), M=8, W=297-2*M, x0=M, y=M, lw=36, n=B[0].cols.length, cw=(W-lw)/n, rh=Math.min(4.3,(210-2*M-11-8-3*2.5)/nl);
   var txt=cor('--fg'), mut=cor('--muted'), linha=cor('--line'), ok=cor('--st-good'), mau=cor('--st-crit'), cinza=cor('--mute-soft');
   try{ var img=await new Promise(function(res){ var i=new Image(); i.onload=function(){ var c=document.createElement('canvas'); c.width=i.width; c.height=i.height; c.getContext('2d').drawImage(i,0,0); res(c.toDataURL('image/png')) }; i.onerror=function(){ res(null) }; i.src='assets/logo.png' });
@@ -543,6 +567,8 @@ async function gerarPdf(ano, sem, resp){
         if(l[0]==='uptime' && c.ind.obj){ doc.setTextColor.apply(doc, v>=c.ind.obj? ok : mau) } else doc.setTextColor.apply(doc, txt);
         doc.text(s, x0+lw+(i+.5)*cw, y+3, {align:'center'}) });
       doc.setDrawColor.apply(doc, linha); doc.setLineWidth(.1); doc.line(x0, y+rh, x0+W, y+rh); y+=rh });
+    /* barra de cores da semana: verde dentro do objetivo, amarelo até 10% abaixo, vermelho mais longe */
+    if(b.barra){ b.cols.forEach(function(c,i){ var sm=K.semaforo(c.ind.uptime, c.ind.obj); if(!sm) return; doc.setFillColor.apply(doc, cor({verde:'--st-good', amarelo:'--st-warn', vermelho:'--st-crit'}[sm])); doc.rect(x0+lw+i*cw+.2, y+.3, cw-.4, rh-.6, 'F') }); y+=rh }
     y+=2.5 });
   doc.setFontSize(7); doc.setFont('helvetica','normal'); doc.setTextColor.apply(doc, mut);
   doc.text('Responsavel: '+(resp||''), x0, 210-M); doc.text(new Date().toLocaleDateString('pt-PT'), x0+W, 210-M, {align:'right'});

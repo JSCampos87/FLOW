@@ -104,6 +104,7 @@ A tabela-mãe da BD é a folha "SAP Document Export". O FLOW procura as colunas 
 | `parar-sem-motivo` | "Parar" sem motivo, durante 15 min ou mais. | Escolher o motivo. |
 | `sem-operador` | Registo sem operador. | Indicar o operador. |
 | `evento-duplicado` | Dois eventos de tempo no mesmo segundo na mesma máquina. | Anular o repetido. |
+| `refeicao-em-falta` | Turno com 6 h ou mais trabalhadas e menos de 5 min com o motivo Refeição (Z004). Na W46–47, 36% dos turnos. | Confirmar com o operador e descontar 20 min, que passam para refeição, fora das horas trabalhadas. |
 | `sem-horas` | Produção num turno que, no registo de horas desse dia, não tem horas disponíveis para a máquina. | Rever o registo de horas. |
 | `corr-orfa` | Uma correção cujo registo já não vem na nova extração. | Anular a correção, se o SAP já foi corrigido. |
 
@@ -135,12 +136,26 @@ Testes feitos com `BD!_2026.xlsx` e `Horas Disponiveis_2026.xlsx`. Quase todos o
 2. **Entradas da BMASTER e da BVISION:** no mês e na semana do PDF estão trocadas entre colunas. O Lote médio do PDF usa os valores certos.
 3. **Acumulado e mês:** o FLOW usa os dados atuais da BD (até 27/11). O PDF foi feito a 23/11, por isso alguns segmentos abertos nesse dia mudaram (BMASTER em novembro).
 4. **B104, semana 47:** 1 h. Uma refeição numa ordem de manutenção (OF 4xxxxxx) conta como manutenção no FLOW; na BD não contou, porque a OF estava como texto.
-5. **Lote médio do TOTAL 3B no PDF:** não é tiragem ÷ entradas. O FLOW usa tiragem ÷ entradas. Confirmar a fórmula.
+5. **Lote médio do TOTAL 3B no PDF:** a célula G54 da Tabela Resumo faz uma média dos lotes pesada pela tiragem. A regra confirmada é tiragem ÷ entradas, que é o que o FLOW usa.
+
+Origem dos erros 1 e 2, no separador Tabela Resumo do ResumoKPI:
+- `G48 =SUM(D48:F48)+E48` e `M48 =SUM(H48:L48)+H48` somam a R908 e a B145 duas vezes.
+- `N53` e `O53` procuram o nome da outra máquina, por isso as entradas da BMASTER e da BVISION saem trocadas.
+
+## Confirmado (dez. 2026)
+
+- Turnos: 06–14, 14–22 e 22–06, com 20 min de refeição em cada turno.
+- Lote médio = tiragem ÷ entradas.
+- Barra de cores (PDF, fim da semana) e cor do Uptime no painel: verde se o uptime está no objetivo ou acima; amarelo se está até 10% abaixo; vermelho se está mais de 10% abaixo (`KPICore.semaforo`).
+
+## Export do Fiori (ZKPI-opreport)
+
+A semana vai de segunda a domingo. O FLOW aceita os cabeçalhos do export ("Quantidade de entrada", "UM básica", "Largura", …) e números no formato "2.300,00".
+A coluna **Centro trabalho** tem de estar visível na tabela antes de exportar, porque o Fiori só exporta as colunas visíveis. Se faltar, o FLOW diz como a acrescentar.
+As credenciais do SAP nunca vão para o código nem para o FLOW, porque o site é público.
 
 ## Por confirmar
 
-- Barra de cores no fundo do PDF (verde/amarelo/vermelho por máquina): critério desconhecido; não foi reproduzida.
-- Horário dos turnos (06–14, 14–22, 22–06) e as 8 h de referência quando não há horas registadas.
 - Horas disponíveis da máquina com vários operadores: hoje introduz-se à mão (normalmente 8 h por turno), não a soma dos operadores.
 - Intervalo entre eventos de mais de um dia (fim de semana): o FLOW faz como a BD (+24 h no máximo). A regra `fim-turno` assinala estes casos.
 - Objetivos por máquina: ficam em `config/kpi.obj[ano]` (Indicadores de produção › Objetivos, só master). Não ficam no código porque o site é público.

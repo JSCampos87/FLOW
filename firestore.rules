@@ -35,7 +35,7 @@ service cloud.firestore {
     // velocidades por cortante e medições: também supervisor, gestor e master (sugestão de 02/12/2026)
     // indicadores de produção: todos os supervisores, gestores e master (registo de horas, importar SAP, corrigir)
     function supKpi() { return aprovado() && nivel() in ['supervisor', 'gestor', 'master']; }
-    function velSup(col) { return col in ['flow_emb_cortx', 'flow_emb_cortreg'] && aprovado() && nivel() in ['supervisor', 'gestor', 'master']; }
+    function velSup(col) { return col in ['flow_emb_cortx', 'flow_emb_cortreg', 'flow_emb_fichas', 'flow_emb_fichasx'] && aprovado() && nivel() in ['supervisor', 'gestor', 'master']; }
     function altera(col) {
       return (qual(col) && cap('qualidade')) || (emb(col) && (cap('embalamento') || velSup(col))) || (kpi(col) && (cap('producao') || supKpi()))
         || (!qual(col) && !emb(col) && !kpi(col) && escreve());

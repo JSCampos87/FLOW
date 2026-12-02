@@ -1,6 +1,6 @@
 /* Graphicsleader Operações — núcleo: estado, base de dados, perfis, navegação, formulários e tabelas. */
 (function(){
-var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_mat','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp','emb_cortreg'];
+var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_mat','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp','emb_cortreg','emb_fichas'];
 var S = { hist:{fii:[],fiq:[],rf:[],mm:[],cort:null,sap:[],ok:false}, db:null, user:null, uid:null, admin:false, live:false, data:{}, names:{}, route:'inicio', views:{}, tabs:{} };
 COLS.forEach(function(c){ S.data[c] = [] });
 
@@ -33,10 +33,10 @@ var ROLES = { stock:'Stock e compras · cauchos, verniz, aprovar e entregar requ
 var NIVEL_R={posto:1, operador:1, supervisor:2, gestor:3, diretor:3, master:9};
 /* coleções que só se alteram com uma permissão; o resto: qualquer utilizador aprovado (menos diretor) */
 var COLCAP={incidencias:'qualidade', recfor:'qualidade', ensaios:'qualidade', cartolinactrl:'qualidade', cartolinas:'qualidade',
-  emb_mm:'embalamento', emb_mmx:'embalamento', emb_cort:'embalamento', emb_cortx:'embalamento', emb_mapas:'embalamento', emb_planos:'embalamento', emb_pdfs:'embalamento', emb_cortreg:'embalamento',
+  emb_mm:'embalamento', emb_mmx:'embalamento', emb_cort:'embalamento', emb_cortx:'embalamento', emb_mapas:'embalamento', emb_planos:'embalamento', emb_pdfs:'embalamento', emb_cortreg:'embalamento', emb_fichas:'embalamento', emb_fichasx:'embalamento',
   kpi_horas:'producao', kpi_corr:'producao', kpi_idx:'producao', kpi_imp:'producao', kpi_sem:'producao', kpi_fac:'producao'};
 /* coleções que o supervisor (ou acima) altera sem precisar da permissão do módulo */
-var SUPCAP={emb_cortx:1, emb_cortreg:1, kpi_horas:1, kpi_corr:1, kpi_idx:1, kpi_imp:1, kpi_sem:1, kpi_fac:1};
+var SUPCAP={emb_cortx:1, emb_cortreg:1, emb_fichas:1, emb_fichasx:1, kpi_horas:1, kpi_corr:1, kpi_idx:1, kpi_imp:1, kpi_sem:1, kpi_fac:1};
 function semPerm(m){ return uerr(m+' Peça a permissão ao responsável do FLOW.') }
 function guarda(c, id, apagar){
   if(!S.nivel || S.nivel==='master' || c==='auditoria') return;
@@ -75,7 +75,7 @@ function uname(id){ return S.names[id] || (id? 'Utilizador' : '–') }
 
 /* ---------- escrita ---------- */
 /* registo de alterações (auditoria): quem mudou o quê e quando. Coleção 'auditoria', um documento por escrita. */
-var NO_AUDIT={auditoria:1,emb_planos:1,kpi_sem:1,kpi_fac:1};
+var NO_AUDIT={auditoria:1,emb_planos:1,kpi_sem:1,kpi_fac:1,emb_fichasx:1};
 function resumo(obj){ var o={}; Object.keys(obj||{}).forEach(function(k){ var v=obj[k]; if(k==='criadoEm'||k==='alteradoEm'||k==='criadoPor') return; if(v==null||v==='') return; if(typeof v==='object') return; o[k]=String(v).slice(0,80) }); return o }
 function difs(a,b){ var o={}; a=a||{}; b=b||{}; Object.keys(Object.assign({},a,b)).forEach(function(k){ if(k==='alteradoEm'||k==='id') return; var x=a[k], y=b[k]; if(typeof x==='object'||typeof y==='object'){ if(JSON.stringify(x)!==JSON.stringify(y)) o[k]='(alterado)'; return } if(String(x==null?'':x)!==String(y==null?'':y)) o[k]=String(x==null?'':x).slice(0,60)+' → '+String(y==null?'':y).slice(0,60) }); return o }
 function audit(c, id, acao, det){

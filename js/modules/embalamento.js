@@ -334,7 +334,7 @@ A.register('cargas',{
           {v:pessoas,l:'Pessoas nas equipas',cls:pessoas>disp?'warn':'',s:disp+' disponíveis hoje'},{v:livres.length,l:'Por atribuir',cls:livres.length?'warn':''},
           {v:semSp.length,l:'MM sem specs',cls:semSp.length?'warn':'',s:semSp.length?'<a href="#" id="ebMiss">preencher agora</a>':(nEst?nEst+' com velocidade estimada':'')}])+
         cumprimento(js,turnos,byK,cap)+
-        '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Equipas por turno</h2><div class="acts"><button class="btn sm primary" id="ebSug">Sugerir distribuição</button><button class="btn sm ghost" id="ebClr">Limpar entregas</button><button class="btn sm ghost" id="ebClrAll">Limpar tudo</button></div></div>'+
+        '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Equipas por turno</h2><div class="acts"><button class="btn sm" id="ebPrint" title="Folha para as equipas: OF por turno e equipa, pela ordem do plano">Imprimir plano</button><button class="btn sm primary" id="ebSug">Sugerir distribuição</button><button class="btn sm ghost" id="ebClr">Limpar entregas</button><button class="btn sm ghost" id="ebClrAll">Limpar tudo</button></div></div>'+
           '<div class="eb-pal"><span class="small muted">Arraste para um turno (nova equipa) ou para uma equipa (muda o n.º de pessoas):</span>'+[1,2,4].map(function(n){ return '<span class="eb-chip" draggable="true" data-chip="'+n+'">'+n+' '+(n>1?'pessoas':'pessoa')+'</span>' }).join('')+
           '<span class="eb-chip" draggable="true" data-chip="'+(S._ebN||3)+'" id="ebChipN"><input id="ebN" type="number" min="1" max="30" value="'+(S._ebN||3)+'" aria-label="Número de pessoas"> pessoas</span>'+
           '<span class="small muted">No telemóvel: toque na equipa e depois no turno.</span></div>'+
@@ -346,8 +346,9 @@ A.register('cargas',{
               '<div class="small '+(n>gente.length?'':'muted')+'" style="'+(n>gente.length?'color:var(--bad)':'')+'">'+(cs.length? n+' pessoa'+(n>1?'s':'')+' nas equipas'+(n>gente.length?' — mais do que as disponíveis':'')+' · '+hm(w)+' de trabalho' : 'Largue aqui as equipas deste turno')+'</div>'+
               '<div class="eb-crews">'+cs.map(function(c){ return crewHtml(x[0],c,byK,cap) }).join('')+'</div></div>' }).join('')+'</div>'+
           '<p class="small muted" style="margin:0">Cada coluna é a pilha de trabalho de uma equipa; uma cor por OF; a linha tracejada é o fim do turno ('+hm(cap)+'). Contorno vermelho = passa do turno; riscado = velocidade estimada. Passe o cursor num bloco para ver as specs; clique para finalizar, dividir ou devolver à lista. Se uma OF não couber no turno, pode dividi-la e deixar o resto por atribuir. Use − / + para mudar o n.º de pessoas de uma equipa.</p></div>'+
-        '<div class="panel" data-pool="1"><div class="ph"><h2>Bandeja · por atribuir <span class="small muted">('+livres.length+')</span></h2><span class="small muted">Cada OF fica aqui até ser posta numa equipa; sai do plano só quando é finalizada.</span>'+(nFora?'<span class="small muted">'+nFora+' já planeada'+(nFora>1?'s':'')+' noutro dia ou finalizada'+(nFora>1?'s':'')+'</span>':'')+'</div>'+
-          (livres.length? '<div class="eb-jobs">'+livres.map(function(j){ return jobCard(j,multi) }).join('')+'</div>' : '<p class="muted small" style="margin:0">Todas as entregas '+(multi?'do período':'do dia')+' estão atribuídas.</p>')+'</div>';
+        '<div class="panel" data-pool="1"><div class="ph"><h2>Bandeja · por atribuir <span class="small muted">('+livres.length+')</span></h2>'+
+          '<div class="eb-vista" role="group" aria-label="Planear por"><button type="button" class="'+(vistaCli()?'':'on')+'" data-ebvista="of">Por OF</button><button type="button" class="'+(vistaCli()?'on':'')+'" data-ebvista="cli">Por cliente</button></div>'+'<span class="small muted">Cada OF fica aqui até ser posta numa equipa; sai do plano só quando é finalizada.</span>'+(nFora?'<span class="small muted">'+nFora+' já planeada'+(nFora>1?'s':'')+' noutro dia ou finalizada'+(nFora>1?'s':'')+'</span>':'')+'</div>'+
+          (livres.length? '<div class="eb-jobs">'+(vistaCli()? clientesHtml(livres,multi) : livres.map(function(j){ return jobCard(j,multi) }).join(''))+'</div>' : '<p class="muted small" style="margin:0">Todas as entregas '+(multi?'do período':'do dia')+' estão atribuídas.</p>')+'</div>';
     } else if(t==='mapa'){
       var mp=MP.filter(function(m){return m.id===fv('ebMapa','')})[0]||MP[0];
       body=mp? '<div class="filters"><select data-f="ebMapa">'+selOpts(MP.map(function(m){return [m.id,m.nome+' · '+m.linhas.length+' linhas']}),mp.id)+'</select>'+(S.admin?'<button class="btn sm danger" id="ebDelM">Apagar este mapa</button>':'')+'</div>'+
@@ -415,9 +416,13 @@ A.register('cargas',{
             function(qq){ if(qq!=null){ var a=partir(j,qq,T); if(a) k=a } c.jobs.push(k); save(T) }); return }
         }
         c.jobs.push(k); save(T) };
-      var toCrew=function(ref,k){ var T=turnosDe(E.plano), c=findCrew(T,ref); if(!c) return; meter(T,c,k) };
+      /* "cli:<cliente>" = todas as OF desse cliente que estão por atribuir (planeamento por cliente) */
+      var doCliente=function(k){ var cli=decodeURIComponent(String(k).slice(4)), us={}; TURNOS.forEach(function(x){ E.turnos[x[0]].forEach(function(c){ (c.jobs||[]).forEach(function(y){ us[y]=1 }) }) });
+        return E.js.filter(function(j){ return !us[j.k] && !E.FIN[j.k] && cliDe(j)===cli }).sort(ordemEntrega).map(function(j){ return j.k }) };
+      var meterVarios=function(T,c,ks){ ks.forEach(function(k){ tirar(T,k); c.jobs.push(k) }); save(T); A.toast(ks.length+' OF postas nesta equipa.') };
+      var toCrew=function(ref,k){ var T=turnosDe(E.plano), c=findCrew(T,ref); if(!c) return; if(String(k).indexOf('cli:')===0) return meterVarios(T,c,doCliente(k)); meter(T,c,k) };
       var toShift=function(tid,k){ var T=turnosDe(E.plano), cs=T[tid]; if(!cs.length){ A.toast('Ponha primeiro uma equipa neste turno.'); return }
-        var c=cs.slice().sort(function(a,b){return carga(a,E.byK)/a.n-carga(b,E.byK)/b.n})[0]; meter(T,c,k) };
+        var c=cs.slice().sort(function(a,b){return carga(a,E.byK)/a.n-carga(b,E.byK)/b.n})[0]; if(String(k).indexOf('cli:')===0) return meterVarios(T,c,doCliente(k)); meter(T,c,k) };
       /* clique num bloco de uma equipa: finalizar, dividir, juntar ou devolver à lista */
       var ofMenu=function(j){ var f=E.FIN[j.k], sp=(E.X.split||{})[j.base]||[];
         A.showModal('<h2>'+esc(ofDe(j))+(j.base?' <span class="pill info">parte</span>':'')+'</h2><p class="muted" style="margin:0">'+esc([j.r.cliente,'MM '+j.r.mm,j.r.qtd!=null?fmt(j.r.qtd,0)+' uds'+(j.base?' de '+fmt(j.tot,0):''):'',fdate(j.r.data)].filter(Boolean).join(' · '))+'</p>'+
@@ -466,6 +471,9 @@ A.register('cargas',{
           showTip(b, tipHtml(j, c?c.n:1, +b.dataset.ini, +b.dataset.fim, capC(c,E.cap))) });
         b.addEventListener('mouseleave',hideTip) });
       r.querySelectorAll('[data-shift]').forEach(function(el){ el.addEventListener('click',function(){ var s=S._ebSel; if(!s) return; S._ebSel=null; if(s.t==='chip') addCrew(el.dataset.shift,s.v); else toShift(el.dataset.shift,s.v) }) });
+      r.querySelectorAll('[data-ebvista]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); try{ localStorage.setItem('flow_eb_vista', b.dataset.ebvista) }catch(x){} S._ebVista=b.dataset.ebvista; A.render() } });
+      r.querySelectorAll('.eb-cli details').forEach(function(d){ d.addEventListener('click',function(e){ e.stopPropagation() }) });
+      if($('ebPrint')) $('ebPrint').onclick=function(){ imprimirForm(E) };
       /* cais: lugar de quem dá entrada às paletes; recebe trabalhos à mão, fora da distribuição automática (sugestão Mónica, 27/11/2026) */
       r.querySelectorAll('[data-addcais]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var T=turnosDe(E.plano); T[b.dataset.addcais].push({id:uid(), n:1, cais:true, jobs:[]}); save(T) } });
       r.querySelectorAll('[data-caisp]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var p=b.dataset.caisp.split('|'), x=TURNOS.filter(function(t){ return t[0]===p[0] })[0], T=turnosDe(E.plano), c=findCrewRef(T,b.dataset.caisp); if(!c) return;
@@ -527,6 +535,64 @@ function herdarPlano(mapa, data, todos){
   Object.keys(Xa.fin||{}).forEach(function(k){ if(k.indexOf('~')>=0) return; (porSk[skDe(k)]||[]).forEach(function(nk){ fin[nk]=Xa.fin[k] }) });
   var p={data:data, mapa:mapa.id, cap:ant.cap||capCfg(), turnos:T, herdadoDe:ant.id}; if(ant.gente) p.gente=ant.gente;
   return {plano:p, fin:fin, n:n, de:ant};
+}
+/* ---------- planeamento por cliente ---------- */
+function vistaCli(){ if(S._ebVista) return S._ebVista==='cli'; try{ return localStorage.getItem('flow_eb_vista')==='cli' }catch(e){ return false } }
+function cliDe(j){ return j.r.cliente||'(sem cliente)' }
+function ordemEntrega(a,b){ var ha=(a.r.data||'')+(a.r.hora||'99'), hb=(b.r.data||'')+(b.r.hora||'99'); return ha<hb?-1:ha>hb?1:0 }
+/* um cartão por cliente: arrasta-se inteiro (todas as OF por atribuir desse cliente) ou abre-se para ver e arrastar cada OF */
+function clientesHtml(livres, multi){ var G={}; livres.forEach(function(j){ (G[cliDe(j)]=G[cliDe(j)]||[]).push(j) });
+  return Object.keys(G).sort(function(a,b){ return G[a].slice().sort(ordemEntrega)[0].r.data<G[b].slice().sort(ordemEntrega)[0].r.data?-1:1 }).map(function(cli){ var L=G[cli].slice().sort(ordemEntrega);
+    var q=L.reduce(function(s,j){ return s+(j.r.qtd||0) },0), t=L.reduce(function(s,j){ return s+(j.t1||0) },0), pal=L.reduce(function(s,j){ return s+(j.pal||0) },0);
+    return '<div class="eb-job eb-cli" draggable="true" data-job="cli:'+encodeURIComponent(cli)+'" title="Arraste o cliente inteiro para uma equipa, ou abra para ver cada OF">'+
+      '<b>'+esc(cli)+'</b> <span class="pill info">'+L.length+' OF</span>'+(multi?' <span class="pill mute">'+esc(fdate(L[0].r.data))+(L[L.length-1].r.data!==L[0].r.data?' a '+esc(fdate(L[L.length-1].r.data)):'')+'</span>':'')+
+      '<div class="small muted">'+(pal?fmt(pal,0)+' pal · ':'')+fmt(q,0)+' uds · '+hm(t)+' (1 pessoa)</div>'+
+      '<details><summary class="small">Ver as OF</summary><div class="eb-cli-ofs">'+L.map(function(j){ return '<div class="eb-cli-of" draggable="true" data-job="'+esc(j.k)+'" title="Arraste só esta OF"><b>'+esc(ofDe(j))+'</b> <span class="small">'+(j.r.qtd!=null?fmt(j.r.qtd,0)+' uds':'')+(j.pal!=null?' · '+fmt(j.pal,0)+' pal':'')+' · '+hm(j.t1)+'</span><div class="small muted">MM '+esc(j.r.mm)+' · '+esc((j.desc||'').slice(0,40))+'</div></div>' }).join('')+'</div></details></div>' }).join('') }
+
+/* ---------- imprimir o plano ----------
+   Uma folha A4 por turno de cada dia: equipas pela ordem do plano, cada OF numa linha com o essencial
+   (ordem, hora prevista, OF, cliente, artigo, quantidade, paletes, embalamento) e uma caixa para marcar. Sem cores nem gráficos. */
+function imprimirForm(E){
+  var planos=A.list('emb_planos').filter(function(p){ return p.mapa===E.mapa.id && p.data && p.turnos && TURNOS.some(function(x){ return (p.turnos[x[0]]||[]).length }) }), datas=planos.map(function(p){ return p.data }).sort();
+  if(!datas.length){ A.toast('Ainda não há equipas planeadas neste mapa.'); return }
+  var op=datas.map(function(d){ return [d, fdate(d)] });
+  A.openForm({title:'Imprimir plano de embalamento', intro:'Uma folha por turno, com as OF de cada equipa pela ordem do plano.',
+    values:{de:E.data&&datas.indexOf(E.data)>=0? E.data : datas[0], ate:E.data&&datas.indexOf(E.data)>=0? E.data : datas[0], t1:true, t2:true, t3:true, specs:true},
+    fields:[{k:'de',l:'De',t:'select',req:1,o:op},{k:'ate',l:'Até',t:'select',req:1,o:op},{k:'t1',l:'Turno 1 (06–14h)',t:'check'},{k:'t2',l:'Turno 2 (14–22h)',t:'check'},{k:'t3',l:'Turno 3 (22–06h)',t:'check'},{k:'specs',l:'Mostrar as specs de embalamento',t:'check'}],
+    ok:'Imprimir', done:'Plano pronto a imprimir.',
+    validate:function(v){ if(v.ate<v.de) return 'A data final é anterior à inicial.'; if(!v.t1&&!v.t2&&!v.t3) return 'Escolha pelo menos um turno.' },
+    submit:function(v){ var ts=TURNOS.filter(function(t){ return v[t[0]] }).map(function(t){ return t[0] }); imprimirPlano(E, planos.filter(function(p){ return p.data>=v.de && p.data<=v.ate }), ts, v.specs); return Promise.resolve() }});
+}
+function dataLonga(d){ var s=new Date(d+"T12:00:00").toLocaleDateString("pt-PT",{weekday:"long",day:"numeric",month:"long",year:"numeric"}); return s.charAt(0).toUpperCase()+s.slice(1) }
+function imprimirPlano(E, planos, ts, comSpecs){
+  var L=E.mapa.linhas.map(function(r){ return r.data }).sort(), X=A.get('emb_planos',E.xid)||{}, todos=jobs(E.mapa, L[0], L[L.length-1], X.split), byK={}; todos.forEach(function(j){ byK[j.k]=j });
+  var hora=function(ini, min){ var t=(ini*60+min)%1440; return ('0'+Math.floor(t/60)).slice(-2)+':'+('0'+Math.round(t%60)).slice(-2) };
+  var INI={t1:6, t2:14, t3:22}, folhas=[];
+  planos.sort(function(a,b){ return a.data<b.data?-1:1 }).forEach(function(p){ var cap=p.cap||capCfg();
+    TURNOS.filter(function(t){ return ts.indexOf(t[0])>=0 }).forEach(function(t){ var cs=(p.turnos[t[0]]||[]).filter(function(c){ return (c.jobs||[]).length }); if(!cs.length) return;
+      var gente=(p.gente&&p.gente[t[0]])||[];
+      var eq=cs.map(function(c,ci){ var segs=segsDe(c,byK), cc=capC(c,cap), tot=segs.length? segs[segs.length-1].fim : 0;
+        var nome=c.cais? 'Cais'+(c.pessoa?' · '+c.pessoa:'') : 'Equipa '+(cs.filter(function(x){ return !x.cais }).indexOf(c)+1)+' · '+c.n+' pessoa'+(c.n>1?'s':'');
+        var linhas=segs.map(function(x,i){ var j=x.j, s=j.s||{}, sp=[]; if(comSpecs && temSpec(s)){ if(s.macosBase||s.camadas) sp.push((s.macosBase||'?')+'×'+(s.camadas||'?')+' maços'); if(s.unMaco) sp.push(fmt(s.unMaco,0)+'/maço'); if(s.alturaPalete) sp.push(fmt(s.alturaPalete,0)+' mm'); if(s.palete) sp.push(s.palete); if(s.cantoneiras) sp.push('cantoneiras'); if(s.tampo) sp.push('tampo madeira'); if(s.retratil) sp.push('retrátil'); if(s.separacao) sp.push(s.separacao) }
+          var late=x.fim>cc && !j.fin;
+          return '<tr class="'+(late?'late':'')+(j.fin?' fin':'')+'"><td class="n">'+(i+1)+'</td><td class="h">'+hora(INI[t[0]],x.ini)+'–'+hora(INI[t[0]],x.fim)+'</td><td><b>'+esc(j.r.of||'MM '+j.r.mm)+'</b>'+(j.base?'<br><small>parte</small>':'')+'</td><td>'+esc(j.r.cliente||'–')+'</td>'+
+            '<td>'+esc((j.desc||'').slice(0,46))+'<br><small>MM '+esc(j.r.mm)+(comSpecs&&!temSpec(s)?' · sem specs':'')+'</small>'+(sp.length?'<br><small>'+esc(sp.join(' · '))+'</small>':'')+'</td>'+
+            '<td class="q">'+(j.r.qtd!=null?fmt(j.r.qtd,0):'–')+'</td><td class="q">'+(j.pal!=null?fmt(j.pal,0):'–')+'</td><td class="q">'+hm(x.t)+'</td><td class="ok">'+(j.fin?'✓':'☐')+'</td></tr>' }).join('');
+        return '<section class="eq"><h3>'+esc(nome)+'<span>'+hm(tot)+' de trabalho · '+hm(cc)+' disponíveis'+(tot>cc?' · <b>passa '+hm(tot-cc)+' do turno</b>':'')+'</span></h3>'+
+          '<table><thead><tr><th>#</th><th>Hora</th><th>OF</th><th>Cliente</th><th>Artigo / embalamento</th><th>Qtd</th><th>Pal.</th><th>Tempo</th><th>Feito</th></tr></thead><tbody>'+linhas+'</tbody></table></section>' }).join('');
+      folhas.push('<div class="folha"><header><div><h1>Plano de embalamento</h1><p>'+esc(dataLonga(p.data))+'</p></div><div class="t"><b>'+esc(t[1])+'</b><span>'+esc(t[2])+'</span></div></header>'+
+        (gente.length?'<p class="gente"><b>No turno:</b> '+esc(gente.join(', '))+'</p>':'')+eq+
+        '<footer><span>Hora prevista a partir do início do turno, pela ordem da lista. Linha a sombreado = passa do fim do turno.</span><span>Notas: ____________________________________________</span></footer></div>') }) });
+  if(!folhas.length){ A.toast('Não há OF nas equipas dos turnos escolhidos.'); return }
+  var css='@page{size:A4;margin:12mm}*{box-sizing:border-box}body{font:11pt/1.3 Arial,Helvetica,sans-serif;color:#000;margin:0}'+
+    '.folha{page-break-after:always}.folha:last-child{page-break-after:auto}header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:4px;margin-bottom:6px}'+
+    'h1{font-size:16pt;margin:0}header p{margin:2px 0 0}.t{text-align:right}.t b{display:block;font-size:15pt}.gente{margin:4px 0 8px}'+
+    '.eq{break-inside:avoid;margin:0 0 10px}h3{display:flex;justify-content:space-between;gap:10px;font-size:12.5pt;margin:6px 0 3px;border-bottom:1px solid #000}h3 span{font-size:9.5pt;font-weight:normal}'+
+    'table{width:100%;border-collapse:collapse;table-layout:fixed}th:nth-child(1){width:24px}th:nth-child(2){width:84px}th:nth-child(3){width:78px}th:nth-child(4){width:120px}th:nth-child(6){width:62px}th:nth-child(7){width:40px}th:nth-child(8){width:68px}th:nth-child(9){width:42px}td{overflow-wrap:anywhere}th,td{border:1px solid #777;padding:3px 5px;vertical-align:top;text-align:left}th{font-size:9pt;background:#eee}small{font-size:8.5pt;color:#333}'+
+    'td.n{width:22px;text-align:center;font-weight:bold}td.h{width:78px;white-space:nowrap}td.q{text-align:right;white-space:nowrap}td.ok{width:34px;text-align:center;font-size:14pt}tr.late td{background:#e6e6e6}tr.fin td{color:#666}'+
+    'footer{display:flex;justify-content:space-between;gap:12px;font-size:8.5pt;margin-top:8px}';
+  var w=window.open('','_blank'); if(!w){ A.toast('O browser bloqueou a janela de impressão: permita pop-ups para o FLOW.'); return }
+  w.document.write('<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Plano de embalamento</title><style>'+css+'</style></head><body>'+folhas.join('')+'<script>window.onload=function(){ window.print() }</script></body></html>'); w.document.close();
 }
 function findCrewRef(T, ref){ var p=ref.split('|'); return (T[p[0]]||[]).filter(function(c){return c.id===p[1]})[0] }
 /* balão flutuante (um só, no body) */

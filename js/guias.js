@@ -63,6 +63,8 @@ var G={
        ['drag','Distribuir','Arraste cada OF da bandeja para uma equipa, ou carregue em “Sugerir distribuição” (pelos uptimes).'],
        ['check','Finalizar','Quando a OF está embalada, clique no bloco e finalize. O FLOW pede o tempo real: fica como medição do cortante e a velocidade fica mais certa.'],
        ['tray','Dividir e devolver','Se não acabar, divida-a. Ao devolver uma parte à bandeja, as partes livres voltam a juntar-se numa só OF.'],
+       ['list','Por OF ou por cliente','No topo da bandeja: “Por cliente” junta as OF de cada cliente num cartão que se arrasta inteiro para uma equipa; “Ver as OF” mostra cada uma com a quantidade.'],
+       ['printer','Imprimir plano','“Imprimir plano”: escolha os dias e os turnos. Uma folha por turno, com as OF de cada equipa pela ordem, hora prevista, quantidades, specs e caixa para marcar.'],
        ['people','Cais e grupos','“+ Cais” em cada turno: a pessoa que dá entrada às paletes, com trabalhos dados à mão. OF pintadas com a mesma cor no mapa (mesma palete) movem-se juntas.']],
     x:[[OK,'Verde: cabe no turno'],[BAD,'Vermelho: passa do fim do turno (linha tracejada)'],[WARN,'Amarelo: ainda por atribuir'],[MUTE,'Riscado: velocidade estimada (MM sem specs)']],
     d:'<b>Tempo de cada OF</b> = quantidade ÷ (uds/h por pessoa do cortante × pessoas). <b>MM sem specs?</b> O tempo é estimado. Clique em “preencher agora” e indique paletização e uds/h — o plano passa a ser exato.'},

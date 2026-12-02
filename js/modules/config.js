@@ -159,6 +159,26 @@ function rhLinhas(rows){
     var centro=c.slice(0,iP).filter(function(x){ return /^COO/i.test(x) })[0]||'';
     return {numero:iN>=0?c[iN]:'', nome:nome.replace(/\s+/g,' '), centro:centro, posto:c[iP], postoDesc:c[iP+1]||''} }).filter(Boolean);
 }
+/* lista de horários dos RH: cabeçalho "Cód.Funcionário" + "Nome Abreviado". Só atualiza o n.º dos operadores que já existem. */
+function rhHorarios(rows){
+  for(var h=0;h<Math.min(rows.length,10);h++){ var c=(rows[h]||[]).map(function(x){ return A.norm(String(x==null?'':x)) }), iC=c.findIndex(function(x){ return /cod.*func|n.*funcion/.test(x) }), iN=c.findIndex(function(x){ return /nome/.test(x) });
+    if(iC<0||iN<0) continue;
+    return rows.slice(h+1).map(function(r){ var n=String(r[iC]==null?'':r[iC]).replace(/\D/g,''), nome=String(r[iN]==null?'':r[iN]).trim().replace(/\s+/g,' '); return n&&nome? {numero:String(+n), nome:nome} : null }).filter(Boolean) }
+  return [] }
+function rhNumeros(H){
+  var ops=A.list('operadores'), plano=[], duv=[], fora=[], usados={};
+  var w=function(s){ return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').split(/[^a-z]+/).filter(function(x){ return x.length>1 && ['de','da','do','dos','das'].indexOf(x)<0 }) };
+  H.forEach(function(h){
+    if(ops.some(function(o){ return String(o.numero||'')===h.numero })) return;   /* já tem este n.º */
+    var ex=ops.filter(function(o){ return A.norm(o.nome)===A.norm(h.nome) && !usados[o.id] });
+    if(ex.length!==1){ var a=w(h.nome); ex=ops.filter(function(o){ var b=w(o.nome); return !usados[o.id] && a.length && b.length && a[0]===b[0] && a[a.length-1]===b[b.length-1] }) }
+    if(ex.length!==1){ if(ex.length>1) duv.push('«'+h.nome+'» (n.º '+h.numero+') pode ser '+ex.map(function(o){ return '«'+o.nome+'»' }).join(' ou ')+'. Não mudei nada.'); else fora.push(h.nome+' ('+h.numero+')'); return }
+    var o=ex[0]; usados[o.id]=1;
+    if(o.numero && String(o.numero)!==h.numero){ duv.push('«'+o.nome+'» tem o n.º '+o.numero+' nos dados mestre e '+h.numero+' na lista de horários («'+h.nome+'»). Não mudei; confirme qual está certo.'); return }
+    plano.push({op:'put', id:o.id, o:Object.assign({}, A.clean(o), {numero:h.numero}), n:o.nome+' → '+h.numero}) });
+  if(fora.length) duv.push(fora.length+' pessoas da lista de horários não estão nos dados mestre (não foram criadas): '+fora.join(', ')+'.');
+  return {plano:plano, duv:duv, numeros:true};
+}
 function rhPlano(L){
   var ops=A.list('operadores'), duv=[], semMaq={}, usados={}, plano=[];
   var w=function(s){ return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').split(/[^a-z]+/).filter(function(x){ return x.length>1 && ['de','da','do','dos','das'].indexOf(x)<0 }) };
@@ -188,13 +208,18 @@ function rhPlano(L){
 }
 function rhImport(){
   if(!A.master()){ A.toast('Só o nível master carrega a lista de colaboradores.'); return }
-  A.showModal('<h2>Carregar colaboradores</h2><p class="muted" style="margin:0">Ficheiro Excel dos RH ou cole as linhas copiadas do Excel, com as colunas <b>N.º · Nome · Centro · Posto · Descrição do posto</b>. Junta com os operadores que já existem (pelo n.º e pelo nome), preenche setor e máquina a partir do posto e <b>não apaga ninguém</b>. As dúvidas chegam ao seu sino.</p>'+
+  A.showModal('<h2>Carregar colaboradores</h2><p class="muted" style="margin:0">Ficheiro Excel dos RH ou cole as linhas copiadas do Excel, com as colunas <b>N.º · Nome · Centro · Posto · Descrição do posto</b>. Também aceita a lista de horários (<b>Cód.Funcionário · Nome Abreviado</b>): aí só preenche o n.º de funcionário de quem já existe. Junta com os operadores que já existem (pelo n.º e pelo nome), preenche setor e máquina a partir do posto e <b>não apaga ninguém</b>. As dúvidas chegam ao seu sino.</p>'+
     '<label class="fld">Ficheiro Excel<input type="file" id="rhF" accept=".xlsx,.xls,.csv"></label>'+
     '<label class="fld">ou cole aqui<textarea id="rhT" rows="6" placeholder="19&#9;Joaquim Ferreira&#9;COO&#9;PIMP03&#9;IMP CT Heidelb. CD6"></textarea></label><div id="rhS" class="small"></div>'+
     '<div class="foot"><button class="btn" id="rhX">Fechar</button><button class="btn primary" id="rhOk" disabled>Carregar</button></div>',
   function(){
     var P=null; $('rhX').onclick=A.closeModal;
-    var ver=function(rows){ var L=rhLinhas(rows); if(!L.length){ $('rhS').textContent='Não encontrei linhas com n.º, nome e posto (ex.: PIMP03).'; $('rhOk').disabled=true; return }
+    var ver=function(rows){ var L=rhLinhas(rows);
+      if(!L.length){ var Hh=rhHorarios(rows); if(Hh.length){ P=rhNumeros(Hh);
+          $('rhS').innerHTML='<b>'+Hh.length+'</b> funcionários na lista de horários · <b>'+P.plano.length+'</b> operadores ficam com o n.º de funcionário · <b style="color:var(--warn)">'+P.duv.length+'</b> dúvidas para o sino'+
+            (P.plano.length?'<ul style="margin:6px 0 0;padding-left:18px">'+P.plano.slice(0,8).map(function(p){ return '<li>'+esc(p.n)+'</li>' }).join('')+(P.plano.length>8?'<li>…</li>':'')+'</ul>':'');
+          $('rhOk').disabled=!P.plano.length && !P.duv.length; return }
+        $('rhS').textContent='Não encontrei linhas com n.º, nome e posto (ex.: PIMP03), nem a lista de horários (Cód.Funcionário · Nome Abreviado).'; $('rhOk').disabled=true; return }
       P=rhPlano(L); var c=function(op){ return P.plano.filter(function(p){ return p.op===op }).length };
       $('rhS').innerHTML='<b>'+L.length+'</b> colaboradores lidos · <b>'+c('add')+'</b> novos · <b>'+c('put')+'</b> a atualizar · <b style="color:var(--warn)">'+P.duv.length+'</b> dúvidas para o sino'+(P.duv.length?'<ul style="margin:6px 0 0;padding-left:18px">'+P.duv.slice(0,6).map(function(d){ return '<li>'+esc(d)+'</li>' }).join('')+(P.duv.length>6?'<li>…</li>':'')+'</ul>':'');
       $('rhOk').disabled=!P.plano.length && !P.duv.length };

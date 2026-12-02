@@ -607,3 +607,13 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 /* embalamento: cais (quem dá entrada às paletes) */
 .eb-crew.cais{background:var(--info-soft);border:1px solid var(--info);border-radius:8px;padding:4px}
 .eb-cp{border:1px dashed var(--line);background:var(--surface);border-radius:6px;padding:2px 8px;font:600 12px var(--f-body);color:var(--fg);cursor:pointer;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* embalamento: planear por OF / por cliente */
+.eb-vista{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.eb-vista button{border:0;background:var(--surface);padding:6px 12px;font:600 13px var(--f-body);color:var(--muted);cursor:pointer;min-height:34px}
+.eb-vista button.on{background:var(--brand-soft);color:var(--brand)}
+.eb-cli{border-left-color:var(--info)}
+.eb-cli details{margin-top:4px}
+.eb-cli summary{cursor:pointer;color:var(--brand)}
+.eb-cli-ofs{display:grid;gap:4px;margin-top:4px}
+.eb-cli-of{border:1px solid var(--line);border-radius:6px;padding:4px 6px;background:var(--surface-2);cursor:grab}

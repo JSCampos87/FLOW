@@ -181,6 +181,7 @@ var G={
     p:[['filter','Período e filtros','Ano, mês ou semana; "+ filtro" por máquina, operador, cliente, cortante, OF, cartolina…'],
        ['chart','Agrupar e descer','Mude "Agrupar por". Clique numa linha para filtrar e descer ao nível seguinte.'],
        ['list','Registos','"Registos" mostra as linhas que compõem o valor, com as correções assinaladas.'],
+       ['list','Critérios','"Como se calcula" tem a definição oficial de cada indicador e a fórmula usada no FLOW.'],
        ['printer','PDF','"PDF de produção": por defeito o relatório semanal (acumulado, mês e semana); ou escolha várias semanas ou um período de datas.'],
        ['mail','Enviar','"Só gerar o PDF" descarrega; "Gerar e enviar por email" manda-o também à mailing list. "Alterar mailing list" edita os destinatários.']]},  painel:{s:'Os números-chave de todas as áreas',
     p:[['chart','Ler','Só leitura: atualiza-se sozinho com o que é registado.'],

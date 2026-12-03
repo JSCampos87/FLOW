@@ -492,7 +492,7 @@ A.register('kpi',{
     var grafico='<div class="panel">'+Charts.hbars({rows:G.rows.map(function(x){ var v=x.ind[P.ind]; return {l:x.nome, v:P.ind==='desvio'? (v||0)*100 : v||0, c:P.ind==='uptime'? ({verde:'var(--st-good)', amarelo:'var(--st-warn)', vermelho:'var(--st-crit)'}[K.semaforo(v, x.ind.obj)]||null) : null} }),
       unit:P.ind==='desvio'?'%':'', dec:0, empty:'Sem valores para este indicador.'})+'</div>';
     return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção', p:'Escolha o período, filtre e mude o agrupamento. Clique numa linha para descer ao detalhe; "Registos" mostra as linhas da tabela-mãe que compõem o valor.',
-        acts:(S.admin?'<button class="btn" id="kpObj">Objetivos</button>':'')+'<button class="btn primary" id="kpPdf">PDF de produção</button>'})+(Object.keys(objMap(P.ano)).some(function(k){ return objMap(P.ano)[k]>0 })? '' : '<div class="banner">Ainda sem objetivos por máquina para '+P.ano+': o Desvio e o Objetivo ficam vazios. '+(S.admin?'Carregue em "Objetivos".':'Peça ao responsável do FLOW.')+'</div>')+
+        acts:'<a class="btn ghost" href="#kpi-def">Como se calcula</a>'+(S.admin?'<button class="btn" id="kpObj">Objetivos</button>':'')+'<button class="btn primary" id="kpPdf">PDF de produção</button>'})+(Object.keys(objMap(P.ano)).some(function(k){ return objMap(P.ano)[k]>0 })? '' : '<div class="banner">Ainda sem objetivos por máquina para '+P.ano+': o Desvio e o Objetivo ficam vazios. '+(S.admin?'Carregue em "Objetivos".':'Peça ao responsável do FLOW.')+'</div>')+
       provisorio()+
       '<div class="filters kp-bar">'+
         '<select id="kpAno">'+anos.map(function(a){ return '<option'+(a===P.ano?' selected':'')+'>'+a+'</option>' }).join('')+'</select>'+
@@ -741,6 +741,35 @@ async function gerarPdf(ano, sem, resp, o){
   if(resp && resp!==(A.cfg('kpi').responsavel||'') && S.admin){ try{ await A.put('config','kpi',Object.assign({}, A.clean(A.cfg('kpi')), {responsavel:resp})) }catch(e){} }
   return {doc:doc, nome:nome, periodo:periodo, B:B, o:o, sem:sem};
 }
+
+/* =====================================================================
+   5) CRITÉRIOS E PRESSUPOSTOS: definição oficial de cada indicador e como o FLOW o calcula
+   ===================================================================== */
+var DEF=[
+  ['Produção', [
+    ['Horas disponíveis','Horas totais disponíveis de máquina','Tempo em que o operador está presente para a máquina.','Registo de horas por máquina e turno (Excel de horas disponíveis ou supervisor). Na semana, o turno da noite de domingo conta na semana seguinte.'],
+    ['Horas trabalhadas','Horas totais trabalhadas','Sem refeições, ensaios, aprovações e manutenções.','Duração dos registos do SAP − tempo "sem tempo" (fim de turno, interrupções) − Ref/Aprov − Manutenção.'],
+    ['Tiragem','Folhas / unidades totais produzidas','','Soma da quantidade de saída (paletes), sem estornos. No TOTAL 3B, a R908 e a B145 contam a dobrar (folha S6 = 2 folhas 3B).'],
+    ['Uptime','Produtividade média','Folhas/unidades produzidas ÷ Horas trabalhadas','Tiragem ÷ Horas trabalhadas. Objetivo da máquina ponderado pelas horas; Desvio = Uptime ÷ Objetivo − 1. Cor: verde no objetivo, amarelo até 10% abaixo, vermelho mais abaixo.'],
+    ['Velocidade','Velocidade média','Folhas/unidades produzidas ÷ (Horas trabalhadas − Horas em setup − Horas de paragem)','Tiragem ÷ horas em "Iniciar" (tempo em produção, lido diretamente dos eventos do SAP).'],
+    ['TMS (min)','Tempo médio de setup','Horas totais em setup ÷ N.º de setups','Horas de setup × 60 ÷ N.º de entradas.'],
+    ['N.º entradas','Número de setups','','N.º de OF diferentes em cada máquina no período.'],
+    ['Lote médio','Lote médio por OF','Folhas/unidades produzidas ÷ N.º de setups','Tiragem ÷ N.º de entradas (no TOTAL 3B, com a tiragem em folhas 3B).'],
+    ['Horas de paragem','Horas programadas + Horas não produtivas','Programadas: fins de OF, manutenções diárias. Não produtivas: problemas técnicos, problemas de qualidade, lavagem de rolos, falta de ferramentas, de caixas de cartão canelado, de cartolina, etc.','Programadas = Par Prod + Ref/Aprov + Manutenção. Não produtivas = Prob/troc + Par ñprod + Falta + Avaria (como na tabela dinâmica do relatório).'],
+    ['Horas de manutenção','Horas de manutenção preventiva','','Paragens com motivo de manutenção.'],
+    ['Horas de avaria','Horas em avaria','','Paragens com motivo de avaria.']]],
+  ['Logística', [
+    ['FD','Full Delivery','Data real efetiva da entrega vs. a data solicitada pelo cliente.',''],
+    ['FOTD','Full On Time Delivery','Data real efetiva da entrega vs. a data confirmada ao cliente.',''],
+    ['CE','Confirmação de Entrega','Data da prestação do serviço (1.ª confirmação GLP vs. data pedida pelo cliente).','']]]];
+A.register('kpi-def',{
+  html:function(){
+    return A.head({c:C, mod:'Indicadores', title:'Como se calcula', p:'Critérios e pressupostos dos indicadores: a definição oficial e a forma como o FLOW a calcula a partir dos registos do SAP. Os rácios calculam-se sempre a partir dos totais do período (nunca como média de médias).', acts:'<a class="btn ghost" href="#kpi">Voltar aos indicadores</a>'})+
+      DEF.map(function(g){ return '<div class="panel" style="margin-bottom:14px"><h2 style="margin-bottom:8px">'+esc(g[0])+'</h2>'+
+        A.table(g[1].map(function(x,i){ return {id:g[0]+i, x:x} }),[{l:'Indicador',v:function(r){ return '<b>'+esc(r.x[0])+'</b>' }},{l:'Definição',v:function(r){ return esc(r.x[1]) }},
+          {l:'Critério',v:function(r){ return r.x[2]? esc(r.x[2]) : '<span class="muted">–</span>' }},{l:'No FLOW',v:function(r){ return r.x[3]? '<span class="small">'+esc(r.x[3])+'</span>' : '<span class="small muted">Não calculado aqui.</span>' }}])+'</div>' }).join('');
+  }
+});
 
 A.registerPrefix('kpi-obj=',{
   html:function(){ var d=null; try{ d=JSON.parse(decodeURIComponent(escape(atob(A.routeArg())))) }catch(e){}

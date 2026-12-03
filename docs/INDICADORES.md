@@ -202,16 +202,23 @@ Desvio das horas trabalhadas (soma por máquina) contra a BD tratada: SAP cru �
 | Semana | Cru | FLOW |
 |---|---|---|
 | W05 | 5,8% | 1,3% |
-| W10 | 7,9% | 0,8% |
-| W15 | 11,1% | 1,6% |
+| W10 | 7,9% | 0,6% |
+| W15 | 11,1% | 1,3% |
+| W20 | 10,6% | 1,3% |
+| W25 | 5,1% | 2,1% (B142: a BD manteve uma microparagem de 22 h) |
+| W30 | 10,3% | 1,1% |
 | W46 | 2,6% | 0,4% |
 | W47 | 7,2% | 0,6% |
 
 Regras afinadas (2026-12-03):
-- fim-turno: "Parar" com motivo de avaria até ao arranque seguinte é só aviso (a BD mantém a avaria e só a parte nas trocas de turno).
-- paragem-longa: microparagem, manutenção diária ou fim de OF com 3 h ou mais até à última meia hora do turno → sugestão "Fim de turno" (por corrigir). Mais curtas que atravessam a troca de turno ficam como estão.
+- fim-turno, paragem que atravessa o fim de semana (apanha sábado 22:00): "Fim de turno", mesmo que seja avaria.
+- fim-turno, avaria longa num dia normal: só aviso (a BD mantém a avaria e só a parte nas trocas de turno).
+- fim-turno, microparagem longa: se cobre um turno inteiro → "Fim de turno"; se não → "AVARIA" (o tempo conta).
+- fim-turno, Preparação/Iniciar aberto: fecha à hora da última palete/terminar antes do registo seguinte; se não houver, à hora do próprio registo.
+- paragem-longa: microparagem, manutenção diária ou fim de OF com 6 h ou mais até à última meia hora do turno → "Fim de turno". Mais curtas ficam como estão.
 
 Ainda sem regra (a BD corrige à mão):
 - Paletes registadas em unidades em vez de folhas (ex.: B106 W05, quantidades ×4 numa OF).
 - Avaria de vários dias: a BD reparte-a pelos turnos e tira as horas em que a fábrica não trabalha; o FLOW conta o tempo todo no turno em que começou.
+- Manutenção que a BD passa a AVARIA (Pasaban W30): um só caso, sem padrão.
 - Ordem das linhas "Remover palete origem" no mesmo segundo e nomes de clientes/cortantes: mudam na BD mas não afetam os indicadores.

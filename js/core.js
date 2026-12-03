@@ -36,7 +36,7 @@ var COLCAP={incidencias:'qualidade', recfor:'qualidade', ensaios:'qualidade', ca
   emb_mm:'embalamento', emb_mmx:'embalamento', emb_cort:'embalamento', emb_cortx:'embalamento', emb_mapas:'embalamento', emb_planos:'embalamento', emb_pdfs:'embalamento', emb_cortreg:'embalamento', emb_fichas:'embalamento', emb_fichasx:'embalamento',
   kpi_horas:'producao', kpi_corr:'producao', kpi_idx:'producao', kpi_imp:'producao', kpi_sem:'producao', kpi_fac:'producao'};
 /* coleções que o supervisor (ou acima) altera sem precisar da permissão do módulo */
-var SUPCAP={emb_cortx:1, emb_cortreg:1, emb_fichas:1, emb_fichasx:1, kpi_horas:1, kpi_corr:1, kpi_idx:1, kpi_imp:1, kpi_sem:1, kpi_fac:1};
+var SUPCAP={emb_mmx:1, emb_cortx:1, emb_cortreg:1, emb_fichas:1, emb_fichasx:1, kpi_horas:1, kpi_corr:1, kpi_idx:1, kpi_imp:1, kpi_sem:1, kpi_fac:1};
 function semPerm(m){ return uerr(m+' Peça a permissão ao responsável do FLOW.') }
 function guarda(c, id, apagar){
   if(!S.nivel || S.nivel==='master' || c==='auditoria') return;

@@ -56,7 +56,8 @@ var LFIQ={
 function fiq(i, v){
   var L=LFIQ[v==='en'?'en':'pt'], cliente=v==='cliente'||v==='en', ano=String(i.numero||'').split('-')[1]||String(i.dataReclamacao||'').slice(0,4);
   var qe=i.qtdEntregue!=null? i.qtdEntregue : i.qtdAfetada;
-  return pagina({eyebrow:L.ey, titulo:L.ti, rodape:L.rod, impresso:L.imp, num:[[L.num,i.numero],[L.ano,ano]],
+  /* folha para o cliente (PT cliente e EN): sem o n.º interno da FIQ (sugestão Carlos Oliveira, 03/12/2026) */
+  return pagina({eyebrow:L.ey, titulo:L.ti, rodape:L.rod, impresso:L.imp, num:cliente? [[L.ano,ano]] : [[L.num,i.numero],[L.ano,ano]],
     corpo:grid([cell(L.cli,i.cliente,4),cell(L.dr,fdate(i.dataReclamacao),2,1),cell(L.prod,i.artigo,4),cell(L.of,i.of,1,1),cell(L.ft,i.mm,1,1),
         cell(L.qe,nb(qe),1,1),cell(L.qd,nb(i.qtdDevolvida),1,1),cell(L.st,nb(i.stock),1,1),cell(L.de,i.dataEntrega?fdate(i.dataEntrega):'',1,1),cell(L.def,i.defeito,2)].concat(
         cliente? [] : [cell(L.defd,i.defeitoDet,4),cell(L.orig,[i.setorOrigem,i.maqOrigem].filter(Boolean).join(' · '),2)]))+
@@ -331,7 +332,7 @@ Q2.rosto=function(tipo, rec, versao){
     A.showModal('<h2>Imprimir folha de rosto · <span class="mono">'+esc(rec.numero)+'</span></h2><p class="muted" style="margin:-6px 0 0">Escolha a versão.</p>'+
       '<div style="display:grid;gap:8px"><button class="btn" data-v="pt"><b>Interna (PT)</b> — assinaturas Qualidade, Técnico e Operador</button><button class="btn" data-v="cliente"><b>Para o cliente (PT)</b> — sem dados internos, assinada pela Qualidade</button><button class="btn" data-v="en"><b>For the client (EN)</b> — English version</button></div>'+
       '<div class="foot"><button class="btn" id="roX">Cancelar</button></div>',
-      function(){ $('roX').onclick=A.closeModal; document.querySelectorAll('[data-v]').forEach(function(b){ b.onclick=function(){ var v=b.dataset.v; A.closeModal(); imprimir('Folha de rosto '+rec.numero, html('FIQ',rec,v)) } }) });
+      function(){ $('roX').onclick=A.closeModal; document.querySelectorAll('[data-v]').forEach(function(b){ b.onclick=function(){ var v=b.dataset.v; A.closeModal(); imprimir(v==='pt'? 'Folha de rosto '+rec.numero : 'Folha de rosto - '+(rec.cliente||''), html('FIQ',rec,v)) } }) });
     return;
   }
   imprimir('Folha de rosto '+(rec.numero||rec.nome||''), html(tipo,rec,versao));

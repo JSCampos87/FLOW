@@ -13,12 +13,14 @@ var MMCOLS=[
   {k:'tampo',l:'Tampo de madeira',re:/tampo|madeira/,t:'bool'},
   {k:'camadas',l:'Maços por altura',re:/maco.*altura|por altura|camada|alturas/,t:'num'},
   {k:'macosBase',l:'Maços por base',re:/maco.*base|por base|base/,t:'num'},
-  {k:'unMaco',l:'Unidades por maço',re:/(un|unid|caixas|cx).*maco|por maco/,t:'num'},
+  {k:'unMaco',l:'Unidades por maço (separação)',re:/(un|unid|caixas|cx).*maco|por maco/,t:'num'},
   {k:'unPalete',l:'Unidades por palete',re:/(un|unid|caixas|cx|total).*palete|por palete/,t:'num'},
   {k:'alturaPalete',l:'Altura da palete (mm)',re:/altura/,t:'num'},
   {k:'palete',l:'Tipo de palete',re:/tipo.*palete|^palete/},
   {k:'protecao',l:'Proteção sup./inf.',re:/protec/},
   {k:'separacao',l:'Separação',re:/separa/},
+  {k:'trabadas',l:'Fiadas da palete trabadas',re:/trabad/,t:'bool'},
+  {k:'bandeiras',l:'N.º de bandeiras',re:/bandeira/,t:'num'},
   {k:'retratil',l:'Retratilizado',re:/retrat/,t:'bool'},
   {k:'filme',l:'Filme estirável',re:/filme|estirav/},
   {k:'cintaL',l:'Cintas longitudinais',re:/cinta.*long/,t:'num'},
@@ -30,7 +32,7 @@ var MMCOLS=[
 /* grupos do formulário de specs */
 var SPEC_GRUPOS=[
   ['Identificação',['mm','descricao','cliente','cortante']],
-  ['Paletização',['macosBase','camadas','unMaco','unPalete','alturaPalete','palete','protecao','separacao','cantoneiras','tampo']],
+  ['Paletização',['macosBase','camadas','unMaco','unPalete','alturaPalete','palete','protecao','cantoneiras','tampo','trabadas','bandeiras']],
   ['Embalamento',['retratil','filme','cintaL','cintaT']],
   ['Produção',['udsH','pdf','obs']]
 ];
@@ -58,7 +60,12 @@ var MPCOLS=[
 var _sp=null,_ct=null;
 /* specs por MM: SAP (Z09) < Dados.xlsx < importações < alterações feitas na app */
 function specs(){ var sap=S.hist.sap||[], k=sap.length+'|'+S.hist.mm.length+'|'+A.list('emb_mm').length+'|'+A.list('emb_mmx').map(function(d){return d.id+(d.alteradoEm||'')}).join(); if(_sp&&_sp.k===k) return _sp.v;
-  var m={}; sap.forEach(function(r){ m[String(r.mm)]=r }); S.hist.mm.forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) }); A.chunked('emb_mm','emb_mmx','mm').forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) }); _sp={k:k,v:m}; return m }
+  var m={}; sap.forEach(function(r){ m[String(r.mm)]=r }); S.hist.mm.forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) }); A.chunked('emb_mm','emb_mmx','mm').forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) });
+  /* "Separação" e "Unidades por maço" são o mesmo (sugestão Mónica, 03/12/2026): "MAÇO 280" passa a 280 unidades por maço */
+  Object.keys(m).forEach(function(k){ var s=m[k], n=sepNum(s.separacao); if(!s.unMaco && n) m[k]=Object.assign({},s,{unMaco:n}) }); _sp={k:k,v:m}; return m }
+function sepNum(v){ var x=String(v||'').match(/d+/); return x? +x[0] : null }
+/* texto de separação que não é um n.º de unidades (ex.: "Folha de cartão"): continua a aparecer */
+function sepTxt(s){ return s && s.separacao && !sepNum(s.separacao)? s.separacao : '' }
 function cortantes(){ var base=(S.hist.cort&&S.hist.cort.cortantes)||[], k=base.length+'|'+A.list('emb_cort').length+'|'+A.list('emb_cortx').map(function(d){return d.id+(d.alteradoEm||'')}).join()+'|'+A.list('emb_cortreg').length; if(_ct&&_ct.k===k) return _ct.v;
   var m={}; base.forEach(function(r){ m[String(r.cortante)]=Object.assign({fonte:'Dados op'},r) }); A.chunked('emb_cort','emb_cortx','cortante').forEach(function(r){ m[String(r.cortante)]=Object.assign({},m[String(r.cortante)]||{},r) });
   /* medições registadas na app: juntam-se às do ficheiro, pesadas pelas horas·pessoa (uds totais ÷ horas·pessoa totais) */
@@ -136,17 +143,17 @@ function specForm(s, o){
   o=o||{};
   if(!S.db){ A.toast('Sem ligação à base de dados.'); return }
   var edit=!!s && !o.novo;
-  if(edit && !S.admin){ A.toast('Só um editor altera specs existentes.'); return }
+  if(edit && !podeVel()){ A.toast('Só supervisores (ou acima) e quem tem a permissão Embalamento alteram specs.'); return }
   var byK={}; MMCOLS.forEach(function(c){ byK[c.k]=c });
   var fields=[]; SPEC_GRUPOS.forEach(function(g){ fields.push({t:'sep',l:g[0]}); g[1].forEach(function(k){ var c=byK[k];
     fields.push({k:k,l:c.l,t:c.t==='num'?'number':c.t==='bool'?'check':k==='obs'?'textarea':k==='pdf'?'url':'text',req:c.req||(o.novo&&k==='udsH'),
       help:k==='udsH'?'Unidades por hora com 1 pessoa. É o que o plano de cargas usa para calcular o tempo.':k==='alturaPalete'?'Em milímetros (ex.: 1500)':k==='pdf'?'Link para o PDF (mais tarde no SharePoint)':null}) }) });
   A.openForm({title:o.title||(edit?'Specs · MM '+s.mm:'Nova spec de MM'), intro:o.intro, values:s||{}, fields:fields, noFocus:!!o.novo,
-    del: edit&&S.admin? function(){ return S.db.doc('emb_mmx/'+A.idKey(s.mm)).set({_del:true}) } : null,
+    del: edit&&S.admin? function(){ return A.put('emb_mmx',A.idKey(s.mm),{_del:true}) } : null,
     after:function(box){ if(!o.queue) return;
       var skip=document.createElement('button'); skip.type='button'; skip.className='btn'; skip.textContent='Saltar este MM'; skip.onclick=A.closeModal; $('fcancel').before(skip);
       $('fcancel').textContent='Parar'; $('fcancel').onclick=function(){ S._ebMiss=null; A.closeModal() } },
-    submit:function(x){ x.mm=String(x.mm).trim(); x.alteradoEm=A.nowIso(); x.alteradoPor=S.uid||''; return S.db.doc('emb_mmx/'+A.idKey(x.mm)).set(x) }});
+    submit:function(x){ x.mm=String(x.mm).trim(); x.alteradoEm=A.nowIso(); x.alteradoPor=S.uid||''; return A.put('emb_mmx',A.idKey(x.mm),x) }});
 }
 /* fila de MM sem specs: abre um formulário de cada vez (ver bind da vista 'cargas') */
 function missForm(){
@@ -201,12 +208,12 @@ function specCard(s){
     '<div class="kpis" style="margin:0">'+big('Cantoneiras',s.cantoneiras?'Sim':'Não',s.cantoneiras?'warn':'')+big('Tampo de madeira',s.tampo?'Sim':'Não',s.tampo?'warn':'')+big('Altura da palete',s.alturaPalete?fmt(s.alturaPalete,0)+' mm':'–')+
       big('Maços por base',s.macosBase||'–')+big('Maços por altura',s.camadas||'–')+big('Unidades por maço',s.unMaco?fmt(s.unMaco,0):'–')+big('Unidades por palete',up?fmt(up,0):'–')+big('Tipo de palete',esc(s.palete||'–'))+'</div>'+
     '<dl class="detail"><div><dt>Uptime esperado</dt><dd>'+(s.udsH?fmt(s.udsH,0)+' uds/h · 1 pessoa':'–')+'</dd></div><div><dt>Cortante</dt><dd>'+esc(s.cortante||'–')+'</dd></div><div><dt>Velocidade do cortante</dt><dd>'+(c&&c.udsHPs?fmt(c.udsHPs,0)+' uds/h/pessoa':'–')+'</dd></div>'+
-      '<div><dt>Proteção sup./inf.</dt><dd>'+esc(s.protecao||'–')+'</dd></div><div><dt>Separação</dt><dd>'+esc(s.separacao||'–')+'</dd></div><div><dt>Retratilizado</dt><dd>'+(s.retratil==null?'–':s.retratil?'Sim':'Não')+'</dd></div>'+
+      '<div><dt>Proteção sup./inf.</dt><dd>'+esc(s.protecao||'–')+'</dd></div>'+(sepTxt(s)?'<div><dt>Separação</dt><dd>'+esc(sepTxt(s))+'</dd></div>':'')+'<div><dt>Fiadas trabadas</dt><dd>'+(s.trabadas==null?'–':s.trabadas?'Sim':'Não')+'</dd></div><div><dt>Bandeiras</dt><dd>'+(s.bandeiras!=null&&s.bandeiras!==''?esc(s.bandeiras):'–')+'</dd></div><div><dt>Retratilizado</dt><dd>'+(s.retratil==null?'–':s.retratil?'Sim':'Não')+'</dd></div>'+
       '<div><dt>Filme estirável</dt><dd>'+esc(s.filme||'–')+'</dd></div><div><dt>Cintas long. / transv.</dt><dd>'+(s.cintaL!=null||s.cintaT!=null?(s.cintaL!=null?s.cintaL:'–')+' / '+(s.cintaT!=null?s.cintaT:'–'):'–')+'</dd></div><div><dt>Fonte</dt><dd>'+esc(s.alteradoEm?'Alterado na app':s.fonte||'Importação')+'</dd></div>'+
-      (pdfsDe(s.mm).length?'<div class="full"><dt>PDFs de paletização</dt><dd>'+pdfsDe(s.mm).map(function(p){ return '<a href="'+esc(p.url)+'" target="_blank" rel="noopener">'+esc(p.titulo||'PDF')+' ↗</a>' }).join(' · ')+'</dd></div>':'')+
+      (pdfsDe(s.mm).length?'<div class="full"><dt>PDFs de paletização</dt><dd><a href="#" data-verficha="'+esc(s.mm)+'">'+pdfsDe(s.mm).map(function(p){ return esc(p.titulo||'PDF') }).join(' · ')+' ↗</a></dd></div>':'')+
       (s.obs?'<div class="full"><dt>Observações</dt><dd>'+esc(s.obs)+'</dd></div>':'')+'</dl>'+
-    '<div class="foot"><button class="btn" id="spX">Fechar</button>'+(S.admin?'<button class="btn primary" id="spE">Editar</button>':'')+'</div>',
-    function(){ $('spX').onclick=A.closeModal; if($('spE')) $('spE').onclick=function(){ specForm(s) } });
+    '<div class="foot"><button class="btn" id="spX">Fechar</button>'+(podeVel()?'<button class="btn primary" id="spE">Editar</button>':'')+'</div>',
+    function(box){ $('spX').onclick=A.closeModal; if($('spE')) $('spE').onclick=function(){ specForm(s) }; bindSpecLinks(box) });
 }
 function semSpecs(rows){ var SP=specs(), seen={}; return rows.filter(function(r){ var mm=String(r.mm||''); if(!mm||seen[mm]||temSpec(SP[mm])) return false; seen[mm]=1; return true }).map(function(r){ return {mm:String(r.mm),descricao:r.descricao||'',cliente:r.cliente||''} }) }
 function importMapa(){
@@ -247,7 +254,7 @@ function tipHtml(j, n, ini, fim, cap){
       L('Tempo ('+n+' '+(n>1?'pessoas':'pessoa')+')',hm(fim-ini))+L('No turno',hm(ini)+' → '+hm(fim)+(fim>cap?' <em>passa do turno</em>':''))+
       L('Velocidade',j.ps?fmt(j.ps,0)+' uds/h/pessoa · '+esc(j.fonte):'–')+'</div>'+
     (temSpec(j.s)? '<div class="g">'+L('Maços base × altura',(s.macosBase||'?')+' × '+(s.camadas||'?'))+L('Unid. por maço',s.unMaco?fmt(s.unMaco,0):null)+L('Unid. por palete',up?fmt(up,0):null)+
-      L('Altura da palete',s.alturaPalete?fmt(s.alturaPalete,0)+' mm':null)+L('Tipo de palete',s.palete?esc(s.palete):null)+L('Proteção',s.protecao?esc(s.protecao):null)+L('Separação',s.separacao?esc(s.separacao):null)+
+      L('Altura da palete',s.alturaPalete?fmt(s.alturaPalete,0)+' mm':null)+L('Tipo de palete',s.palete?esc(s.palete):null)+L('Proteção',s.protecao?esc(s.protecao):null)+L('Separação',sepTxt(s)?esc(sepTxt(s)):null)+L('Fiadas trabadas',s.trabadas==null?null:s.trabadas?'Sim':'Não')+L('Bandeiras',s.bandeiras?esc(s.bandeiras):null)+
       L('Cantoneiras',s.cantoneiras?'Sim':'Não')+L('Tampo de madeira',s.tampo?'Sim':'Não')+L('Retratilizado',s.retratil==null?null:s.retratil?'Sim':'Não')+L('Filme',s.filme?esc(s.filme):null)+
       L('Cintas long. / transv.',s.cintaL!=null||s.cintaT!=null?(s.cintaL!=null?s.cintaL:'–')+' / '+(s.cintaT!=null?s.cintaT:'–'):null)+'</div>' : '<p class="bad">MM sem specs de embalamento.</p>')+
     (j.base?'<p class="muted">Parte de uma OF dividida: '+fmt(j.r.qtd,0)+' de '+fmt(j.tot,0)+' uds.</p>':'')+
@@ -269,7 +276,7 @@ function crewHtml(tid, c, byK, capT){
   var cap=capC(c,capT), segs=segsDe(c,byK), ppm=PX/capT, tot=segs.length? segs[segs.length-1].fim : 0, accPx=0, capPx=null;
   var blocks=segs.map(function(x){ var h=Math.max(MINH, x.t*ppm), late=x.fim>cap;
     if(capPx==null && x.fim>=cap) capPx=accPx+(x.t? (cap-x.ini)/x.t*h : 0); accPx+=h;
-    var sp=specCurta(x.j.s), vq=x.j.feitoQ||0, tot=x.j.r.qtd||0, cheio=x.j.fin || (tot && vq>=tot), inner='<b><span class="eb-ck'+(cheio?' on':vq?' meio':'')+'" data-ck="'+esc(x.j.k)+'" role="button" title="Verificar a quantidade feita (não fecha a OF)">'+(cheio?'✓':vq?Math.round(vq/tot*100):'')+'</span>'+esc(ofDe(x.j))+(x.j.base?' (parte)':'')+'</b>'+(h<46? ' · '+hm(x.t) : '<span>'+hm(x.t)+(x.j.r.cliente&&h>=96?' · '+esc(x.j.r.cliente):'')+'</span>'+
+    var sp=specCurta(x.j.s), vq=x.j.feitoQ||0, tot=x.j.r.qtd||0, cheio=x.j.fin || (tot && vq>=tot), inner='<b><span class="eb-ck'+(cheio?' on':vq?' meio':'')+'" data-ck="'+esc(x.j.k)+'" role="button" title="Verificar a quantidade feita (não fecha a OF)">'+(cheio?'✓':vq?Math.round(vq/tot*100):'')+'</span>'+esc(ofDe(x.j))+(x.j.base?' (parte)':'')+'</b>'+(h<46? ' · '+hm(x.t) : '<span>'+hm(x.t)+(x.j.r.qtd?' · '+fmt(x.j.r.qtd,0)+' uds':'')+(x.j.r.cliente&&h>=96?' · '+esc(x.j.r.cliente):'')+'</span>'+
       (h>=62?'<span class="sp">'+esc(sp.slice(0,h>=96?6:3).join(' · '))+'</span>':''));
     return '<div class="eb-blk'+(x.j.est?' est':'')+(late&&!x.j.fin?' late':'')+(x.j.fin?' done':'')+(temSpec(x.j.s)?'':' nospec')+'" style="height:'+h.toFixed(1)+'px;background-color:'+x.j.cor+'" data-unjob="'+esc(x.j.k)+'" data-ini="'+x.ini+'" data-fim="'+x.fim+'">'+inner+'</div>' }).join('');
   if(capPx==null) capPx=accPx+(cap-tot)*ppm;
@@ -531,38 +538,47 @@ function bindSpecLinks(r){
 var NOME_FICHA='{mm} - {cliente} - Paletização';
 function nomeFicha(o){ var reg=(A.cfg('embalamento').nomeFicha)||NOME_FICHA; return reg.replace(/\{(\w+)\}/g,function(_,k){ return String(o[k]==null?'':o[k]) }).replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim()+'.pdf' }
 function linkFicha(p){ if(p.url) return window.open(p.url,'_blank','noopener'); if(p.ficha) abrirFichaDb(p.ficha) }
-function verFicha(mm){ var l=pdfsDe(mm); if(!l.length){ A.toast('Não há ficha para o MM '+mm+'.'); return } if(l.length===1) return linkFicha(l[0]);
-  A.showModal('<h2>Fichas do MM '+esc(mm)+'</h2><div class="tiles">'+l.map(function(p,i){ return '<button class="tile" data-fi="'+i+'"><b>'+esc(p.titulo||'PDF')+'</b></button>' }).join('')+'</div><div class="foot"><button class="btn" id="fiX">Fechar</button></div>',
-    function(box){ $('fiX').onclick=A.closeModal; box.querySelectorAll('[data-fi]').forEach(function(b){ b.onclick=function(){ A.closeModal(); linkFicha(l[+b.dataset.fi]) } }) }) }
+function podeFicha(){ return A.can('embalamento') || (A.NIVEL_R[S.nivel]||0)>=2 }
+function verFicha(mm){ var l=pdfsDe(mm); if(!l.length){ A.toast('Não há ficha para o MM '+mm+'.'); return }
+  var ed=podeFicha() && l.some(function(p){ return p.ficha }); if(l.length===1 && !ed) return linkFicha(l[0]);
+  A.showModal('<h2>Fichas do MM '+esc(mm)+'</h2><div class="tiles">'+l.map(function(p,i){ return '<div class="tile" style="display:grid;gap:8px"><b>'+esc(p.titulo||'PDF')+'</b><span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm primary" data-fi="'+i+'">Abrir</button>'+(p.ficha&&podeFicha()?'<button class="btn sm" data-fe="'+i+'">Editar</button>':'')+'</span></div>' }).join('')+'</div><div class="foot"><button class="btn" id="fiX">Fechar</button></div>',
+    function(box){ $('fiX').onclick=A.closeModal; box.querySelectorAll('[data-fi]').forEach(function(b){ b.onclick=function(){ A.closeModal(); linkFicha(l[+b.dataset.fi]) } });
+      box.querySelectorAll('[data-fe]').forEach(function(b){ b.onclick=function(){ editarFicha(l[+b.dataset.fe].ficha) } }) }) }
+/* editar uma ficha criada na app: carrega os dados e as fotos guardadas e abre o mesmo formulário */
+async function editarFicha(id){ var f=A.get('emb_fichas',id); if(!f){ A.toast('Ficha não encontrada.'); return }
+  var fotos=[null,null]; try{ for(var i=0;i<2;i++){ var d=await S.db.doc('emb_fichasx/'+id+'_f'+i).get(); if(d&&d.foto) fotos[i]=d.foto } }catch(e){}
+  fichaForm({r:{mm:f.mm, of:f.of||'', cliente:f.cliente||''}, desc:f.descricao||''}, {id:id, doc:f, dados:f.dados||null, _fotos:fotos}) }
 async function abrirFichaDb(id){ var w=window.open('','_blank'); try{ var d=await S.db.doc('emb_fichasx/'+id).get(); if(!d){ if(w) w.close(); A.toast('Ficha não encontrada.'); return }
     var b=d.b64||''; for(var i=1;i<(d.partes||1);i++){ var p=await S.db.doc('emb_fichasx/'+id+'_p'+i).get(); b+=p? p.b64 : '' }
     var bin=atob(b), u=new Uint8Array(bin.length); for(var k=0;k<bin.length;k++) u[k]=bin.charCodeAt(k);
     var url=URL.createObjectURL(new Blob([u],{type:'application/pdf'})); if(w) w.location=url; else window.open(url,'_blank') }catch(e){ if(w) w.close(); A.toast('Não foi possível abrir a ficha.') } }
 /* fotos: reduz para ~1400 px em JPEG (o PDF fica leve) */
 function fotoJpeg(file){ return new Promise(function(res,rej){ var fr=new FileReader(); fr.onerror=rej; fr.onload=function(){ var img=new Image(); img.onerror=rej; img.onload=function(){ var m=1400, k=Math.min(1, m/Math.max(img.width,img.height)), c=document.createElement('canvas'); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k); c.getContext('2d').drawImage(img,0,0,c.width,c.height); res({url:c.toDataURL('image/jpeg',0.72), w:c.width, h:c.height}) }; img.src=fr.result }; fr.readAsDataURL(file) }) }
-function fichaForm(j){
+/* ed = ficha já criada (editar: dados em emb_fichas.dados, fotos em emb_fichasx/<id>_f0 e _f1; sugestão Mónica, 03/12/2026) */
+function fichaForm(j, ed){
   if(!(A.can('embalamento') || (A.NIVEL_R[S.nivel]||0)>=2)){ A.toast('Sem permissão para criar fichas de paletização.'); return }
-  var s=Object.assign({}, specs()[String(j.r.mm)]||{}), fotos=[null,null];
-  var v={of:j.r.of||'', mm:j.r.mm, cliente:j.r.cliente||s.cliente||'', descricao:j.desc||s.descricao||'', critico:true,
-    macosBase:s.macosBase||'', camadas:s.camadas||'', unMaco:s.unMaco||'', unPalete:unPal(s)||'', alturaPalete:s.alturaPalete||'', palete:s.palete||'', protecao:s.protecao||'', separacao:s.separacao||'',
-    cantoneiras:!!s.cantoneiras, tampo:!!s.tampo, retratil:!!s.retratil, filme:s.filme||'', cintaL:s.cintaL!=null?s.cintaL:'', cintaT:s.cintaT!=null?s.cintaT:'', obs:s.obs||''};
-  var foto=function(n){ return '<div class="fld"><span>Foto '+n+'</span><input type="file" accept="image/*" capture="environment" data-foto="'+(n-1)+'"><img data-prev="'+(n-1)+'" alt="" style="display:none;max-width:100%;max-height:160px;margin-top:6px;border-radius:6px"></div>' };
-  A.openForm({title:'Ficha de paletização · MM '+j.r.mm, intro:'Não existe ficha para este produto. Preencha o essencial e junte até 2 fotos: o FLOW cria o PDF e passa a mostrá-lo nesta OF e em todas as do mesmo MM.', values:v,
+  var s=Object.assign({}, specs()[String(j.r.mm)]||{}), fotos=(ed&&ed._fotos)||[null,null];
+  var v=ed&&ed.dados? Object.assign({}, ed.dados) : {of:j.r.of||'', mm:j.r.mm, cliente:j.r.cliente||s.cliente||'', descricao:j.desc||s.descricao||'', critico:true,
+    macosBase:s.macosBase||'', camadas:s.camadas||'', unMaco:s.unMaco||'', unPalete:unPal(s)||'', alturaPalete:s.alturaPalete||'', palete:s.palete||'', protecao:s.protecao||'', 
+    cantoneiras:!!s.cantoneiras, tampo:!!s.tampo, trabadas:!!s.trabadas, bandeiras:s.bandeiras!=null?s.bandeiras:'', retratil:!!s.retratil, filme:s.filme||'', cintaL:s.cintaL!=null?s.cintaL:'', cintaT:s.cintaT!=null?s.cintaT:'', obs:s.obs||''};
+  var foto=function(n){ var f=fotos[n-1]; return '<div class="fld"><span>Foto '+n+(f?' (escolha outra para substituir)':'')+'</span><input type="file" accept="image/*" capture="environment" data-foto="'+(n-1)+'"><img data-prev="'+(n-1)+'" alt="" src="'+(f?f.url:'')+'" style="display:'+(f?'block':'none')+';max-width:100%;max-height:160px;margin-top:6px;border-radius:6px"></div>' };
+  A.openForm({title:(ed?'Editar ficha · MM ':'Ficha de paletização · MM ')+j.r.mm, intro:ed? 'Altere o que for preciso: o FLOW volta a criar o PDF com os dados novos.'+(ed.dados?'':' Esta ficha foi criada antes de ser possível editar: os campos vêm das specs do MM e as fotos têm de ser juntas outra vez.') : 'Não existe ficha para este produto. Preencha o essencial e junte até 2 fotos: o FLOW cria o PDF e passa a mostrá-lo nesta OF e em todas as do mesmo MM.', values:v,
     fields:[{t:'sep',l:'Produto'},{k:'of',l:'OF'},{k:'mm',l:'MM',req:1},{k:'cliente',l:'Cliente',req:1},{k:'descricao',l:'Descrição',full:1},{k:'critico',l:'Produto crítico',t:'check'},
-      {t:'sep',l:'Paletização'},{k:'macosBase',l:'Maços por base',t:'number'},{k:'camadas',l:'Maços por altura',t:'number'},{k:'unMaco',l:'Unidades por maço',t:'number'},{k:'unPalete',l:'Unidades por palete',t:'number'},
-      {k:'alturaPalete',l:'Altura da palete (mm)',t:'number'},{k:'palete',l:'Tipo de palete'},{k:'protecao',l:'Proteção sup./inf.'},{k:'separacao',l:'Separação'},
-      {k:'cantoneiras',l:'Cantoneiras',t:'check'},{k:'tampo',l:'Tampo de madeira',t:'check'},{k:'retratil',l:'Retratilizado',t:'check'},{k:'filme',l:'Filme estirável'},{k:'cintaL',l:'Cintas longitudinais',t:'number'},{k:'cintaT',l:'Cintas transversais',t:'number'},
+      {t:'sep',l:'Paletização'},{k:'macosBase',l:'Maços por base',t:'number'},{k:'camadas',l:'Maços por altura',t:'number'},{k:'unMaco',l:'Unidades por maço (separação)',t:'number'},{k:'unPalete',l:'Unidades por palete',t:'number'},
+      {k:'alturaPalete',l:'Altura da palete (mm)',t:'number'},{k:'palete',l:'Tipo de palete'},{k:'protecao',l:'Proteção sup./inf.'},
+      {k:'cantoneiras',l:'Cantoneiras',t:'check'},{k:'tampo',l:'Tampo de madeira',t:'check'},{k:'trabadas',l:'Fiadas da palete trabadas',t:'check'},{k:'bandeiras',l:'N.º de bandeiras',t:'number'},{k:'retratil',l:'Retratilizado',t:'check'},{k:'filme',l:'Filme estirável'},{k:'cintaL',l:'Cintas longitudinais',t:'number'},{k:'cintaT',l:'Cintas transversais',t:'number'},
       {k:'obs',l:'Observações',t:'textarea',rows:2,full:1},{t:'sep',l:'Fotos'},{k:'_f',t:'html',html:'<div class="grid2">'+foto(1)+foto(2)+'</div>'},
       {k:'pasta',l:'Guardar também uma cópia na pasta da biblioteca de paletização',t:'check'}],
     after:function(box){ box.querySelectorAll('[data-foto]').forEach(function(inp){ inp.onchange=async function(){ var f=inp.files[0], i=+inp.dataset.foto; if(!f) return; try{ fotos[i]=await fotoJpeg(f); var im=box.querySelector('[data-prev="'+i+'"]'); im.src=fotos[i].url; im.style.display='block' }catch(e){ A.toast('Não foi possível ler a foto.') } } }) },
-    ok:'Criar PDF', done:'Ficha de paletização criada.',
-    submit:async function(x){ x.mm=String(x.mm).trim(); x.fotos=fotos.filter(Boolean); x.por=S.names[S.uid]||''; x.em=A.nowIso();
-      var pdf=await gerarFichaPdf(x), id=A.idKey('ficha_'+x.mm), nome=nomeFicha(x), b64=pdf.b64, PARTE=900000, n=Math.max(1,Math.ceil(b64.length/PARTE));
+    ok:ed?'Guardar e refazer o PDF':'Criar PDF', done:ed?'Ficha atualizada.':'Ficha de paletização criada.',
+    submit:async function(x){ delete x._f; x.mm=String(x.mm).trim(); var dados=Object.assign({},x); delete dados.pasta; x.fotos=fotos.filter(Boolean); x.por=S.names[S.uid]||''; x.em=A.nowIso();
+      var pdf=await gerarFichaPdf(x), id=ed? ed.id : A.idKey('ficha_'+x.mm), nome=nomeFicha(x), b64=pdf.b64, PARTE=900000, n=Math.max(1,Math.ceil(b64.length/PARTE));
       for(var i=1;i<n;i++) await A.put('emb_fichasx', id+'_p'+i, {parte:i, b64:b64.slice(i*PARTE,(i+1)*PARTE)});
       await A.put('emb_fichasx', id, {partes:n, b64:b64.slice(0,PARTE)});
-      await A.put('emb_fichas', id, {mm:x.mm, of:x.of||'', cliente:x.cliente, descricao:x.descricao||'', critico:!!x.critico, nome:nome, fotos:x.fotos.length, por:x.por, em:x.em});
+      for(i=0;i<2;i++) await A.put('emb_fichasx', id+'_f'+i, fotos[i]? {foto:fotos[i]} : {foto:null});
+      await A.put('emb_fichas', id, Object.assign({}, ed? A.clean(ed.doc||{}) : {}, {mm:x.mm, of:x.of||'', cliente:x.cliente, descricao:x.descricao||'', critico:!!x.critico, nome:nome, fotos:x.fotos.length, por:x.por, em:x.em, dados:dados}, ed? {criadaPor:(ed.doc&&(ed.doc.criadaPor||ed.doc.por))||'', criadaEm:(ed.doc&&(ed.doc.criadaEm||ed.doc.em))||''} : {}));
       /* as specs escritas ficam na spec do MM (para o plano e o balão) */
-      var sp={}; ['macosBase','camadas','unMaco','unPalete','alturaPalete','palete','protecao','separacao','cantoneiras','tampo','retratil','filme','cintaL','cintaT','obs','descricao','cliente'].forEach(function(k){ if(x[k]!==''&&x[k]!=null) sp[k]=x[k] });
+      var sp={}; ['macosBase','camadas','unMaco','unPalete','alturaPalete','palete','protecao','cantoneiras','tampo','trabadas','bandeiras','retratil','filme','cintaL','cintaT','obs','descricao','cliente'].forEach(function(k){ if(x[k]!==''&&x[k]!=null) sp[k]=x[k] });
       await A.put('emb_mmx', A.idKey(x.mm), Object.assign({}, specs()[x.mm]||{}, sp, {mm:x.mm, alteradoPor:S.uid||''}));
       if(x.pasta){ try{ await gravarNaPasta(nome, pdf.bytes) }catch(e){ A.toast('PDF criado no FLOW, mas não foi possível gravar na pasta: '+(e&&e.message||'')) } }
     }});
@@ -577,7 +593,7 @@ async function gerarFichaPdf(x){
   if(x.critico){ doc.setFontSize(9); doc.text('PRODUTO CRÍTICO', 210-M-3, y+6, {align:'right'}) } y+=13; doc.setTextColor(0,0,0);
   doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.text(doc.splitTextToSize((x.descricao||'')+(x.of?'   ·   OF de referência: '+x.of:''), W), M, y); y+=9;
   var linhas=[['Maços por base',x.macosBase],['Maços por altura',x.camadas],['Unidades por maço',x.unMaco],['Unidades por palete',x.unPalete],['Altura da palete',x.alturaPalete? x.alturaPalete+' mm' : ''],['Tipo de palete',x.palete],
-    ['Proteção sup./inf.',x.protecao],['Separação',x.separacao],['Cantoneiras',x.cantoneiras?'Sim':'Não'],['Tampo de madeira',x.tampo?'Sim':'Não'],['Retratilizado',x.retratil?'Sim':'Não'],['Filme estirável',x.filme],
+    ['Proteção sup./inf.',x.protecao],['Cantoneiras',x.cantoneiras?'Sim':'Não'],['Tampo de madeira',x.tampo?'Sim':'Não'],['Fiadas trabadas',x.trabadas?'Sim':'Não'],['N.º de bandeiras',x.bandeiras],['Retratilizado',x.retratil?'Sim':'Não'],['Filme estirável',x.filme],
     ['Cintas long. / transv.',(x.cintaL!==''||x.cintaT!=='')? (x.cintaL||'–')+' / '+(x.cintaT||'–') : '']].filter(function(l){ return l[1]!==''&&l[1]!=null });
   var cw=W/2, rh=7.5; doc.setFontSize(10);
   linhas.forEach(function(l,i){ var cx=M+(i%2)*cw, cy=y+Math.floor(i/2)*rh; if(Math.floor(i/2)%2===0){ doc.setFillColor(242,242,242); doc.rect(cx,cy,cw,rh,'F') }
@@ -866,12 +882,12 @@ A.register('specs',{
           {l:'Uptime',n:1,v:function(s){return s.udsH?fmt(s.udsH,0)+' uds/h':'–'}},{l:'',v:function(s){return temSpec(s)?(pdfsDe(s.mm).length?'<span class="pill info">PDF</span>':''):'<span class="pill bad">sem specs</span>'}}],
           {click:1,max:200,empty:q?'Nenhum MM encontrado.':'Ainda não foram criadas specs na app.'});
     } else {
-      var pq=fv('pdq','').toLowerCase().trim(), L=A.list('emb_pdfs').filter(function(p){ return !pq||[p.titulo,p.mm,p.cliente,p.obs].join(' ').toLowerCase().indexOf(pq)>=0 }).sort(A.by('titulo'));
+      var pq=fv('pdq','').toLowerCase().trim(), L=A.list('emb_pdfs').concat(A.list('emb_fichas').map(function(f){ return {id:'f:'+f.id, ficha:f.id, titulo:'Ficha de paletização'+(f.critico?' (crítico)':''), mm:f.mm, cliente:f.cliente, obs:'Criada no FLOW'+(f.por?' por '+f.por:'')} })).filter(function(p){ return !pq||[p.titulo,p.mm,p.cliente,p.obs].join(' ').toLowerCase().indexOf(pq)>=0 }).sort(A.by('titulo'));
       acts='<button class="btn primary" id="pdNew">+ PDF</button>';
       body='<div class="filters"><input type="search" id="pdq" data-f="pdq" placeholder="Procurar título, MM, cliente…" value="'+esc(fv('pdq',''))+'" style="font-size:16px;padding:10px 12px"></div>'+
         '<p class="small muted" style="margin:-4px 0 10px">Especificações de paletização detalhadas. Para já são links; a ligação direta à biblioteca do SharePoint vem depois.</p>'+
         A.table(L,[{l:'Título',v:function(p){return '<b>'+esc(p.titulo)+'</b>'+(p.obs?'<div class="small muted">'+esc(p.obs)+'</div>':'')}},{l:'MM',v:function(p){return '<span class="mono small">'+esc(p.mm||'–')+'</span>'}},{l:'Cliente',v:function(p){return esc(p.cliente||'–')}},
-          {l:'',v:function(p){return '<a href="'+esc(p.url)+'" target="_blank" rel="noopener" data-open="1">abrir ↗</a>'}}],{click:1,empty:'Ainda sem PDFs. Acrescente o primeiro com “+ PDF”.'});
+          {l:'',v:function(p){return p.ficha? '<a href="#" data-verficha="'+esc(p.mm)+'">abrir ↗</a>' : '<a href="'+esc(p.url)+'" target="_blank" rel="noopener" data-open="1">abrir ↗</a>'}}],{click:1,empty:'Ainda sem PDFs. Acrescente o primeiro com “+ PDF”.'});
     }
     return A.head({c:C,mod:MOD,title:'Specs de embalamento',p:'Biblioteca de specs de paletização e embalamento por MM (base SAP Z09) e PDFs com as especificações detalhadas. Se um MM não existir, crie-o aqui.',acts:acts})+
       A.tabs('spec',[['lib','Biblioteca de specs'],['pdf','PDFs de paletização']],t)+body;
@@ -883,7 +899,7 @@ A.register('specs',{
     if($('spImp')) $('spImp').onclick=function(){ A.importDialog({title:'Importar specs de paletização',intro:'Uma linha por MM. Substitui a lista importada anteriormente; as alterações feitas à mão nesta app mantêm-se. Para sim/não use “Sim”, “S” ou “X”.',cols:MMCOLS,
       onRows:async function(rows){ var seen={}; rows=rows.filter(function(x){ x.mm=String(x.mm).replace(/\.0$/,''); if(seen[x.mm]) return false; seen[x.mm]=1; return true }); await A.writeChunks('emb_mm',rows); return rows.length+' MM importados.' }}) };
     r.querySelectorAll('[data-open]').forEach(function(a){ a.addEventListener('click',function(e){ e.stopPropagation() }) });
-    A.bindRows(r,function(id){ if(t==='lib'){ var s=specs()[id]; if(temSpec(s)) specCard(s); else specForm(Object.assign({mm:id},s||{}),{novo:1,title:'MM '+id+' sem specs'}) } else { var p=A.get('emb_pdfs',id); if(p) pdfForm(p) } });
+    A.bindRows(r,function(id){ if(t==='lib'){ var s=specs()[id]; if(temSpec(s)) specCard(s); else specForm(Object.assign({mm:id},s||{}),{novo:1,title:'MM '+id+' sem specs'}) } else if(String(id).indexOf('f:')===0){ var f=A.get('emb_fichas',String(id).slice(2)); if(f) verFicha(f.mm) } else { var p=A.get('emb_pdfs',id); if(p) pdfForm(p) } });
     bindSpecLinks(r); bindFilters(r);
   }
 });

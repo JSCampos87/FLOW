@@ -227,12 +227,13 @@ table.t{border-collapse:collapse;width:100%;font-size:14px}
 .eb-chip{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border:1px dashed var(--c-emb);border-radius:999px;background:var(--surface);font-weight:600;cursor:grab;user-select:none;touch-action:none}
 .eb-chip.sel,.eb-job.sel{outline:2px solid var(--c-emb);outline-offset:2px}
 .eb-shifts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}
-.eb-shift{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px;min-height:180px;border-top:4px solid var(--c-emb)}
+.eb-shift{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px;min-height:180px;border-top:4px solid var(--c-emb)}
 .eb-shift.over,.eb-crew.over{background:var(--brand-soft)}
 .eb-shift h3{font-size:18px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
 .eb-crews{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:flex-end}
-.eb-crew{width:150px;display:grid;gap:4px}
-.eb-crew .lbl{display:flex;justify-content:space-between;align-items:center;font:600 12px var(--f-mono)}
+/* equipas em linhas: várias equipas num turno passam para baixo, não para a direita (sugestão Mónica, 03/12/2026) */
+.eb-crew{flex:0 0 150px;width:150px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.eb-crew .lbl{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 4px;min-width:0;font:600 12px var(--f-mono)}
 .eb-n{display:inline-flex;align-items:center;gap:4px}
 .eb-n b{font-size:14px}
 .eb-n button{width:22px;height:22px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--fg);font:600 14px/1 var(--f-mono);cursor:pointer;padding:0}

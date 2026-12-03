@@ -219,6 +219,7 @@ Regras afinadas (2026-12-03):
 - fim-turno, microparagem longa: se cobre um turno inteiro → "Fim de turno"; se não → "AVARIA" (o tempo conta).
 - fim-turno, Preparação/Iniciar aberto: fecha à hora da última palete/terminar antes do registo seguinte; se não houver, à hora do próprio registo.
 - fim-turno e paragem-longa, manutenção diária (Z017) longa (W35–W45): com 4 h ou mais e a passar o fim do turno → "Fim de turno"; com 2 h ou mais dentro do turno → "Manutenção" (Z001). Com 2–3 h no fim da noite a BD deixa ficar (W25 IOBOX).
+- fim-turno, avaria longa (critério da produção, 2026-12-03): a avaria só conta enquanto há operadores na máquina. Quando ficam sem gente, fecha-se o turno e esse turno não leva horas disponíveis; se foi manutenção, passa a "Manutenção". Regra: a avaria que entra num turno sem horas disponíveis registadas acaba no início desse turno (por corrigir, campo hora de fim). Sem registo de horas desses dias fica só aviso.
 - paragem-longa: microparagem, manutenção diária ou fim de OF com 6 h ou mais até à última meia hora do turno → "Fim de turno". Mais curtas ficam como estão.
 
 - palete-unidades (nova): na B106 (regista sempre em folhas) as paletes com unidade UN foram registadas em unidades → dividir pelo n.º de poses (sugerido pelo consumo da OF, se registado). W05: 7 paletes, ÷4. Sem falsos alarmes nas outras 10 semanas.
@@ -226,7 +227,6 @@ Regras afinadas (2026-12-03):
 Desvio da tiragem (soma por máquina) com as sugestões: 0,1–0,8% por semana (cru: 0,4–4,0%).
 
 Ainda sem regra (a BD corrige à mão):
-- Avaria de vários dias: a BD reparte-a pelos turnos e tira as horas em que a fábrica não trabalha; o FLOW conta o tempo todo no turno em que começou.
 - Manutenção que a BD passa a AVARIA (Pasaban W30): um só caso, sem padrão.
 - Máquina avariada até ao fim da semana (XL105 W40): "Interrupção da ordem fabrico" logo a seguir a uma AVARIA de 7 h passou a AVARIA, a Preparação aberta de uma OF 400xxxx foi apagada e a avaria ficou até sexta 22:00 (+28,6 h). Um só caso.
 - Preparação aberta pouco mais de 8 h até ao fim do turno (B104 W35, 8 h 02): a BD manteve-a; o FLOW sugere fechá-la (conta 0 h).

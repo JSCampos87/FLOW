@@ -253,7 +253,16 @@ regra({id:'fim-turno', nome:'Registo aberto (sem fim de turno)', afeta:['Horas t
       if(micro){ o.campo='motivo'; o.sugestao='Z003'; o.sugestaoTxt='motivo "AVARIA" (o tempo continua a contar, como avaria)';
         o.acao='Microparagem de '+fmtH(g.dur)+' num dia de trabalho: na BD passa a AVARIA. Se a máquina esteve parada sem trabalho, escolher "Fim de turno".' }
       else if(parar){ o.campo='motivo'; o.sugestao='Z006'; o.sugestaoTxt='motivo "Fim de turno" (o tempo até ao arranque seguinte deixa de contar)';
-        o.acao=fds? 'A paragem atravessa o fim de semana: na BD passa a "Fim de turno".' : avaria? 'Avaria longa: na BD fica como avaria (conta nas horas de avaria). Só mudar se a máquina não esteve avariada este tempo todo.' : grave? 'É a última paragem antes de a máquina parar: mudar o motivo para "Fim de turno", como na BD.' : 'Troca de turno sem fecho. Só mudar se a máquina ficou mesmo parada.' }
+        o.acao=fds? 'A paragem atravessa o fim de semana: na BD passa a "Fim de turno".' : avaria? 'Avaria longa: na BD fica como avaria (conta nas horas de avaria). Só mudar se a máquina não esteve avariada este tempo todo.' : grave? 'É a última paragem antes de a máquina parar: mudar o motivo para "Fim de turno", como na BD.' : 'Troca de turno sem fecho. Só mudar se a máquina ficou mesmo parada.';
+        /* critério da produção (João Campos, 03/12/2026): a avaria só conta enquanto há operadores na máquina. Quando a máquina fica
+           avariada sem gente, fecha-se o turno e esse turno não leva horas disponíveis. Se foi manutenção, passa a horas de manutenção.
+           Por isso: avaria que entra num turno sem horas disponíveis registadas acaba no início desse turno. */
+        if(avaria){ var semGente=null;
+          for(var s0=L.fim; s0<fimEf && semGente==null; s0+=8*3600){ var tt=turnoDe(s0), hh=horasTurno(c.horas, e.maq, tt.dia, tt.turno);
+            if(c.horas.some(function(x){ return x.data===tt.dia }) && !(hh && hh.disp>0)) semGente=s0 }
+          if(semGente!=null){ o.nivel='corrigir'; o.campo='fim'; o.sugestao=semGente; o.sugestaoTxt='Fim da avaria às '+ymd(semGente)+' '+hm(semGente)+' (início do primeiro turno sem horas disponíveis: '+fmtH((semGente-e.s)/3600)+' de avaria)';
+            o.acao='A avaria só conta enquanto há operadores na máquina. A partir de '+ymd(semGente)+' '+hm(semGente)+' o turno não tem horas disponíveis: a avaria acaba aí. Se a máquina esteve em manutenção, mude o motivo para "Manutenção".' }
+          else o.acao+=' A avaria só conta enquanto há operadores na máquina: confirme que os turnos seguintes têm horas disponíveis. Se foi manutenção, mude o motivo para "Manutenção".' } }
       else { var ult=grave? ultimaAtividade(c.eventos, e, fimEf) : null;   /* a BD fecha na última palete/terminar antes do registo seguinte (W20) */
         o.campo='fim'; o.sugestao=grave? (ult||e.s) : L.fim; o.sugestaoTxt=grave? (ult? 'Fim de turno às '+hm(ult)+' (última atividade da máquina: '+fmtH((ult-e.s)/3600)+' contadas, como na BD)' : 'Fim de turno às '+hm(e.s)+' (hora do próprio registo: este registo conta 0 h, como na BD)') : hm(L.fim)+' (fim do turno)';
         o.acao=grave? 'O operador saiu sem fechar o registo. Confirmar a hora de fim real; na BD fecha-se à hora do próprio registo.' : 'Troca de turno sem fecho. Normalmente não se corrige.' }

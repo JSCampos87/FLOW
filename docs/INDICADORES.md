@@ -186,3 +186,10 @@ As credenciais do SAP nunca vão para o código nem para o FLOW, porque o site �
 - Horas disponíveis da máquina com vários operadores: hoje introduz-se à mão (normalmente 8 h por turno), não a soma dos operadores.
 - Intervalo entre eventos de mais de um dia (fim de semana): o FLOW faz como a BD (+24 h no máximo). A regra `fim-turno` assinala estes casos.
 - Objetivos por máquina: ficam em `config/kpi.obj[ano]` (Indicadores de produção › Objetivos, só master). Não ficam no código porque o site é público.
+
+## Histórico (semanas antes do FLOW)
+
+- `node scripts/kpi_preparar.mjs "<BD!_2026.xlsx>" 9` grava em `data/` (fora do Git) ficheiros `kpi_2026_Wxx-Wyy.json.gz` com as colunas A–T.
+- Importar só as semanas anteriores à primeira importada do Fiori (Importar SAP › Carregar Excel do SAP, por ordem). Nunca importar por cima de semanas com exports Fiori e correções.
+- As semanas importadas destes ficheiros ficam marcadas `hist` em `kpi_idx`: as ocorrências não contam como pendentes (a semana já foi fechada no relatório oficial). Não aplicar sugestões nessas semanas: as correções manuais da BD estão noutras colunas e as sugestões do FLOW afastam o resultado do oficial.
+- Comparação com os PDFs oficiais (W25, W46, W47): horas disponíveis, tiragem, horas trabalhadas e uptime iguais (±1%). Diferenças do lado do Excel oficial: entradas da BMASTER e da BVISION trocadas no mensal e no semanal; paragem programada com mais ~20 min por turno (refeição) até à W46, mas não na W47.

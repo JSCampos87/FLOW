@@ -75,6 +75,7 @@ async function recalcular(wk, evs, prox){
   var tudo=ordenar(evs.concat(fronteira(prox))), corr=corrSemana(wk), F=K.factos(tudo, corr), V=K.validar(tudo, corr, horasLista(), opc(wk)), pend=V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }), nAv=V.filter(function(o){ return o.estado==='pendente' && o.nivel==='aviso' }).length;
   var reg={}, af={}; pend.forEach(function(o){ reg[o.regra]=(reg[o.regra]||0)+1; (o.afeta||[]).forEach(function(a){ af[a]=1 }) });
   var v=new Date().toISOString(), txt=facComp(F), ix=idxDe(wk)||{};
+  if(ix.hist){ reg={}; af={}; pend=[] }
   await gravarGrande('kpi_fac', wk, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v}, await gzB64(txt));
   await A.put('kpi_idx', wk, Object.assign({}, A.clean(ix), {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v, vEv:ix.vEv||v, nEv:evs.length, nFac:F.length, pend:pend.length, avisos:nAv, regras:reg, afeta:Object.keys(af),
     ini:evs.length? K.ymd(evs.reduce(function(m,e){ return Math.min(m,e.s) }, Infinity)) : '', fim:evs.length? K.ymd(evs.reduce(function(m,e){ return Math.max(m,e.s) }, 0)) : ''}));
@@ -226,11 +227,12 @@ async function gravarImport(I, out){
   var wks=Object.keys(I.W).sort(), ok=[], tot={pend:0};
   for(var i=0;i<wks.length;i++){ var wk=wks[i]; out('A guardar '+wk+' ('+(i+1)+'/'+wks.length+')…');
     var vEv=await gravarEventos(wk, I.W[wk].juntos), ix=idxDe(wk);
-    await A.put('kpi_idx', wk, Object.assign({}, ix? A.clean(ix) : {}, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:vEv, vEv:vEv})); ok.push(wk) }
+    /* histórico da BD tratada (.json.gz de scripts/kpi_preparar.mjs): semana já fechada no relatório oficial, as ocorrências não ficam pendentes */
+    await A.put('kpi_idx', wk, Object.assign({}, ix? A.clean(ix) : {}, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:vEv, vEv:vEv, hist:I.folha==='(preparado)'})); ok.push(wk) }
   /* recalcular as semanas importadas e a anterior (o último segmento dela fecha-se com o primeiro desta) */
   var alvo=wks.slice(); var a=wkAnt(wks[0]); if(a && alvo.indexOf(a)<0) alvo.unshift(a);
   for(i=0;i<alvo.length;i++){ out('A calcular '+alvo[i]+'…'); var sw=wkSeg(alvo[i]), r=await recalcular(alvo[i], I.W[alvo[i]]? I.W[alvo[i]].juntos : undefined, sw? (I.W[sw]? I.W[sw].juntos : await eventosSemana(sw)) : []);
-    tot.pend+=r.V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }).length }
+    if(!(idxDe(alvo[i])||{}).hist) tot.pend+=r.V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }).length }
   var t={novos:0,alt:0,ig:0,rem:0,ca:0}; wks.forEach(function(w){ var c=I.W[w].cmp; t.novos+=c.novos.length; t.alt+=c.alterados.length; t.ig+=c.iguais; t.rem+=c.desaparecidos.length; t.ca+=c.corrAfetadas.length });
   await A.add('kpi_imp',{ficheiro:I.nome, folha:I.folha, linhas:I.linhas, ini:I.ini, fim:I.fim, semanas:wks, novos:t.novos, alterados:t.alt, iguais:t.ig, retirados:t.rem, corrAfetadas:t.ca, pendentes:tot.pend, por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso()});
   return {wks:wks, pend:tot.pend};
@@ -284,7 +286,7 @@ async function importarPasta(){
 }
 function semanasTab(I){ return A.table(I.slice().reverse(),[{l:'Semana',v:function(x){ return '<b class="mono">'+esc(x.id)+'</b><div class="small muted">'+fdt(x.ini)+' a '+fdt(x.fim)+'</div>' }},
   {l:'Registos SAP',n:1,v:function(x){ return fmt(x.nEv,0) }},{l:'Linhas da tabela-mãe',n:1,v:function(x){ return fmt(x.nFac,0) }},
-  {l:'Ocorrências',v:function(x){ return (x.pend? '<span class="pill warn">'+x.pend+' por corrigir</span><div class="small muted">'+esc((x.afeta||[]).join(', '))+'</div>' : '<span class="pill ok">validada</span>')+(x.avisos? ' <span class="small muted">'+x.avisos+' avisos</span>' : '') }},
+  {l:'Ocorrências',v:function(x){ return x.hist? '<span class="pill info">histórico (BD)</span>' : (x.pend?'<span class="pill warn">'+x.pend+' por corrigir</span><div class="small muted">'+esc((x.afeta||[]).join(', '))+'</div>' : '<span class="pill ok">validada</span>')+(x.avisos? ' <span class="small muted">'+x.avisos+' avisos</span>' : '') }},
   {l:'',v:function(x){ return '<button class="btn sm" data-wkval="'+esc(x.id)+'">Ver ocorrências</button>'+(podeEditar()?' <button class="btn sm ghost" data-wkrec="'+esc(x.id)+'">Recalcular</button>':'') }}],{empty:'Ainda sem dados do SAP.'}) }
 function correcoesTab(){ var L=A.list('kpi_corr').slice().sort(function(a,b){ return (b.em||'')<(a.em||'')?-1:1 });
   return A.table(L,[{l:'Quando',v:function(c){ return '<span class="small mono">'+esc(String(c.em||'').slice(0,16).replace('T',' '))+'</span><div class="small muted">'+esc(c.porNome||'')+'</div>' }},

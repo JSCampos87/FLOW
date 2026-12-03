@@ -169,7 +169,7 @@ var G={
 
   /* ---------- Indicadores ---------- */
   'kpi-horas':{s:'Horas por máquina, operador e turno',
-    p:[['filter','Escolher','Data e turno (manhã 06–14, tarde 14–22, noite 22–06). Aparecem os operadores ligados a cada máquina nos Dados mestre.'],
+    p:[['filter','Escolher','Abre no primeiro turno da semana anterior ainda sem horas (regista-se na segunda ou terça seguintes). Mude a data e o turno (manhã 06–14, tarde 14–22, noite 22–06) se precisar.'],
        ['clock','Preencher','Horas disponíveis da máquina e horas de cada operador. "Preencher 8 h" completa as linhas com operador.'],
        ['chart','Comparar','A coluna do SAP mostra as horas trabalhadas que o SAP apurou nesse turno.']]},
   'kpi-sap':{s:'Excel do SAP: importar, comparar e corrigir',
@@ -182,8 +182,7 @@ var G={
        ['chart','Agrupar e descer','Mude "Agrupar por". Clique numa linha para filtrar e descer ao nível seguinte.'],
        ['list','Registos','"Registos" mostra as linhas que compõem o valor, com as correções assinaladas.'],
        ['printer','PDF','"PDF de produção": por defeito o relatório semanal (acumulado, mês e semana); ou escolha várias semanas ou um período de datas.'],
-       ['mail','Enviar','Marque "Enviar por email" para mandar o PDF à mailing list; "Alterar mailing list" edita os destinatários.']]},
-  painel:{s:'Os números-chave de todas as áreas',
+       ['mail','Enviar','"Só gerar o PDF" descarrega; "Gerar e enviar por email" manda-o também à mailing list. "Alterar mailing list" edita os destinatários.']]},  painel:{s:'Os números-chave de todas as áreas',
     p:[['chart','Ler','Só leitura: atualiza-se sozinho com o que é registado.'],
        ['alert','Cores','Barras abaixo de 90% aparecem a vermelho.']]},
   'ind-qualidade':{s:'Tendências, Pareto e custos de qualidade',

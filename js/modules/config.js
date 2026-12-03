@@ -349,9 +349,10 @@ function lista(v){ return (Array.isArray(v)? v : String(v||'').split(/[\s,;]+/))
 A.mail={
   cfg:mcfg,
   ok:function(){ var c=mcfg(); return !!(c.scriptUrl&&c.token) },
-  send:async function(to, cc, subject, message, attachments){
+  /* extra (opcional, Apps Script versão 3): {html, inline:[{cid, mime, b64}]} — corpo em HTML com imagens embutidas (ex.: assinatura) */
+  send:async function(to, cc, subject, message, attachments, extra){
     var c=mcfg(); if(!c.scriptUrl||!c.token) throw new Error('Envio de emails não configurado (Configuração › Email).');
-    var r=await fetch(c.scriptUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:c.token,to:lista(to),cc:lista(cc),subject:subject,message:message,attachments:attachments||[]})});
+    var r=await fetch(c.scriptUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({token:c.token,to:lista(to),cc:lista(cc),subject:subject,message:message,attachments:attachments||[]}, extra||{}))});
     var j=null; try{ j=await r.json() }catch(e){}
     if(!r.ok||!j||!j.ok) throw new Error((j&&j.err)||('HTTP '+r.status));
     return j;

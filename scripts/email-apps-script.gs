@@ -6,6 +6,7 @@
    4. Implementar › Nova implementação › tipo "Aplicação Web": Executar como: Eu · Quem tem acesso: Qualquer pessoa › Implementar.
    5. No FLOW: Configuração (roda dentada) › Email › "Configurar ligação" › colar o URL (termina em /exec) e o mesmo TOKEN › "Enviar email de teste".
    Versão 2: anexos (relatório PDF de qualidade) e tradução (folhas de rosto em ES / EN / FR).
+   Versão 3: email em HTML com imagem de assinatura (PDF de indicadores de produção).
    Atualização: colar esta versão (mantendo o seu TOKEN), Guardar › Implementar › Gerir implementações ›
    editar (lápis) › Versão: Nova versão › Implementar. O URL /exec mantém-se.
    Proteções: só envia para os domínios da lista DOMINIOS, exige o TOKEN e tem um limite diário. */
@@ -43,14 +44,23 @@ function doPost(e) {
       .map(a => Utilities.newBlob(Utilities.base64Decode(a.b64), String(a.mime || 'application/pdf'), String(a.name || 'anexo.pdf').slice(0, 120)));
     if (anexos.reduce((s, b) => s + b.getBytes().length, 0) > 20e6) return out({ ok: false, err: 'anexos demasiado grandes (máx. 20 MB)' });
     if (anexos.length) msg.attachments = anexos;
+    /* versão 3: corpo em HTML (o "body" fica como texto alternativo) e imagens embutidas [{cid, mime, b64}] (ex.: assinatura) */
+    if (d.html) {
+      msg.htmlBody = String(d.html).slice(0, 200000);
+      const inl = {};
+      (Array.isArray(d.inline) ? d.inline : []).filter(a => a && a.cid && a.b64).slice(0, 3).forEach(a => {
+        inl[String(a.cid).replace(/[^\w-]/g, '')] = Utilities.newBlob(Utilities.base64Decode(a.b64), String(a.mime || 'image/png'), String(a.cid) + '.png');
+      });
+      if (Object.keys(inl).length) msg.inlineImages = inl;
+    }
     MailApp.sendEmail(msg);
     p.setProperties({ dia: dia, n: String(n + 1) });
-    return out({ ok: true, anexos: anexos.length, restante: MailApp.getRemainingDailyQuota() });
+    return out({ ok: true, anexos: anexos.length, html: !!d.html, restante: MailApp.getRemainingDailyQuota() });
   } catch (err) {
     return out({ ok: false, err: String(err) });
   }
 }
-function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 2, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir'], restante: MailApp.getRemainingDailyQuota() }); }
+function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 3, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html'], restante: MailApp.getRemainingDailyQuota() }); }
 function lista(v) { return (Array.isArray(v) ? v : String(v || '').split(/[,;]\s*/)).map(s => String(s).trim()).filter(Boolean); }
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function teste() { MailApp.sendEmail(Session.getActiveUser().getEmail(), '[FLOW] Teste do Apps Script', 'Se recebeste isto, o envio está a funcionar.'); }

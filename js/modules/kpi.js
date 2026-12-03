@@ -93,6 +93,12 @@ async function validarSemana(wk){ var evs=await eventosSemana(wk), sw=wkSeg(wk),
    ===================================================================== */
 var H={data:null, turno:null};
 function hoje(){ return A.today() }
+/* as horas registam-se na segunda ou terça seguintes: o ecrã abre no primeiro turno da semana anterior ainda sem horas
+   (se a semana anterior já estiver toda registada, no último turno dela) */
+function turnoInicial(){ var d=new Date(hoje()+'T12:00:00'), seg=new Date(d.getTime()-(((d.getDay()+6)%7)+7)*864e5), L=[];
+  for(var i=0;i<7;i++){ var x=new Date(seg.getTime()+i*864e5), ymd=x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate()); ['M','T','N'].forEach(function(t){ L.push([ymd,t]) }) }
+  var falta=L.filter(function(p){ var h=A.get('kpi_horas',p[0]+'_'+p[1]); return !h || !Object.keys(h.maqs||{}).some(function(m){ return +h.maqs[m].disp>0 }) })[0];
+  return falta||L[L.length-1] }
 function turnoAgora(){ var h=new Date().getHours(); return h>=6&&h<14? 'M' : h>=14&&h<22? 'T' : 'N' }
 function opsDaMaq(m){ var n=A.norm? A.norm : function(s){ return String(s||'').toLowerCase() };
   return A.operadores().filter(function(o){ return String(o.maquina||'').split(',').some(function(x){ x=n(x.trim()); return x && (x===n(m.nome) || x===n(m.id) || x.indexOf(n(m.id))>=0) }) }) }
@@ -100,6 +106,7 @@ function sapTurno(data, turno){ var wk=wkDe(data), F=MEM.fac[wk]? MEM.fac[wk].f 
   F.filter(function(f){ return f.dia===data && f.turno===turno }).forEach(function(f){ var m=o[f.maq]=o[f.maq]||{ht:0,dur:0,ops:{}}; m.ht+=f.ht; m.dur+=f.dur; var k=nomeOp(f.op)||'(sem operador)'; m.ops[k]=(m.ops[k]||0)+f.ht }); return o }
 A.register('kpi-horas',{
   html:function(){
+    if(!H.data){ var ti=turnoInicial(); H.data=ti[0]; H.turno=ti[1] }
     var d=H.data||hoje(), t=H.turno||turnoAgora(), doc=A.get('kpi_horas', d+'_'+t)||{maqs:{}}, ed=podeEditar(), wk=wkDe(d);
     if(idxDe(wk) && !MEM.fac[wk]) factosSemana(wk).then(function(){ A.render() });
     var sap=sapTurno(d,t), opsTodos=A.operadores().map(function(o){ return o.nome });
@@ -583,10 +590,9 @@ function janelaPdf(){
       '<label class="fld" data-vm="datas">De<input type="date" id="ppDe" value="'+PDFM.de+'"></label><label class="fld" data-vm="datas">Até<input type="date" id="ppAte" value="'+PDFM.ate+'"></label>'+
       '<div class="full small muted" data-vm="datas">Um bloco com o total do período e, se tiver até 8 semanas, um bloco por semana. Só '+P.ano+' (o ano escolhido no painel).</div>'+
       '<label class="fld full">Responsável (rodapé)<input id="ppResp" value="'+esc(A.cfg('kpi').responsavel||'')+'"></label>'+
-      '<label class="fld check full"><input type="checkbox" id="ppMail"'+(to.length&&c.auto!==false?' checked':'')+(to.length?'':' disabled')+'>Enviar por email para a mailing list'+(to.length?' ('+to.length+' destinatário'+(to.length>1?'s':'')+')':' (ainda sem destinatários)')+'</label>'+
-      '<div class="full small muted">'+(to.length?esc(to.join(', ')):'')+(podeEditar()||S.admin?' <a href="#" id="ppLista">'+(to.length?'Alterar mailing list':'Configurar mailing list')+'</a>':'')+'</div></div>'+
+      '<div class="full small muted">Mailing list: '+(to.length?esc(to.join(', ')):'ainda sem destinatários')+(podeEditar()||S.admin?' · <a href="#" id="ppLista">'+(to.length?'Alterar mailing list':'Configurar mailing list')+'</a>':'')+'</div></div>'+
     '<div id="ppS" class="small muted"></div>'+
-    '<div class="foot"><button class="btn" id="ppX">Cancelar</button><button class="btn primary" id="ppOk">Gerar PDF</button></div>',
+    '<div class="foot"><button class="btn" id="ppX">Cancelar</button><button class="btn" id="ppOk">Só gerar o PDF</button><button class="btn primary" id="ppMail"'+(to.length?'':' disabled title="Configure primeiro a mailing list"')+'>Gerar e enviar por email</button></div>',
   function(box){
     var st=function(h){ $('ppS').innerHTML=h };
     var mostra=function(){ box.querySelectorAll('[data-pm]').forEach(function(b){ b.classList.toggle('primary', b.dataset.pm===PDFM.modo) });
@@ -596,30 +602,52 @@ function janelaPdf(){
     $('ppU4').onclick=function(e){ e.preventDefault(); marca(SL.slice(-4)) }; $('ppNada').onclick=function(e){ e.preventDefault(); marca([]) };
     $('ppX').onclick=A.closeModal;
     if($('ppLista')) $('ppLista').onclick=function(e){ e.preventDefault(); listaForm(janelaPdf) };
-    $('ppOk').onclick=async function(){ var b=this, o={modo:PDFM.modo}, sem=+$('ppSem').value, resp=$('ppResp').value.trim(), mail=$('ppMail').checked;
+    var gerar=async function(b, mail){ var o={modo:PDFM.modo}, sem=+$('ppSem').value, resp=$('ppResp').value.trim();
       if(o.modo==='semanas'){ o.sems=[].slice.call(box.querySelectorAll('[data-ps]:checked')).map(function(i){ return +i.dataset.ps }); if(!o.sems.length){ st('<span style="color:var(--bad)">Escolha pelo menos uma semana.</span>'); return } PDFM.sems=o.sems; sem=Math.max.apply(null,o.sems) }
       if(o.modo==='datas'){ o.de=$('ppDe').value; o.ate=$('ppAte').value; if(!o.de||!o.ate||o.de>o.ate){ st('<span style="color:var(--bad)">Período inválido.</span>'); return }
         if(+o.de.slice(0,4)!==P.ano && +o.ate.slice(0,4)!==P.ano){ st('<span style="color:var(--bad)">O período tem de ser de '+P.ano+'.</span>'); return } PDFM.de=o.de; PDFM.ate=o.ate }
-      b.disabled=true; st('A gerar o PDF…');
+      var bloq=function(v){ $('ppOk').disabled=v; $('ppMail').disabled=v || !emails(rcfg().lista).length }; bloq(true);
+      st('A gerar o PDF…');
       try{ var r=await gerarPdf(P.ano, sem, resp, o);
         if(!mail){ A.closeModal(); A.toast('PDF gerado: '+r.nome); return }
         st('PDF descarregado. A enviar por email…');
         var e=await enviarPdf(r);
         A.put('config','relproducao',Object.assign({},A.clean(rcfg()),{ultimoEnvio:{em:A.nowIso(), periodo:r.periodo, ok:e.ok, para:emails(rcfg().lista).join(', '), erro:e.ok?'':e.err, por:S.names[S.uid]||''}})).catch(function(){});
-        if(e.ok){ A.closeModal(); A.toast('PDF gerado e enviado para '+e.to.length+' destinatário'+(e.to.length>1?'s':'')+'.') }
-        else { b.disabled=false; st('<span style="color:var(--warn)">PDF descarregado, mas o email automático não seguiu: '+esc(e.err)+'</span>') } }
-      catch(err){ console.error(err); b.disabled=false; st('<span style="color:var(--bad)">Não foi possível gerar o PDF: '+esc(err.message||err)+'</span>') } };
+        if(e.ok){ A.closeModal(); A.toast('PDF gerado e enviado para '+e.to.length+' destinatário'+(e.to.length>1?'s':'')+'.'+(e.aviso?' '+e.aviso:'')) }
+        else { bloq(false); st('<span style="color:var(--warn)">PDF descarregado, mas o email automático não seguiu: '+esc(e.err)+'</span>') } }
+      catch(err){ console.error(err); bloq(false); st('<span style="color:var(--bad)">Não foi possível gerar o PDF: '+esc(err.message||err)+'</span>') } };
+    $('ppOk').onclick=function(){ gerar(this, false) }; $('ppMail').onclick=function(){ gerar(this, true) };
   });
 }
+/* assinatura do email numa imagem: "Email gerado automaticamente pelo FLOW" em pequeno e, por baixo, o logotipo Hinojosa + FLOW.
+   Desenhada no browser com as variáveis de css/flow.css. */
+async function assinaturaPng(){
+  var cs=getComputedStyle(document.documentElement), tk=function(n){ return cs.getPropertyValue(n).trim() }, T={fg:tk('--fg'), muted:tk('--muted'), faint:tk('--faint'), line:tk('--line'), brand:tk('--brand'), surface:tk('--surface'), fd:tk('--f-display'), fb:tk('--f-body')};
+  var img=await new Promise(function(res){ var i=new Image(); i.onload=function(){ res(i) }; i.onerror=function(){ res(null) }; i.src='assets/logo.png' });
+  try{ if(document.fonts) await document.fonts.ready }catch(e){}
+  var W=360, Hh=70, k=2, cv=document.createElement('canvas'); cv.width=W*k; cv.height=Hh*k; var g=cv.getContext('2d'); g.scale(k,k);
+  g.fillStyle=T.surface; g.fillRect(0,0,W,Hh);
+  g.fillStyle=T.faint; g.font='italic 11px '+T.fb; g.textBaseline='top'; g.fillText('Email gerado automaticamente pelo FLOW', 0, 2);
+  g.strokeStyle=T.line; g.lineWidth=1; g.beginPath(); g.moveTo(0,21.5); g.lineTo(W,21.5); g.stroke();
+  var x=0; if(img){ var h=26, w=img.width*h/img.height; g.drawImage(img, 0, 34, w, h); x=w+12 }
+  g.strokeStyle=T.line; g.beginPath(); g.moveTo(x+.5,32); g.lineTo(x+.5,62); g.stroke(); x+=12;
+  g.fillStyle=T.brand; g.font='700 24px '+T.fd; g.textBaseline='alphabetic'; g.fillText('FLOW', x, 52);
+  g.fillStyle=T.muted; g.font='500 10px '+T.fb; g.fillText('Graphicsleader', x, 64);
+  return {b64:cv.toDataURL('image/png').split(',')[1], w:W, h:Hh, fg:T.fg, fb:T.fb};
+}
+/* "à semana W48" / "às semanas W45, W46 e W47" / "ao período de 01/11/2026 a 22/11/2026" */
+function relativoA(r){ var o=r.o||{modo:'sem'}, ws=function(L){ L=L.map(function(w){ return 'W'+pad(w) }); return L.length>1? L.slice(0,-1).join(', ')+' e '+L[L.length-1] : L[0] };
+  return o.modo==='sem'? 'à semana W'+pad(r.sem) : o.modo==='semanas'? (o.sems.length>1? 'às semanas ' : 'à semana ')+ws(o.sems.slice().sort(function(a,b){ return a-b })) : 'ao período de '+fdt(o.de)+' a '+fdt(o.ate) }
 /* email com o PDF em anexo, pelo Apps Script de Configuração › Email; sem ele, abre o programa de correio */
 async function enviarPdf(r){
   var c=rcfg(), to=emails(c.lista), cc=emails(c.cc), assunto=(c.assunto||'Indicadores de Produção · {periodo}').replace('{periodo}', r.periodo);
-  var tot=(r.B[0].cols||[]).filter(function(x){ return x.total }).map(function(x){ var i=x.ind; return x.setor+' (TOTAL 3B): uptime '+(i.uptime!=null? milhar(i.uptime) : '–')+(i.obj? ' · objetivo '+milhar(i.obj) : '')+' · tiragem '+milhar(i.tiragem||0) });
-  var msg=['Bom dia,','','Em anexo os indicadores de produção · '+r.periodo+'.',''].concat(tot.length? [r.B[0].t+(r.B[0].n?' '+r.B[0].n:'')+':'].concat(tot,['']) : [], ['Gerado pelo FLOW · Indicadores de produção.']).join('\n');
+  var frase='Seguem os indicadores de produção relativos '+relativoA(r)+'.', msg='Bom dia,\n\n'+frase+'\n\n--\nEmail gerado automaticamente pelo FLOW · Hinojosa';
   if(!A.mail.ok()){ location.href='mailto:'+encodeURIComponent(to.join(','))+'?'+(cc.length?'cc='+encodeURIComponent(cc.join(','))+'&':'')+'subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(msg+'\n\n(anexar o ficheiro '+r.nome+')'); return {ok:false, err:'Apps Script não configurado: abriu o programa de correio. Anexe o PDF descarregado.'} }
-  var j; try{ j=await A.mail.send(to, cc, assunto, msg, [{name:r.nome, mime:'application/pdf', b64:r.doc.output('datauristring').split(',')[1]}]) }catch(e){ return {ok:false, err:String(e.message||e)} }
+  var sig=null; try{ sig=await assinaturaPng() }catch(e){}
+  var html=sig? '<div style="font-family:'+esc(sig.fb)+';font-size:14px;line-height:1.5;color:'+esc(sig.fg)+'"><p>Bom dia,</p><p>'+esc(frase)+'</p><p style="margin-top:28px"><img src="cid:assinatura" width="'+sig.w+'" height="'+sig.h+'" alt="Email gerado automaticamente pelo FLOW · Hinojosa"></p></div>' : '';
+  var j; try{ j=await A.mail.send(to, cc, assunto, msg, [{name:r.nome, mime:'application/pdf', b64:r.doc.output('datauristring').split(',')[1]}], sig? {html:html, inline:[{cid:'assinatura', mime:'image/png', b64:sig.b64}]} : null) }catch(e){ return {ok:false, err:String(e.message||e)} }
   if(!j.anexos) return {ok:false, err:'o email seguiu mas SEM o PDF: o Apps Script ainda não aceita anexos (atualizar com scripts/email-apps-script.gs).'};
-  return {ok:true, to:to};
+  return {ok:true, to:to, aviso:sig&&!j.html? 'Seguiu sem a imagem de assinatura: atualize o Apps Script (versão 3).' : ''};
 }
 /* horas disponíveis por máquina, para um filtro sobre {ano, mes, anoSem, sem (semana do bloco), cal (semana do calendário), data (dia do turno)} */
 function horasDisp(filtro){ var o={}; horasLista().forEach(function(h){ var wd=h.turno==='N'? K.ymd(K.segDe(h.data,0)+86400) : h.data, ws=K.periodo(K.segDe(wd,0)), p=K.periodo(K.segDe(h.data,0));
@@ -709,7 +737,7 @@ async function gerarPdf(ano, sem, resp, o){
     doc.text(rod, x0+W/2, 210-M, {align:'center'}) }
   doc.save(nome);
   if(resp && resp!==(A.cfg('kpi').responsavel||'') && S.admin){ try{ await A.put('config','kpi',Object.assign({}, A.clean(A.cfg('kpi')), {responsavel:resp})) }catch(e){} }
-  return {doc:doc, nome:nome, periodo:periodo, B:B};
+  return {doc:doc, nome:nome, periodo:periodo, B:B, o:o, sem:sem};
 }
 
 A.registerPrefix('kpi-obj=',{

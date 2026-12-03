@@ -190,7 +190,8 @@ var G={
        ['alert','Cores','Barras abaixo de 90% aparecem a vermelho.']]},
   'ind-qualidade':{s:'Tendências, Pareto e custos de qualidade',
     p:[['filter','Escolher','Separador FII, FIQ ou Fornecedores e o ano.'],
-       ['chart','Analisar','Por mês, Pareto de defeitos, setor e máquina de origem.'],
+       ['chart','Analisar','Por mês, Pareto de defeitos, setor, máquina de origem e causa raiz (6M). “Medida”: n.º de registos, folhas afetadas ou folhas rejeitadas.'],
+       ['check','Só as que contam','As FII só entram se forem para escolha (têm tempo de reprocessamento) ou se a rejeição passar a tolerância da encomenda: até 1 000 uds 10%, até 5 000 4%, até 10 000 3%, acima 2%. Na FII pode forçar “Conta para indicadores”: Sim ou Não.'],
        ['printer','PDF semanal','“Gerar PDF FII / FIQ”: escolha a semana e, se quiser, envie à mailing list.']]},
 
   /* ---------- Configuração ---------- */

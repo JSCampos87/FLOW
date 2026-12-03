@@ -12,42 +12,64 @@ function yoy(rows, dateFn, anos, val){ return anos.map(function(y,i){ return {na
 function ytd(rows, dateFn, ano){ var md=A.today().slice(4); return rows.filter(function(r){ var d=dateFn(r); return d.slice(0,4)===ano && (ano!==ANO || d.slice(4)<=md) }) }
 function delta(a,b){ if(!b) return ''; var p=(a-b)/b*100; return '<span style="color:'+(p>0?'var(--bad)':'var(--ok)')+'">'+(p>0?'▲ ':'▼ ')+fmt(Math.abs(p),0)+'%</span> vs mesmo período '+(+ANO-1) }
 function panel(t, sub, body, full){ return '<div class="panel"'+(full?' style="grid-column:1/-1"':'')+'><h2>'+t+'</h2>'+(sub?'<p class="small muted" style="margin:2px 0 8px">'+sub+'</p>':'<div style="height:8px"></div>')+body+'</div>' }
-function heat(rows, key, dateFn, ano, top){
-  var keys=cnt(rows.filter(function(r){return dateFn(r).slice(0,4)===ano}),key,top||12).map(function(x){return x.l}), mx=0, M={};
-  keys.forEach(function(k){ M[k]=MES.map(function(m,i){ var mm=ano+'-'+('0'+(i+1)).slice(-2); var n=rows.filter(function(r){ return ((typeof key==='function'?key(r):r[key])||'Sem indicação')===k && dateFn(r).slice(0,7)===mm }).length; mx=Math.max(mx,n); return n }) });
+function heat(rows, key, dateFn, ano, top, val){
+  var keys=cnt(rows.filter(function(r){return dateFn(r).slice(0,4)===ano}),key,top||12,val).map(function(x){return x.l}), mx=0, M={};
+  keys.forEach(function(k){ M[k]=MES.map(function(m,i){ var mm=ano+'-'+('0'+(i+1)).slice(-2); var n=Math.round(rows.filter(function(r){ return ((typeof key==='function'?key(r):r[key])||'Sem indicação')===k && dateFn(r).slice(0,7)===mm }).reduce(function(s,r){ return s+(val?(val(r)||0):1) },0)); mx=Math.max(mx,n); return n }) });
   if(!keys.length) return '<div class="cht-empty">Sem dados.</div>';
   return '<div class="tw"><table class="t"><thead><tr><th></th>'+MES.map(function(m){return '<th class="n">'+m+'</th>'}).join('')+'<th class="n">Total</th></tr></thead><tbody>'+keys.map(function(k){ var tot=M[k].reduce(function(s,x){return s+x},0);
-    return '<tr><td style="white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis"><b>'+esc(k)+'</b></td>'+M[k].map(function(n){ var a=mx?n/mx:0; return '<td class="n" style="background:rgba(42,120,214,'+(a*0.75).toFixed(2)+');color:'+(a>0.55?'#fff':'inherit')+'">'+(n||'')+'</td>' }).join('')+'<td class="n"><b>'+tot+'</b></td></tr>' }).join('')+'</tbody></table></div>';
+    return '<tr><td style="white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis"><b>'+esc(k)+'</b></td>'+M[k].map(function(n){ var a=mx?n/mx:0; return '<td class="n" style="background:rgba(42,120,214,'+(a*0.75).toFixed(2)+');color:'+(a>0.55?'#fff':'inherit')+'">'+(n?fmt(n,0):'')+'</td>' }).join('')+'<td class="n"><b>'+fmt(tot,0)+'</b></td></tr>' }).join('')+'</tbody></table></div>';
 }
 
 /* ---------- painel FII / FIQ ---------- */
+/* folhas: poses = unidades ÷ folhas rejeitadas da própria FII; senão a mediana das FII do mesmo MM (serve também para as FIQ) */
+var _po=null;
+function posesMM(){ var L=Q.incList(), k=L.length+"|"+(S._incStamp||0); if(_po&&_po.k===k) return _po.m; var g={};
+  L.forEach(function(i){ if(i.tipo==="FII" && i.mm && i.folhasRej>0 && i.qtdRejeitada>0) (g[i.mm]=g[i.mm]||[]).push(i.qtdRejeitada/i.folhasRej) });
+  var m={}; Object.keys(g).forEach(function(mm){ var v=g[mm].sort(function(a,b){return a-b}); m[mm]=v[Math.floor(v.length/2)] }); _po={k:k,m:m}; return m }
+function poses(i){ if(/^fl/i.test(i.unidade||"")) return 1; if(i.folhasRej>0 && i.qtdRejeitada>0) return i.qtdRejeitada/i.folhasRej; return posesMM()[i.mm]||null }
+function folhasRej(i){ if(i.folhasRej>0) return i.folhasRej; var p=poses(i); return i.qtdRejeitada>0 && p? i.qtdRejeitada/p : 0 }
+function folhasAf(i){ var p=poses(i); return i.qtdAfetada>0 && p? i.qtdAfetada/p : 0 }
+/* medida dos gráficos: n.º de registos, folhas afetadas ou folhas rejeitadas (sugestão de 03/12/2026) */
+var MEDIDAS={FII:[["n","N.º de FII"],["af","Folhas afetadas"],["rej","Folhas rejeitadas"]], FIQ:[["n","N.º de FIQ"],["rej","Folhas rejeitadas"]]};
 Q2.incDash=function(_rows, tipo, ano){
-  ano=ano||fv('qa',ANO)||ANO; var fs=fv('qs','');
-  var all=Q.incList().filter(function(i){ return i.tipo===tipo && (!fs||i.setorOrigem===fs) }), d=Q.incDate;
+  ano=ano||fv("qa",ANO)||ANO; var fs=fv("qs","");
+  /* FII: só as que contam para os indicadores (Excel do Tiago / tolerância da encomenda / escolha) */
+  var todas=Q.incList().filter(function(i){ return i.tipo===tipo && (!fs||i.setorOrigem===fs) }), all=todas.filter(Q.contaInd), d=Q.incDate;
+  var med=fv("qm","n"); if(!MEDIDAS[tipo].some(function(x){ return x[0]===med })) med="n";
+  var val=med==="af"? folhasAf : med==="rej"? folhasRej : null, un=med==="n"? tipo : "folhas", nomeMed=MEDIDAS[tipo].filter(function(x){ return x[0]===med })[0][1];
   var anos=Array.from(new Set(all.map(function(i){return d(i).slice(0,4)}))).filter(Boolean).sort().slice(-3);
   var cur=all.filter(function(i){return d(i).slice(0,4)===ano}), y1=ytd(all,d,ano), y0=ytd(all,d,String(+ano-1));
-  var custo=cur.reduce(function(s,i){return s+(i.custo||0)},0), horas=cur.reduce(function(s,i){return s+(i.tempoReproc||0)},0);
-  var head=tipo==='FII'? (function(){ var resp=cur.filter(function(i){return i.autoDetecao}), auto=resp.filter(function(i){return /^s/.test(i.autoDetecao)}).length;
-      return A.kpis([{v:fmt(cur.length,0),l:'FII em '+ano,s:ano===ANO?delta(y1.length,y0.length):''},{v:fmt(custo,0)+' €',l:'Custo de rejeição '+ano},{v:fmt(cur.reduce(function(s,i){return s+(i.qtdRejeitada||0)},0),0),l:'Unidades rejeitadas'},
-        {v:fmt(horas,0)+' h',l:'Horas de reprocessamento'},{v:resp.length?fmt(auto/resp.length*100,0)+'%':'–',l:'Detetadas pelo próprio operador',s:resp.length+' com resposta'}]) })()
-    : (function(){ var ab=cur.filter(function(i){return i.estado==='Aberta'||(['Em análise','Ação definida','Em implementação'].indexOf(i.estado)>=0)}).length, tr=cur.map(function(i){return i.tempoResposta}).filter(function(x){return x!=null&&x>=0}), rec=cur.filter(function(i){return i.recusada}).length;
-      return A.kpis([{v:cur.length,l:'FIQ em '+ano,s:ano===ANO?delta(y1.length,y0.length):''},{v:ab,l:'Em aberto',cls:ab?'warn':''},{v:fmt(custo,0)+' €',l:'Custo efetivo total'},
-        {v:tr.length?fmt(A.mean(tr),1)+' d':'–',l:'Tempo médio de resposta'},{v:cur.length?fmt(rec/cur.length*100,0)+'%':'–',l:'Reclamações recusadas'},{v:cur.filter(function(i){return i.impactoAlimentar==='Sim'}).length,l:'Com impacto alimentar'}]) })();
-  var g='<div class="grid2">'+
-    panel(tipo+' por mês','Comparação entre anos',Charts.bars({cats:MES,series:yoy(all,d,anos),unit:tipo}))+
-    panel('Custo por mês · '+ano,tipo==='FII'?'Custo da rejeição (€)':'Custo efetivo total (€)',Charts.bars({cats:MES,series:yoy(all,d,[ano],function(i){return i.custo}).map(function(s){s.color='var(--s7)';return s}),unit:'€',dec:0}))+
-    panel('Pareto de defeitos · '+ano,'Top 12, com % acumulada',Charts.hbars({rows:pareto(cur,'defeito',12),color:'var(--s1)'}))+
-    panel('Setor de origem · '+ano,'Onde o erro foi cometido',Charts.hbars({rows:cnt(cur,'setorOrigem',12),color:'var(--s3)'}))+
-    panel('Máquinas de origem · '+ano,'Top 15',Charts.hbars({rows:cnt(cur.filter(function(i){return i.maqOrigem}),'maqOrigem',15),color:'var(--s4)'}))+
-    panel('Clientes mais afetados · '+ano,'Top 10',Charts.hbars({rows:cnt(cur.filter(function(i){return i.cliente}),function(i){return i.cliente.slice(0,34)},10),color:'var(--s2)'}))+
-    (tipo==='FII'? panel('Ocorrências por operador · '+ano,'Top 10 — operador que cometeu o erro',Charts.hbars({rows:cnt(cur.filter(function(i){return i.opOrigem}),function(i){return i.opOrigem.split(',')[0].trim()},10),color:'var(--s5)'}))+
-        panel('Custo por defeito · '+ano,'€ — top 10',Charts.hbars({rows:cnt(cur,'defeito',10,function(i){return i.custo}),unit:'€',dec:0,color:'var(--s7)'}))
-      : panel('Tempo de resposta ao cliente','Dias, média mensal',Charts.line({series:anos.map(function(y,k){ return {name:y,color:['var(--s3)','var(--s2)','var(--s1)'][anos.length-1-k],pts:MES.map(function(m,i){ var mm=y+'-'+('0'+(i+1)).slice(-2); var v=all.filter(function(r){return d(r).slice(0,7)===mm&&r.tempoResposta!=null&&r.tempoResposta>=0}).map(function(r){return r.tempoResposta}); return {x:mm+'-15',y:A.mean(v)} })} }),unit:'dias',dec:1}))+
-        panel('Causa (6M) · '+ano,'',Charts.hbars({rows:cnt(cur,'m6'),color:'var(--s5)'})))+
-    panel('Setor × mês · '+ano,'N.º de '+tipo+' por setor de origem',heat(all,'setorOrigem',d,ano,12),true)+
-  '</div>';
-  return head+g;
+  var fora=todas.filter(function(i){ return d(i).slice(0,4)===ano && !Q.contaInd(i) }).length;
+  var soma=function(L,f){ return L.reduce(function(s,i){ return s+(f(i)||0) },0) };
+  var custo=soma(cur,function(i){return i.custo}), horas=soma(cur,function(i){return i.tempoReproc});
+  var head=tipo==="FII"? (function(){ var resp=cur.filter(function(i){return i.autoDetecao}), auto=resp.filter(function(i){return /^s/.test(i.autoDetecao)}).length;
+      return A.kpis([{v:fmt(cur.length,0),l:"FII em "+ano,s:(ano===ANO?delta(y1.length,y0.length)+" · ":"")+(fora? fora+" não contam (tolerância)" : "todas contam")},{v:fmt(custo,0)+" €",l:"Custo de rejeição "+ano},
+        {v:fmt(soma(cur,folhasAf),0),l:"Folhas afetadas",s:ano===ANO?delta(soma(y1,folhasAf),soma(y0,folhasAf)):""},{v:fmt(soma(cur,folhasRej),0),l:"Folhas rejeitadas",s:ano===ANO?delta(soma(y1,folhasRej),soma(y0,folhasRej)):""},
+        {v:fmt(horas,0)+" h",l:"Horas de reprocessamento"},{v:resp.length?fmt(auto/resp.length*100,0)+"%":"–",l:"Detetadas pelo próprio operador",s:resp.length+" com resposta"}]) })()
+    : (function(){ var ab=cur.filter(function(i){return i.estado==="Aberta"||(["Em análise","Ação definida","Em implementação"].indexOf(i.estado)>=0)}).length, tr=cur.map(function(i){return i.tempoResposta}).filter(function(x){return x!=null&&x>=0}), rec=cur.filter(function(i){return i.recusada}).length;
+      return A.kpis([{v:cur.length,l:"FIQ em "+ano,s:ano===ANO?delta(y1.length,y0.length):""},{v:ab,l:"Em aberto",cls:ab?"warn":""},{v:fmt(custo,0)+" €",l:"Custo efetivo total"},
+        {v:fmt(soma(cur,folhasRej),0),l:"Folhas rejeitadas",s:ano===ANO?delta(soma(y1,folhasRej),soma(y0,folhasRej)):""},
+        {v:tr.length?fmt(A.mean(tr),1)+" d":"–",l:"Tempo médio de resposta"},{v:cur.length?fmt(rec/cur.length*100,0)+"%":"–",l:"Reclamações recusadas"},{v:cur.filter(function(i){return i.impactoAlimentar==="Sim"}).length,l:"Com impacto alimentar"}]) })();
+  var sel="<div class=\"filters\"><label class=\"small muted\" style=\"display:flex;gap:6px;align-items:center\">Medida <select data-f=\"qm\">"+selOpts(MEDIDAS[tipo],med)+"</select></label>"+
+    (med!=="n"? "<span class=\"small muted\">Folhas = unidades ÷ poses (da própria "+tipo+" ou das FII do mesmo MM)"+(tipo==="FIQ"? "; FIQ sem MM conhecido ficam de fora" : "")+".</span>" : "")+"</div>";
+  var g="<div class=\"grid2\">"+
+    panel(nomeMed+" por mês","Comparação entre anos",Charts.bars({cats:MES,series:yoy(all,d,anos,val),unit:un,dec:0}))+
+    (tipo==="FIQ" && med==="n"? panel("Folhas rejeitadas por mês","Comparação entre anos",Charts.bars({cats:MES,series:yoy(all,d,anos,folhasRej),unit:"folhas",dec:0})) : "")+
+    panel("Custo por mês · "+ano,tipo==="FII"?"Custo da rejeição (€)":"Custo efetivo total (€)",Charts.bars({cats:MES,series:yoy(all,d,[ano],function(i){return i.custo}).map(function(s){s.color="var(--s7)";return s}),unit:"€",dec:0}))+
+    panel("Pareto de defeitos · "+ano,nomeMed+" · top 12, com % acumulada",Charts.hbars({rows:pareto(cur,"defeito",12,val),color:"var(--s1)",unit:val?"folhas":"",dec:0}))+
+    panel("Setor de origem · "+ano,"Onde o erro foi cometido · "+nomeMed,Charts.hbars({rows:cnt(cur,"setorOrigem",12,val),color:"var(--s3)",unit:val?"folhas":"",dec:0}))+
+    panel("Máquinas de origem · "+ano,nomeMed+" · top 15",Charts.hbars({rows:cnt(cur.filter(function(i){return i.maqOrigem}),"maqOrigem",15,val),color:"var(--s4)",unit:val?"folhas":"",dec:0}))+
+    panel("Clientes mais afetados · "+ano,nomeMed+" · top 10",Charts.hbars({rows:cnt(cur.filter(function(i){return i.cliente}),function(i){return i.cliente.slice(0,34)},10,val),color:"var(--s2)",unit:val?"folhas":"",dec:0}))+
+    (tipo==="FII"? panel("Ocorrências por operador · "+ano,nomeMed+" · top 10 — operador que cometeu o erro",Charts.hbars({rows:cnt(cur.filter(function(i){return i.opOrigem}),function(i){return i.opOrigem.split(",")[0].trim()},10,val),color:"var(--s5)",unit:val?"folhas":"",dec:0}))+
+        panel("Causa raiz (6M) · "+ano,nomeMed+(cur.some(function(i){return i.m6})?"":" · ainda sem FII com o tipo de causa raiz"),Charts.hbars({rows:cnt(cur.filter(function(i){return i.m6}),"m6",0,val),color:"var(--s6)",unit:val?"folhas":"",dec:0}))+
+        panel("Custo por defeito · "+ano,"€ — top 10",Charts.hbars({rows:cnt(cur,"defeito",10,function(i){return i.custo}),unit:"€",dec:0,color:"var(--s7)"}))
+      : panel("Tempo de resposta ao cliente","Dias, média mensal",Charts.line({series:anos.map(function(y,k){ return {name:y,color:["var(--s3)","var(--s2)","var(--s1)"][anos.length-1-k],pts:MES.map(function(m,i){ var mm=y+"-"+("0"+(i+1)).slice(-2); var v=all.filter(function(r){return d(r).slice(0,7)===mm&&r.tempoResposta!=null&&r.tempoResposta>=0}).map(function(r){return r.tempoResposta}); return {x:mm+"-15",y:A.mean(v)} })} }),unit:"dias",dec:1}))+
+        panel("Causa (6M) · "+ano,nomeMed,Charts.hbars({rows:cnt(cur,"m6",0,val),color:"var(--s5)",unit:val?"folhas":"",dec:0})))+
+    panel("Setor × mês · "+ano,nomeMed+" por setor de origem",heat(all,"setorOrigem",d,ano,12,val),true)+
+  "</div>";
+  return sel+head+g;
 };
+Q2.folhasRej=folhasRej; Q2.folhasAf=folhasAf;
 
 /* =============== RECLAMAÇÕES A FORNECEDORES =============== */
 var NC=['Atraso na entrega','Contaminação','Deficiente acondiconamento','Difere da especificação - afecta a produção','Difere da especificação - não afecta a produção','Difere da especificação - Reclamação de cliente','Diferença de quantidade','Produto danificado - afecta a produção','Produto danificado - reclamação do cliente','Produto danificado -não  afecta a produção','Produto danificado no transporte - afecta a produção','Produto danificado no transporte - Reclamação de cliente','Produto trocado'];

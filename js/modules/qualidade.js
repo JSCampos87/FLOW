@@ -63,13 +63,16 @@ function incForm(v, tipo){
   if(!fiq) F.push({k:'autoDetecao',l:'Detetado pelo próprio operador?',t:'select',o:[['sim','Sim'],['não','Não']]});
   F=F.concat([{t:'sep',l:'Impacto'},
       {k:'qtdAfetada',l:fiq?'Quantidade entregue / afetada':'Quantidade afetada',t:'number'},
+      fiq? null : {k:'qtdPedido',l:'Quantidade da encomenda (OF)',t:'number',help:'Para a tolerância: a FII só conta nos indicadores se a rejeição passar a tolerância da encomenda (ou se for para escolha)'},
       {k:'qtdRejeitada',l:'Quantidade rejeitada',t:'number'},
       {k:'unidade',l:'Unidade',t:'select',o:['CXS','FLS','UN','KG','paletes']},
       {k:'devolucao',l:'Houve devolução',t:'check'},
       {k:'qtdDevolvida',l:'Quantidade devolvida',t:'number'},
       {k:'tempoReproc',l:'Tempo de reprocessamento (h)',t:'number'},
-      {k:'custo',l:fiq?'Custo efetivo total (€)':'Custo da rejeição (€)',t:'number'}]);
+      {k:'custo',l:fiq?'Custo efetivo total (€)':'Custo da rejeição (€)',t:'number'}].filter(Boolean));
   if(fiq) F=F.concat([{k:'stock',l:'Stock',t:'number'},{k:'impactoAlimentar',l:'Impacto alimentar',t:'select',o:['Não','Sim']},{k:'m6',l:'Causa (6M)',t:'select',o:M6}]);
+  /* FII: tipo de causa raiz (6M) e se conta para os indicadores (sugestões de 03/12/2026) */
+  else F=F.concat([{k:'m6',l:'Tipo de causa raiz (6M)',t:'select',o:M6},{k:'contaInd',l:'Conta para indicadores',t:'select',o:[['','Automático (tolerância / escolha)'],['sim','Sim'],['nao','Não']]}]);
   F=F.concat([{t:'sep',l:'Análise e ação'},
       {k:'descricao',l:fiq?'Razão da reclamação':'Descrição',t:'textarea',req:1},
       {k:'causa',l:fiq?'Causa raiz':'Causa',t:'textarea',rows:2}]);
@@ -150,7 +153,7 @@ function incDetalhe(id){
     row(fiq?'Data da reclamação':'Data',fdate(fiq?i.dataReclamacao:i.dataIncidencia))+(fiq?row('Data de entrega',i.dataEntrega&&fdate(i.dataEntrega))+row('Tempo de resposta',i.tempoResposta!=null?i.tempoResposta+' dias':''):'')+
     row('Defeito',i.defeito)+row('Pormenor',i.defeitoDet)+row('Setor de origem',i.setorOrigem)+row('Máquina',i.maqOrigem)+row('Operador(es)',i.opOrigem)+row('Detetado por',[i.setorDetetado,i.maqDetetou,i.opDetetou].filter(Boolean).join(' · '))+
     (i.autoDetecao?row('Detetado pelo próprio operador',i.autoDetecao):'')+row('Qtd afetada',i.qtdAfetada!=null?fmt(i.qtdAfetada,0)+' '+(i.unidade||''):'')+row('Qtd rejeitada',i.qtdRejeitada!=null?fmt(i.qtdRejeitada,0)+' '+(i.unidade||''):'')+
-    row('Devolução',i.qtdDevolvida?fmt(i.qtdDevolvida,0):'')+row('Reprocessamento',i.tempoReproc!=null?fmt(i.tempoReproc,1)+' h':'')+row('Custo',i.custo!=null?fmt(i.custo,2)+' €':'')+(fiq?row('6M',i.m6)+row('Impacto alimentar',i.impactoAlimentar):'')+
+    row('Devolução',i.qtdDevolvida?fmt(i.qtdDevolvida,0):'')+row('Reprocessamento',i.tempoReproc!=null?fmt(i.tempoReproc,1)+' h':'')+(fiq?'':row('Encomenda (OF)',i.qtdPedido?fmt(i.qtdPedido,0):'')+row('Causa raiz (6M)',i.m6||'')+row('Conta para indicadores',contaInd(i)?'Sim'+(i.contaInd==='sim'||i.contaInd===true?'':i.tempoReproc>0?' (foi para escolha)':i.qtdPedido?' (passa a tolerância de '+fmt(tolEnc(i.qtdPedido)*100,0)+'%)':''):'Não'+(i.contaInd==='nao'||i.contaInd===false?'':' (dentro da tolerância de '+fmt(tolEnc(i.qtdPedido)*100,0)+'%)')))+row('Custo',i.custo!=null?fmt(i.custo,2)+' €':'')+(fiq?row('6M',i.m6)+row('Impacto alimentar',i.impactoAlimentar):'')+
     (i.descricao?'<div class="full"><dt>Descrição</dt><dd>'+esc(i.descricao)+'</dd></div>':'')+(i.causa?'<div class="full"><dt>Causa</dt><dd>'+esc(i.causa)+'</dd></div>':'')+
     (i.acao?'<div class="full"><dt>Ação</dt><dd>'+esc(i.acao)+'</dd></div>':'')+(i.observacoes?'<div class="full"><dt>Observações</dt><dd>'+esc(i.observacoes)+'</dd></div>':'')+'</dl>'+
     '<div class="foot">'+(i.historico&&!i.alteradoEm?'<span class="small muted" style="margin-right:auto">Importado do ficheiro histórico</span>':'')+'<button class="btn" id="iX">Fechar</button><button class="btn" id="iP">Imprimir folha de rosto</button>'+edBotoes(i,'i')+'</div>',
@@ -160,6 +163,16 @@ function incDetalhe(id){
 /* ---------- edição só enquanto não está fechada ----------
    Os dados vão-se completando durante a análise; depois de "Fechada" o registo fica só de leitura.
    Quem tem o perfil Qualidade (ou é editor) pode reabrir — volta a "Em análise" (FII/FIQ) ou "Aberta" (fornecedores) e perde a data de fecho. */
+/* FII que contam para os indicadores (Excel do Tiago, coluna "Conta para indicadores"; tabela da Pilar):
+   - escolha (tem tempo de reprocessamento): conta sempre;
+   - senão conta se a quantidade rejeitada passar a tolerância da encomenda: até 1 000 uds 10%, até 5 000 4%, até 10 000 3%, acima 2%;
+   - sem quantidade da encomenda: conta. A coluna do Excel ou a escolha no formulário (Sim/Não) prevalecem. */
+function tolEnc(q){ return q<=1000? 0.10 : q<=5000? 0.04 : q<=10000? 0.03 : 0.02 }
+function contaInd(i){ if(!i || i.tipo!=='FII') return true; var c=i.contaInd;
+  if(c===true || c==='sim') return true; if(c===false || c==='nao') return false;
+  if(i.tempoReproc>0) return true;
+  if(i.qtdPedido>0 && i.qtdRejeitada!=null) return i.qtdRejeitada > tolEnc(i.qtdPedido)*i.qtdPedido;
+  return true }
 function fechada(r){ return r && r.estado==='Fechada' }
 function edBotoes(r, p){
   if(!fechada(r)) return '<button class="btn primary" id="'+p+'E">Editar</button>';
@@ -241,6 +254,10 @@ var X={
 };
 function parseFII(rows){
   var out=[];
+  /* colunas procuradas pelo nome do cabeçalho: "Conta para indicadores" (Sim/Não) e a quantidade da encomenda, se existir */
+  var H=(rows[0]||[]).map(function(h){ return String(h==null?'':h).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'') }),
+    cCI=H.findIndex(function(h){ return /conta.*indicador/.test(h) }), cPed=H.findIndex(function(h){ return /pedid|encomend|qtd.*(of|ordem)|quantidade.*(of|ordem)/.test(h) });
+  var simNao=function(v){ var s=String(v==null?'':v).trim().toLowerCase(); if(!s) return null; if(/^(s|sim|x|1|true|yes|y)/.test(s)) return true; if(/^(n|nao|não|0|false|no)/.test(s)) return false; return null };
   rows.forEach(function(r,i){ if(i===0 || !(r[1]||r[2])) return;
     var ano=r[37] || (X.isD(r[5])? new Date(r[5].getTime()+12*3600e3).getFullYear() : null);
     var ops=[r[25],r[26],r[27]].map(X.s).filter(Boolean), tr=X.n(r[15]);
@@ -250,6 +267,8 @@ function parseFII(rows){
       autoDetecao:X.auto(r[43],r[19]),qtdAfetada:X.n(r[9]),qtdRejeitada:X.n(r[10]),unidade:X.s(r[11]),folhasRej:X.n(r[39]),
       tempoReproc:tr? Math.round(tr/60*100)/100 : null,tipoReproc:['N/A',''].indexOf(X.s(r[16]))<0? X.s(r[16]) : '',causa:X.s(r[13]),acao:X.s(r[14]),observacoes:X.s(r[20]),
       cortante:X.s(r[33]),custo:X.r2(r[49]),m2Rej:X.r2(r[47]),dataFecho:X.d(r[45]),estado:X.d(r[45])?'Fechada':'Registada',historico:1});
+    if(cCI>=0){ var ci=simNao(r[cCI]); if(ci!=null) o.contaInd=ci }
+    if(cPed>=0){ var qp=X.n(r[cPed]); if(qp>0) o.qtdPedido=qp }
     var di=o.dataIncidencia;
     if(ano && (!di || Math.abs(+di.slice(0,4)-(+ano))>1)){
       var mes=(typeof r[36]==='number' && r[36]>=1 && r[36]<=12)? Math.trunc(r[36]) : 1, mm=(mes<10?'0':'')+mes;
@@ -586,5 +605,5 @@ Q2.cartCorpo=cartCorpo; Q2.cartBind=cartBind; Q2.cartForm=function(v){ cartForm(
 /* a ferramenta passou para o Laboratório: links antigos (#cartolina) vão para lá */
 A.register('cartolina',{ html:function(){ setTimeout(function(){ location.replace('#laboratorio') },0); return '' }, bind:function(){} });
 Q2.numVis=numVis;
-window.Qualidade={ numVis:numVis, incForm:incForm, incDetalhe:incDetalhe, incStats:incStats, veredicto:veredicto, incList:incList, incDate:incDate, setores:setores, estPill:estPill, tipoPill:tipoPill };
+window.Qualidade={ contaInd:contaInd, tolEnc:tolEnc, numVis:numVis, incForm:incForm, incDetalhe:incDetalhe, incStats:incStats, veredicto:veredicto, incList:incList, incDate:incDate, setores:setores, estPill:estPill, tipoPill:tipoPill };
 })();

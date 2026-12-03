@@ -75,7 +75,8 @@ async function recalcular(wk, evs, prox){
   var tudo=ordenar(evs.concat(fronteira(prox))), corr=corrSemana(wk), F=K.factos(tudo, corr), V=K.validar(tudo, corr, horasLista(), opc(wk)), pend=V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }), nAv=V.filter(function(o){ return o.estado==='pendente' && o.nivel==='aviso' }).length;
   var reg={}, af={}; pend.forEach(function(o){ reg[o.regra]=(reg[o.regra]||0)+1; (o.afeta||[]).forEach(function(a){ af[a]=1 }) });
   var v=new Date().toISOString(), txt=facComp(F), ix=idxDe(wk)||{};
-  if(ix.hist){ reg={}; af={}; pend=[] }
+  /* HIST: marcadas nesta sessão (o índice da base pode ainda não ter chegado) */
+  if(ix.hist || HIST[wk]){ ix=Object.assign({}, ix, {hist:true}); reg={}; af={}; pend=[] }
   await gravarGrande('kpi_fac', wk, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v}, await gzB64(txt));
   await A.put('kpi_idx', wk, Object.assign({}, A.clean(ix), {ano:+wk.slice(0,4), sem:+wk.slice(6), v:v, vEv:ix.vEv||v, nEv:evs.length, nFac:F.length, pend:pend.length, avisos:nAv, regras:reg, afeta:Object.keys(af),
     ini:evs.length? K.ymd(evs.reduce(function(m,e){ return Math.min(m,e.s) }, Infinity)) : '', fim:evs.length? K.ymd(evs.reduce(function(m,e){ return Math.max(m,e.s) }, 0)) : ''}));
@@ -223,16 +224,18 @@ function resumoImport(I){
       {l:'Retirados',n:1,v:function(x){ return fmt(x.c.desaparecidos.length,0) }},{l:'Correções afetadas',n:1,v:function(x){ return x.c.corrAfetadas.length? '<b class="bad">'+x.c.corrAfetadas.length+'</b>' : '0' }}]);
 }
 function fdt(d){ return d? d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4) : '–' }
+var HIST={};   /* semanas de histórico gravadas nesta sessão */
 async function gravarImport(I, out){
   var wks=Object.keys(I.W).sort(), ok=[], tot={pend:0};
   for(var i=0;i<wks.length;i++){ var wk=wks[i]; out('A guardar '+wk+' ('+(i+1)+'/'+wks.length+')…');
     var vEv=await gravarEventos(wk, I.W[wk].juntos), ix=idxDe(wk);
     /* histórico da BD tratada (.json.gz de scripts/kpi_preparar.mjs): semana já fechada no relatório oficial, as ocorrências não ficam pendentes */
-    await A.put('kpi_idx', wk, Object.assign({}, ix? A.clean(ix) : {}, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:vEv, vEv:vEv, hist:I.folha==='(preparado)'})); ok.push(wk) }
+    var hi=I.folha==='(preparado)'; if(hi) HIST[wk]=1; else delete HIST[wk];
+    await A.put('kpi_idx', wk, Object.assign({}, ix? A.clean(ix) : {}, {ano:+wk.slice(0,4), sem:+wk.slice(6), v:vEv, vEv:vEv, hist:hi})); ok.push(wk) }
   /* recalcular as semanas importadas e a anterior (o último segmento dela fecha-se com o primeiro desta) */
   var alvo=wks.slice(); var a=wkAnt(wks[0]); if(a && alvo.indexOf(a)<0) alvo.unshift(a);
   for(i=0;i<alvo.length;i++){ out('A calcular '+alvo[i]+'…'); var sw=wkSeg(alvo[i]), r=await recalcular(alvo[i], I.W[alvo[i]]? I.W[alvo[i]].juntos : undefined, sw? (I.W[sw]? I.W[sw].juntos : await eventosSemana(sw)) : []);
-    if(!(idxDe(alvo[i])||{}).hist) tot.pend+=r.V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }).length }
+    if(!(idxDe(alvo[i])||{}).hist && !HIST[alvo[i]]) tot.pend+=r.V.filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }).length }
   var t={novos:0,alt:0,ig:0,rem:0,ca:0}; wks.forEach(function(w){ var c=I.W[w].cmp; t.novos+=c.novos.length; t.alt+=c.alterados.length; t.ig+=c.iguais; t.rem+=c.desaparecidos.length; t.ca+=c.corrAfetadas.length });
   await A.add('kpi_imp',{ficheiro:I.nome, folha:I.folha, linhas:I.linhas, ini:I.ini, fim:I.fim, semanas:wks, novos:t.novos, alterados:t.alt, iguais:t.ig, retirados:t.rem, corrAfetadas:t.ca, pendentes:tot.pend, por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso()});
   return {wks:wks, pend:tot.pend};
@@ -306,13 +309,13 @@ function janelaImport(f, depois){
     prepararImport(f, out).then(function(I){ IMP=I; out(I.nome+' · folha "'+I.folha+'"'); $('kiR').innerHTML=resumoImport(I); $('kiOk').disabled=false })
       .catch(function(e){ out(''); $('kiE').textContent=e&&e.message? e.message : 'Não foi possível ler o ficheiro.' });
     $('kiOk').onclick=async function(){ var b=this; b.disabled=true; $('kiX').disabled=true;
-      try{ var feito=IMP, r=await gravarImport(IMP, out); IMP=null; if(depois) try{ await depois(feito) }catch(e){} A.closeModal(); OC.wks=r.wks; OC.est='pendente'; S.tabs.kpiS='oc'; S.route!=='kpi-sap'? (location.hash='#kpi-sap') : A.render();
-        if(r.pend) setTimeout(function(){ janelaValidacao(r.wks) }, 300); else A.toast('Importação guardada. Sem incongruências.') }
+      try{ var feito=IMP, r=await gravarImport(IMP, out); IMP=null; if(depois) try{ await depois(feito) }catch(e){} A.closeModal(); OC.wks=r.wks.filter(function(w){ return !HIST[w] }); if(!OC.wks.length) OC.wks=null; OC.est='pendente'; S.tabs.kpiS='oc'; S.route!=='kpi-sap'? (location.hash='#kpi-sap') : A.render();
+        if(r.pend) setTimeout(function(){ janelaValidacao(r.wks) }, 300); else A.toast(r.wks.every(function(w){ return HIST[w] })? 'Histórico importado: '+r.wks.length+' semanas (já corrigidas na BD).' : 'Importação guardada. Sem incongruências.') }
       catch(e){ $('kiE').textContent=e&&e.user? e.message : 'Não foi possível guardar: '+(e&&e.message||''); b.disabled=false; $('kiX').disabled=false } };
   });
 }
 /* janela de validação depois de importar: lista das ocorrências pendentes, cada uma com "Corrigir" */
-async function janelaValidacao(wks){ var V=[]; for(var i=0;i<wks.length;i++) V=V.concat((MEM.val[wks[i]]||await validarSemana(wks[i])).filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }));
+async function janelaValidacao(wks){ var V=[]; wks=wks.filter(function(w){ return !HIST[w] && !(idxDe(w)||{}).hist }); for(var i=0;i<wks.length;i++) V=V.concat((MEM.val[wks[i]]||await validarSemana(wks[i])).filter(function(o){ return o.estado==='pendente' && o.nivel!=='aviso' }));
   if(!V.length) return;
   A.showModal('<h2>Há '+V.length+' incongruência'+(V.length>1?'s':'')+' para validar</h2><p class="muted" style="margin:0">Enquanto não forem resolvidas, os indicadores destas semanas ficam marcados como <b>provisórios</b>. Corrija aqui ou mais tarde em Ocorrências.</p>'+
     '<div class="kv-lista">'+V.slice(0,60).map(ocCartao).join('')+'</div>'+(V.length>60?'<p class="small muted">E mais '+(V.length-60)+'. Veja todas em Ocorrências.</p>':'')+

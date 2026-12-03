@@ -245,6 +245,8 @@ regra({id:'fim-turno', nome:'Registo aberto (sem fim de turno)', afeta:['Horas t
            se não cobre nenhum turno inteiro passa a AVARIA, o tempo conta (W20). */
       var parar=e.ev==='02' && e.mot, fds=fimEf!=null && fimDeSemana(e.s, fimEf), tp=TIPO_MOT[e.mot];
       var avaria=parar && tp===7 && fimEf!=null && !auto && !fds, micro=parar && e.mot==='Z024' && fimEf!=null && !auto && !fds && longo && !cobreTurno(e.s, fimEf), grave=(auto || longo) && !avaria;
+      /* manutenção diária de 4 h ou mais que passa o fim do turno: na BD passa a "Fim de turno" (W35 BMASTER). Com 2–3 h no fim da noite a BD deixa ficar (W25 IOBOX) */
+      if(parar && e.mot==='Z017' && g.dur>=4) grave=true;
       var o={k:e.k, nivel:grave? 'corrigir' : 'aviso', valor:fimEf==null? 'sem fim' : ymd(fimEf)+' '+hm(fimEf), valorNum:fimEf,
         motivo:(EV_NOME[e.ev]||e.evNome)+(e.motNome?' · '+e.motNome:'')+' às '+hm(e.s)+(auto? ' ficou aberto até o SAP o fechar com "Interrupção automática" às '+hm(fimEf)+' ('+fmtH(g.dur)+' contadas).' :
           fimEf==null? ' sem evento seguinte: o tempo fica a zero.' : ' sem fecho: o tempo corre até '+ymd(fimEf)+' '+hm(fimEf)+' ('+fmtH(g.dur)+' contadas).')};
@@ -334,6 +336,8 @@ regra({id:'paragem-longa', nome:'Paragem longa com motivo de paragem curta', niv
     /* 6 h ou mais até ao fim do turno (o arranque seguinte é na última meia hora): na BD passa a "Fim de turno" (aprendido na W10);
        mais curtas ficam como estão (W05 IOBOX 1h20, W30 B104 3h21) */
     if(g.dur>=6 && g.nx.s>=L.fim-1800) return {k:e.k, nivel:'corrigir', campo:'motivo', valor:e.motNome, motivo:e.motNome+' de '+fmtH(g.dur)+' às '+hm(e.s)+', até ao fim do turno.', acao:'A máquina ficou parada até ao fim do turno: na BD o motivo passa a "Fim de turno" (o tempo deixa de contar).', sugestao:'Z006', sugestaoTxt:'motivo "Fim de turno"'};
+    /* manutenção diária de 2 h ou mais dentro do turno: foi uma manutenção a sério, na BD passa a "Manutenção" (W40, W45 B142) */
+    if(e.mot==='Z017' && g.dur>=2) return {k:e.k, nivel:'corrigir', campo:'motivo', valor:e.motNome, motivo:e.motNome+' de '+fmtH(g.dur)+' às '+hm(e.s)+'.', acao:'A manutenção diária é curta: uma de '+fmtH(g.dur)+' foi manutenção a sério. Na BD o motivo passa a "Manutenção" (o tempo sai das horas trabalhadas).', sugestao:'Z001', sugestaoTxt:'motivo "Manutenção"'};
     return {k:e.k, campo:'motivo', valor:e.motNome, motivo:e.motNome+' de '+fmtH(g.dur)+' às '+hm(e.s)+'.', acao:'Confirmar o motivo: uma paragem tão longa costuma ser avaria'+(e.mot==='Z061'?' ou setup':'')+'.', sugestao:null} }) } });
 /* R8 · turno sem refeição registada: desligada (a BD não corrige; ver comparação W46–W47). Liga-se em config/kpi.regras */
 regra({id:'refeicao-em-falta', nome:'Refeição não registada', ativo:false, nivel:'aviso', afeta:['Horas trabalhadas','Uptime','Velocidade'],

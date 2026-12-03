@@ -207,6 +207,9 @@ Desvio das horas trabalhadas (soma por máquina) contra a BD tratada: SAP cru �
 | W20 | 10,6% | 1,3% |
 | W25 | 5,1% | 2,1% (B142: a BD manteve uma microparagem de 22 h) |
 | W30 | 10,3% | 1,1% |
+| W35 | 11,9% | 1,3% |
+| W40 | 6,7% | 3,3% (XL105: a BD estendeu uma avaria até sexta 22:00, ver abaixo) |
+| W45 | 4,8% | 0,3% |
 | W46 | 2,6% | 0,4% |
 | W47 | 7,2% | 0,6% |
 
@@ -215,13 +218,16 @@ Regras afinadas (2026-12-03):
 - fim-turno, avaria longa num dia normal: só aviso (a BD mantém a avaria e só a parte nas trocas de turno).
 - fim-turno, microparagem longa: se cobre um turno inteiro → "Fim de turno"; se não → "AVARIA" (o tempo conta).
 - fim-turno, Preparação/Iniciar aberto: fecha à hora da última palete/terminar antes do registo seguinte; se não houver, à hora do próprio registo.
+- fim-turno e paragem-longa, manutenção diária (Z017) longa (W35–W45): com 4 h ou mais e a passar o fim do turno → "Fim de turno"; com 2 h ou mais dentro do turno → "Manutenção" (Z001). Com 2–3 h no fim da noite a BD deixa ficar (W25 IOBOX).
 - paragem-longa: microparagem, manutenção diária ou fim de OF com 6 h ou mais até à última meia hora do turno → "Fim de turno". Mais curtas ficam como estão.
 
-- palete-unidades (nova): na B106 (regista sempre em folhas) as paletes com unidade UN foram registadas em unidades → dividir pelo n.º de poses (sugerido pelo consumo da OF, se registado). W05: 7 paletes, ÷4. Sem falsos alarmes nas outras 7 semanas.
+- palete-unidades (nova): na B106 (regista sempre em folhas) as paletes com unidade UN foram registadas em unidades → dividir pelo n.º de poses (sugerido pelo consumo da OF, se registado). W05: 7 paletes, ÷4. Sem falsos alarmes nas outras 10 semanas.
 
 Desvio da tiragem (soma por máquina) com as sugestões: 0,1–0,8% por semana (cru: 0,4–4,0%).
 
 Ainda sem regra (a BD corrige à mão):
 - Avaria de vários dias: a BD reparte-a pelos turnos e tira as horas em que a fábrica não trabalha; o FLOW conta o tempo todo no turno em que começou.
 - Manutenção que a BD passa a AVARIA (Pasaban W30): um só caso, sem padrão.
+- Máquina avariada até ao fim da semana (XL105 W40): "Interrupção da ordem fabrico" logo a seguir a uma AVARIA de 7 h passou a AVARIA, a Preparação aberta de uma OF 400xxxx foi apagada e a avaria ficou até sexta 22:00 (+28,6 h). Um só caso.
+- Preparação aberta pouco mais de 8 h até ao fim do turno (B104 W35, 8 h 02): a BD manteve-a; o FLOW sugere fechá-la (conta 0 h).
 - Ordem das linhas "Remover palete origem" no mesmo segundo e nomes de clientes/cortantes: mudam na BD mas não afetam os indicadores.

@@ -273,6 +273,8 @@ function jobCard(j, multi){
 var PX=320, MINH=30;
 function segsDe(c, byK){ var acc=0; return (c.jobs||[]).map(function(k){ var j=byK[k]; if(!j) return null; var t=tN(j,c.n)||0, x={j:j,t:t,ini:acc,fim:acc+t}; acc+=t; return x }).filter(Boolean) }
 function crewHtml(tid, c, byK, capT){
+  /* OF finalizadas saem da pilha (o tempo da equipa fica livre) e ficam numa etiqueta por baixo, para reabrir */
+  var feitas=(c.jobs||[]).filter(function(k){ return byK[k] && byK[k].fin }); c=Object.assign({}, c, {jobs:(c.jobs||[]).filter(function(k){ return feitas.indexOf(k)<0 })});
   var cap=capC(c,capT), segs=segsDe(c,byK), ppm=PX/capT, tot=segs.length? segs[segs.length-1].fim : 0, accPx=0, capPx=null;
   var blocks=segs.map(function(x){ var h=Math.max(MINH, x.t*ppm), late=x.fim>cap;
     if(capPx==null && x.fim>=cap) capPx=accPx+(x.t? (cap-x.ini)/x.t*h : 0); accPx+=h;
@@ -288,7 +290,8 @@ function crewHtml(tid, c, byK, capT){
       '<button class="eb-h'+(cap<capT?' parcial':'')+'" data-crewh="'+tid+'|'+esc(c.id)+'" title="Horas desta equipa no setor (toque para mudar)">'+hm(cap)+'</button>'+
       '<button class="eb-x" data-delcrew="'+tid+'|'+esc(c.id)+'" title="Tirar equipa">×</button></div>'+
     '<div class="eb-stack" style="height:'+Math.ceil(Math.max(capPx,accPx)+12)+'px">'+blocks+'<span class="cap" style="bottom:'+capPx.toFixed(1)+'px"></span></div>'+
-    '<div class="small mono" style="color:'+(pct>100?'var(--bad)':pct>85?'var(--warn)':'var(--muted)')+'">'+hm(tot)+' · '+fmt(pct,0)+'%</div></div>';
+    '<div class="small mono" style="color:'+(pct>100?'var(--bad)':pct>85?'var(--warn)':'var(--muted)')+'">'+hm(tot)+' · '+fmt(pct,0)+'%</div>'+
+    (feitas.length? '<div class="eb-feitas">'+feitas.map(function(k){ return '<button type="button" class="eb-feita" data-unjob="'+esc(k)+'" data-ini="0" data-fim="0" title="Concluída. Clique para reabrir.">✓ '+esc(ofDe(byK[k]))+'</button>' }).join('')+'</div>' : '')+'</div>';
 }
 /* barra global de cumprimento: entregas que acabam dentro do turno / em atraso / por atribuir */
 function cumprimento(js, turnos, byK, cap){
@@ -515,7 +518,12 @@ A.register('cargas',{
       r.querySelectorAll('[data-delcrew]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var p=b.dataset.delcrew.split('|'), T=turnosDe(E.plano); T[p[0]]=T[p[0]].filter(function(c){return c.id!==p[1]}); save(T) } });
       r.querySelectorAll('[data-unjob]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var j=E.byK[b.dataset.unjob]; if(j) ofMenu(j) } });
       /* marcar OF concretizada com um clique (o supervisor "pisca" o que foi feito): alimenta os indicadores do embalamento */
-      r.querySelectorAll('[data-ck]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var j=E.byK[b.dataset.ck]; if(j) verificarForm(E, j, function(feito){ save(turnosDe(E.plano), {feito:feito}) }) } });
+      r.querySelectorAll('[data-ck]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var j=E.byK[b.dataset.ck]; if(j) verificarForm(E, j, function(feito){
+        /* quantidade verificada = quantidade total: a OF fica concluída e sai da pilha */
+        var v=feito[j.k], fin=Object.assign({},E.X.fin||{}), tot=j.r.qtd||0;
+        if(v && tot && v.q>=tot && !fin[j.k]){ fin[j.k]={em:A.nowIso(), por:S.uid||'', dia:E.data, auto:true}; saveX({fin:fin}); A.toast(ofDe(j)+' concluída: sai da pilha.') }
+        else if(fin[j.k] && fin[j.k].auto && !(v && v.q>=tot)){ delete fin[j.k]; saveX({fin:fin}) }
+        save(turnosDe(E.plano), {feito:feito}) }) } });
       if($('ebSug')) $('ebSug').onclick=function(){ var T=distribuir(E.js,turnosDe(E.plano),E.cap,E.FIN); if(!T){ A.toast('Arraste primeiro as equipas (1, 2 ou 4 pessoas) para os turnos.'); return } save(T,{auto:true}); A.toast('Distribuição sugerida — ajuste à mão se precisar.') };
       if($('ebClr')) $('ebClr').onclick=function(){ var T=turnosDe(E.plano), tirados=[]; TURNOS.forEach(function(x){ T[x[0]].forEach(function(c){ (c.jobs||[]).forEach(function(k){ if(!E.FIN[k]) tirados.push(k) }); c.jobs=(c.jobs||[]).filter(function(k){ return E.FIN[k] }) }) }); juntarLivres(T, tirados); save(T) };
       if($('ebClrAll')) $('ebClrAll').onclick=function(){ if(this.dataset.ok!=='1'){this.dataset.ok='1';this.textContent='Confirmar';return} save({t1:[],t2:[],t3:[]}) };
@@ -803,7 +811,7 @@ function indicadoresEmb(){
    Os indicadores usam esta quantidade; "Finalizar OF" (clique no bloco) fica para quando está mesmo terminada. */
 function verificarForm(E, j, gravar){
   var tot=j.r.qtd||0, atual=((E.plano.feito||{})[j.k]||{}).q||0;
-  A.showModal('<h2>Verificar '+esc(ofDe(j))+'</h2><p class="muted" style="margin:0">'+esc([j.r.cliente,'MM '+j.r.mm].filter(Boolean).join(' · '))+'. Quanto já está feito? <b>Não fecha a OF</b>: os indicadores contam esta quantidade.</p>'+
+  A.showModal('<h2>Verificar '+esc(ofDe(j))+'</h2><p class="muted" style="margin:0">'+esc([j.r.cliente,'MM '+j.r.mm].filter(Boolean).join(' · '))+'. Quanto já está feito? Os indicadores contam esta quantidade. Se for a quantidade toda, a OF fica concluída e sai da pilha.</p>'+
     '<div class="tiles" style="margin-top:10px">'+[0.25,0.5,0.75,1].map(function(f){ var q=Math.round(tot*f); return '<button class="tile" type="button" data-vq="'+q+'" style="min-height:56px"><b style="font-size:18px">'+(f===1?'Tudo':Math.round(f*100)+'%')+'</b><span class="small">'+fmt(q,0)+'</span></button>' }).join('')+'</div>'+
     '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px">Quantidade feita <input id="vqQ" inputmode="numeric" value="'+(atual||'')+'" placeholder="0" style="width:120px;font-size:16px"> de '+fmt(tot,0)+' uds</label>'+
     (atual?'<p class="small muted" style="margin:4px 0 0">Verificado antes: '+fmt(atual,0)+'.</p>':'')+

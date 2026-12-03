@@ -626,4 +626,6 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 
 /* embalamento: quem faz cada equipa */
 .eb-quem{display:block;width:100%;margin-top:3px;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:2px 6px;font:600 11.5px var(--f-body);color:var(--fg);cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eb-feitas{display:flex;flex-wrap:wrap;gap:4px}
+.eb-feita{border:1px solid var(--line);background:var(--ok-soft);color:var(--ok);border-radius:6px;padding:1px 6px;font:600 11px var(--f-mono);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .eb-quem.falta{border-style:dashed;color:var(--warn)}

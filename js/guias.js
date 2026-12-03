@@ -64,7 +64,7 @@ var G={
        ['check','Finalizar','Quando a OF está embalada, clique no bloco e finalize. O FLOW pede o tempo real: fica como medição do cortante e a velocidade fica mais certa.'],
        ['tray','Dividir e devolver','Se não acabar, divida-a. Ao devolver uma parte à bandeja, as partes livres voltam a juntar-se numa só OF.'],
        ['list','Por OF ou por cliente','No topo da bandeja: “Por cliente” junta as OF de cada cliente num cartão que se arrasta inteiro para uma equipa; “Ver as OF” mostra cada uma com a quantidade.'],
-       ['check','Verificar o que foi feito','Caixa ✓ em cada bloco: indique a quantidade já feita (25%, 50%, 75%, tudo ou o número). Não fecha a OF; os Indicadores contam essa quantidade. Para fechar, clique no bloco › Finalizar OF.'],
+       ['check','Verificar o que foi feito','Caixa ✓ em cada bloco: indique a quantidade já feita (25%, 50%, 75%, tudo ou o número). Os Indicadores contam essa quantidade (ex.: 100 000 de 120 000). Se for a quantidade toda, a OF fica concluída e sai da pilha; fica numa etiqueta ✓ por baixo da equipa, para reabrir.'],
        ['chart','Indicadores','Produtividade de cada turno: horas teóricas das OF feitas (pela tabela de velocidades) ÷ horas·pessoa disponíveis. 100% = ao ritmo da tabela.'],
        ['printer','Imprimir plano','“Imprimir plano”: escolha os dias e os turnos. Uma folha por turno, com as OF de cada equipa pela ordem, hora prevista, quantidades, specs e caixa para marcar.'],
        ['people','Cais e grupos','“+ Cais” em cada turno: a pessoa que dá entrada às paletes, com trabalhos dados à mão. OF pintadas com a mesma cor no mapa (mesma palete) movem-se juntas.']],

@@ -181,7 +181,7 @@ var G={
        ['check','Corrigir','Guarda o valor do SAP, o corrigido, quem e quando. Os indicadores recalculam-se logo.']]},
   kpi:{s:'Indicadores de produção para a reunião',
     p:[['filter','Período e filtros','Ano, mês ou semana; "+ filtro" por máquina, operador, cliente, cortante, OF, cartolina…'],
-       ['chart','Agrupar e descer','Mude "Agrupar por". Clique numa linha para filtrar e descer ao nível seguinte.'],
+       ['chart','Agrupar e descer','Mude "Agrupar por". Clique numa linha (ex.: um cliente) e escolha por onde descer: cortante, operador, OF, máquina, turno… ou os registos. Linhas com menos de 15 min trabalhados não mostram uptime (–).'],
        ['list','Registos','"Registos" mostra as linhas que compõem o valor, com as correções assinaladas.'],
        ['list','Critérios','"Como se calcula" tem a definição oficial de cada indicador e a fórmula usada no FLOW.'],
        ['printer','PDF','"PDF de produção": por defeito o relatório semanal (acumulado, mês e semana); ou escolha várias semanas ou um período de datas.'],

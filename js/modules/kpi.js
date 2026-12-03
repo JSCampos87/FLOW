@@ -491,6 +491,8 @@ A.register('kpi',{
     var objU=G.tot.obj;
     var tabela=A.table(G.rows.concat([{id:'__tot', nome:'Total', ind:G.tot, tot:1}]),[{l:d.l,v:function(x){ return x.tot? '<b>Total</b>' : '<b>'+esc(x.nome)+'</b>'+(x.corr?' <span class="pill info" title="Inclui valores corrigidos na FLOW">corrigido</span>':'') }}]
       .concat(IND.filter(function(i){ return i[0]!=='hDisp' || G.tot.hDisp!=null }).map(function(i){ return {l:i[1], n:1, v:function(x){ var v=x.ind[i[0]], c='';
+        /* menos de 15 min trabalhados (ex.: OF registada no SAP em 1–2 min, a tiragem saiu junto com outra OF): uptime e velocidade sem sentido */
+        if((i[0]==='uptime' || i[0]==='desvio' || i[0]==='velocidade') && !x.tot && (x.ind.ht||0)<0.25 && v) return '<span class="mono muted" title="Menos de 15 min trabalhados: a tiragem foi registada sem o tempo (OF lançada no SAP junto com outra). Não se calcula.">–</span>';
         var sm={verde:'ok', amarelo:'warn', vermelho:'bad'}[K.semaforo(x.ind.uptime, x.ind.obj)]; if((i[0]==='uptime' || i[0]==='desvio') && sm) c=sm;
         return '<span class="mono'+(c?' kp-'+c:'')+'">'+vfmt(i[0], v)+'</span>' }} }))
       .concat([{l:'',v:function(x){ return x.tot? '' : '<button class="btn sm ghost" data-kreg="'+esc(x.id)+'" title="Ver os registos">Registos</button>' }}]),{click:1, max:500});
@@ -536,7 +538,14 @@ A.register('kpi',{
       $('kpFx').onclick=function(){ $('kpFv').innerHTML=''; $('kpFd').value='' };
       $('kpFok').onclick=function(){ P.f[dk]=[].filter.call($('kpFl').querySelectorAll('input'),function(i){ return i.checked }).map(function(i){ return i.value }); re() } };
     /* clique numa linha: filtra por esse valor e desce para o agrupamento seguinte */
-    A.bindRows(r, function(id){ if(id==='__tot') return; var d=DIM[P.g]; P.f[P.g]=[id]; if(d.prox) P.g=d.prox; else return registos(id); re() });
+    /* clique numa linha: filtra por esse valor e pergunta por onde descer (cortante, operador, OF…) ou mostra os registos */
+    A.bindRows(r, function(id){ if(id==='__tot') return; var d=DIM[P.g], nome=d.n? d.n(id) : id;
+      var ops=['cort','op','of','maq','turno','dia','cli','mat','cart'].filter(function(k){ return k!==P.g && !(P.f[k]&&P.f[k].length) });
+      if(d.prox && ops.indexOf(d.prox)>0){ ops.splice(ops.indexOf(d.prox),1); ops.unshift(d.prox) }
+      A.showModal('<h2>'+esc(nome)+'</h2><p class="muted" style="margin:0">Ver '+esc(d.l.toLowerCase())+' '+esc(nome)+' por:</p><div class="tiles" style="margin-top:10px">'+
+        ops.map(function(k){ return '<button class="tile" data-kdes="'+k+'" style="min-height:56px"><b>'+esc(DIM[k].l)+'</b></button>' }).join('')+'<button class="tile" data-kdes="__reg" style="min-height:56px"><b>Registos</b><span class="small muted">linhas da tabela-mãe</span></button></div>'+
+        '<div class="foot"><button class="btn" id="kdX">Cancelar</button></div>', function(box){ $('kdX').onclick=A.closeModal;
+        box.querySelectorAll('[data-kdes]').forEach(function(b){ b.onclick=function(){ A.closeModal(); var g=b.dataset.kdes; if(g==='__reg') return registos(id); P.f[P.g]=[id]; P.g=g; re() } }) }) });
     r.querySelectorAll('[data-kreg]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); registos(b.dataset.kreg) } });
     if($('kpPdf')) $('kpPdf').onclick=janelaPdf;
     if($('kpObj')) $('kpObj').onclick=objetivos;

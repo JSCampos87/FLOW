@@ -174,6 +174,9 @@ function head(o){
 function kpis(items){ return '<div class="kpis">'+items.map(function(k){ return '<div class="kpi '+(k.cls||'')+'"><b>'+k.v+'</b><span>'+esc(k.l)+'</span>'+(k.s?'<small>'+k.s+'</small>':'')+'</div>' }).join('')+'</div>' }
 
 /* ---------- navegação ---------- */
+/* barra dos setores: se não couber (ex.: Indicadores escondido à direita), primeiro letra mais pequena, depois só ícones (o setor aberto mantém o nome) */
+function ajustarSecs(){ var el=$('secs'); if(!el) return; el.classList.remove('cmp1','cmp2'); if(el.scrollWidth<=el.clientWidth+1) return; el.classList.add('cmp1'); if(el.scrollWidth>el.clientWidth+1){ el.classList.remove('cmp1'); el.classList.add('cmp2') } }
+window.addEventListener('resize', function(){ clearTimeout(ajustarSecs._t); ajustarSecs._t=setTimeout(ajustarSecs,120) });
 var SECTORS=[
   {id:'impressao',nome:'Impressão',c:'var(--c-imp)',desc:'Preparação, arranque e controlo das máquinas de impressão.',tools:['cauchos','verniz','aguas','intervencoes']},
   {id:'corte-vinco',nome:'Corte e Vinco',c:'var(--c-cv)',desc:'Ferramentas de pré-corte e vinco, cofres de corte e intervenções.',tools:['producao-cv','intervencoes-cv','pcv']},
@@ -216,7 +219,8 @@ function rotaOk(r){ var s=sectorOf(r); return !S.setores || !s || setorOk(s) }
 var LOCK='<svg class="lk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 function renderNav(){
   var r=S.route, sec=sectorOf(r);
-  $('secs').innerHTML=SECTORS.map(function(s){ var ok=setorOk(s); return '<a href="#'+s.id+'" style="--c:'+s.c+'" class="'+(sec===s?'on':'')+(ok?'':' lock')+'"'+(ok?'':' title="Sem acesso: '+esc(s.nome)+'"')+'>'+(ok?'':LOCK)+'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(ICO[s.id]||'')+'</svg>'+esc(s.curto||s.nome)+'</a>' }).join('');
+  $('secs').innerHTML=SECTORS.map(function(s){ var ok=setorOk(s); return '<a href="#'+s.id+'" style="--c:'+s.c+'" class="'+(sec===s?'on':'')+(ok?'':' lock')+'"'+(ok?' title="'+esc(s.nome)+'"':' title="Sem acesso: '+esc(s.nome)+'"')+'>'+(ok?'':LOCK)+'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(ICO[s.id]||'')+'</svg>'+esc(s.curto||s.nome)+'</a>' }).join('');
+  ajustarSecs();
   $('gear').classList.toggle('on', sec===CFG);
   if(!sec || !setorOk(sec)){ $('sub').hidden=true; return }
   var ext=sec===CFG?[]:extTools(sec.id).filter(function(f){ return f.url && f.estado!=='por-ligar' });

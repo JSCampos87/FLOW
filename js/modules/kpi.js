@@ -297,7 +297,7 @@ function correcoesTab(){ var L=A.list('kpi_corr').slice().sort(function(a,b){ re
 /* horas disponíveis de uma máquina num turno: grava no registo de horas (kpi_horas), mantendo os operadores */
 async function gravarDisp(o, h){ var id=o.dia+'_'+o.turno, ant=A.get('kpi_horas',id)||{}, maqs=Object.assign({}, ant.maqs||{}), m=Object.assign({ops:[]}, maqs[o.maq]||{});
   m.disp=+h; maqs[o.maq]=m; await A.put('kpi_horas', id, Object.assign({}, A.clean(ant), {data:o.dia, turno:o.turno, maqs:maqs, por:S.uid||'', porNome:S.names[S.uid]||''})) }
-var CAMPO={qOutOF:'Quantidade das paletes', refeicao:'Refeição', fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', qOut:'Qtd saída', anular:'Registo repetido', disp:'Horas disponíveis'};
+var CAMPO={qOutOF:'Quantidade das paletes', qDiv:'Unidades → folhas', refeicao:'Refeição', fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', qOut:'Qtd saída', anular:'Registo repetido', disp:'Horas disponíveis'};
 
 function janelaImport(f, depois){
   A.showModal('<h2>Importar Excel do SAP</h2><p class="muted" id="kiS" style="margin:0">A ler…</p><div id="kiR"></div><div class="foot"><span class="err" id="kiE"></span><button class="btn" id="kiX">Cancelar</button><button class="btn primary" id="kiOk" disabled>Guardar importação</button></div>', function(){
@@ -365,7 +365,7 @@ function aplicarLote(){
     $('loOk').onclick=async function(){ var b=this; b.disabled=true; var por={};
       try{ for(var i=0;i<L.length;i++){ var o=L[i], wk=K.semanaDaChave(o.k)||wkDe(o.dia), ev=(await eventosSemana(wk)).filter(function(e){ return e.k===o.k })[0]||{};
           if(o.campo==='disp'){ await gravarDisp(o, o.sugestao); por[wk]=1; b.textContent='A gravar '+(i+1)+'/'+L.length+'…'; continue }
-          var vt=o.campo==='fim'? K.ymd(o.sugestao)+' '+K.hm(o.sugestao) : o.campo==='refeicao'? o.sugestao+' min de refeição' : o.campo==='motivo'? (K.MOT_NOME[o.sugestao]||o.sugestao) : o.campo==='qOutOF'? o.sugestao+' (total das paletes)' : String(o.sugestao);
+          var vt=o.campo==='fim'? K.ymd(o.sugestao)+' '+K.hm(o.sugestao) : o.campo==='refeicao'? o.sugestao+' min de refeição' : o.campo==='motivo'? (K.MOT_NOME[o.sugestao]||o.sugestao) : o.campo==='qOutOF'? o.sugestao+' (total das paletes)' : o.campo==='qDiv'? 'quantidades ÷ '+o.sugestao : String(o.sugestao);
           await A.add('kpi_corr',{k:o.k, ks:o.ks||null, nome:o.campo==='motivo'? K.MOT_NOME[o.sugestao]||'' : '', campo:o.campo, original:o.valorNum!=null? o.valorNum : o.valor, originalTxt:o.valor, regra:o.regra, wk:wk, maq:o.maq, dia:o.dia, turno:o.turno, op:ev.op||'', of:ev.of||'',
             valor:o.sugestao, valorTxt:vt, lote:true, por:S.uid||'', porNome:S.names[S.uid]||'', em:A.nowIso(), estado:'ativa', periodo:wk}); por[wk]=1; b.textContent='A gravar '+(i+1)+'/'+L.length+'…' }
         await new Promise(function(r){ setTimeout(r,80) });
@@ -393,6 +393,7 @@ async function corrigir(o){
     vals={data:K.ymd(sg), hora:K.hm(sg)} }
   else if(o.campo==='motivo'){ var MOT=motivosConhecidos(evs); f.push({k:'mot',l:'Motivo da paragem',t:'select',req:1,o:MOT}); if(o.sugestao) vals={mot:o.sugestao} }
   else if(o.campo==='qOutOF'){ f.push({k:'q',l:'Quantidade total das '+(o.nPaletes||1)+' palete(s) a 0',t:'number',req:1,help:(o.sugestao? 'Sugestão: '+o.sugestaoTxt+'. ' : '')+(o.estimativa? 'Estimativa pelo peso consumido: faltam ≈ '+o.estimativa+'.' : '')}); vals={q:o.sugestao||''} }
+  else if(o.campo==='qDiv'){ f.push({k:'d',l:'Dividir a quantidade das '+(o.nPaletes||1)+' palete(s) por (n.º de poses)',t:'number',req:1,help:'Sugestão: '+(o.sugestaoTxt||'')+'.'}); vals={d:o.sugestao||''} }
   else if(o.campo==='op'){ var nomesOp=A.operadores().map(function(x){ return x.nome }); if(o.sugestao && nomesOp.indexOf(o.sugestao)<0) nomesOp.unshift(o.sugestao); evs.forEach(function(x){ if(x.maq===e.maq && x.op && nomesOp.indexOf(x.op)<0) nomesOp.push(x.op) });
     f.push({k:'op',l:'Operador'+(o.ks&&o.ks.length>1? ' ('+o.ks.length+' registos)' : ''),t:'select',req:1,o:nomesOp.map(function(n){ return [n,n] })}); vals={op:o.sugestao||''} }
   else if(o.campo==='anular'){ f.push({k:'conf',l:'Confirmo que este registo é repetido e não deve contar',t:'check'}) }
@@ -402,13 +403,14 @@ async function corrigir(o){
     after:function(box){ if(o.campo!=='anular'){ var b=document.createElement('button'); b.type='button'; b.className='btn ghost'; b.textContent='O valor do SAP está certo'; b.onclick=async function(){ b.disabled=true;
       try{ await guardarCorr(o, e, {valor:o.valorNum!=null? o.valorNum : o.valor, valorTxt:'(confirmado o valor do SAP)', confirmado:true}); A.closeModal(); A.toast('Confirmado. Ocorrência resolvida.') }catch(err){ b.disabled=false; A.toast('Não foi possível guardar.') } };
       box.querySelector('.foot').insertBefore(b, $('fcancel')) } },
-    validate:function(v){ if(o.campo==='qOutOF' && !(+v.q>0)) return 'Quantidade inválida.'; if(o.campo==='refeicao' && !(+v.min>0 && +v.min<=60)) return 'Entre 1 e 60 minutos.'; if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); if(s==null) return 'Data/hora inválida.'; if(s<=e.s) return 'A hora de fim tem de ser depois do início ('+K.hm(e.s)+').'; if((s-e.s)/3600>14) return 'Mais de 14 h depois do início: confirme a data.' }
+    validate:function(v){ if(o.campo==='qOutOF' && !(+v.q>0)) return 'Quantidade inválida.'; if(o.campo==='qDiv' && !(+v.d>=2 && +v.d<=40)) return 'Entre 2 e 40 poses.'; if(o.campo==='refeicao' && !(+v.min>0 && +v.min<=60)) return 'Entre 1 e 60 minutos.'; if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); if(s==null) return 'Data/hora inválida.'; if(s<=e.s) return 'A hora de fim tem de ser depois do início ('+K.hm(e.s)+').'; if((s-e.s)/3600>14) return 'Mais de 14 h depois do início: confirme a data.' }
       if(o.campo==='anular' && !v.conf) return 'Confirme que o registo é repetido.' },
     submit:function(v){ var x={nota:v.nota||''};
       if(o.campo==='fim'){ var s=K.segDe(v.data, v.hora+':00'); x.valor=s; x.valorTxt=fdt(v.data)+' '+v.hora+' ('+K.fmtH((s-e.s)/3600)+')' }
       else if(o.campo==='motivo'){ x.valor=v.mot; x.nome=(motivosConhecidos(evs).filter(function(m){ return m[0]===v.mot })[0]||[])[1]||v.mot; x.valorTxt=x.nome }
       else if(o.campo==='op'){ x.valor=v.op; x.valorTxt=v.op; x.ks=o.ks||null } else if(o.campo==='anular'){ x.valor='1'; x.valorTxt='anulado' }
       else if(o.campo==='qOutOF'){ x.valor=+v.q; x.valorTxt=fmt(+v.q,0)+' (total das paletes a 0)'; x.ks=o.ks||null }
+      else if(o.campo==='qDiv'){ x.valor=Math.round(+v.d); x.valorTxt='quantidades ÷ '+Math.round(+v.d)+' (unidades → folhas)'; x.ks=o.ks||null }
       else if(o.campo==='refeicao'){ var mn=Math.max(0,Math.min(60,+v.min||0)); x.valor=mn; x.valorTxt=mn+' min de refeição' }
       return guardarCorr(o, e, x) }});
 }

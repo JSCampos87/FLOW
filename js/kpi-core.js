@@ -119,7 +119,7 @@ function aplicarCorrecoes(evs, corr){
   return evs.map(function(e){ var cs=C[e.k]; if(!cs) return e; var x=Object.assign({}, e, {corr:{}});
     cs.forEach(function(c){ if(c.confirmado){ x.corr[c.campo]={de:c.original, para:'confirmado', por:c.por, em:c.em}; return }
       if(c.campo==='motivo'){ x.mot=c.valor; x.motNome=c.nome||MOT_NOME[c.valor]||c.valor } else if(c.campo==='op'){ var o=opDe(c.valor); x.op=o.nome; x.opNum=o.num||x.opNum }
-      else if(c.campo==='qOut') x.qOut=n0(c.valor); else if(c.campo==='qOutOF'){ if(e.k===c.k) x.qOut=n0(c.valor); else x.palCoberta=true } else if(c.campo==='refeicao') x.refeicaoMin=n0(c.valor); else if(c.campo==='fim') x.fim=+c.valor; else if(c.campo==='anular') x.anulado=true;
+      else if(c.campo==='qOut') x.qOut=n0(c.valor); else if(c.campo==='qOutOF'){ if(e.k===c.k) x.qOut=n0(c.valor); else x.palCoberta=true } else if(c.campo==='qDiv') x.qOut=Math.round((e.qOut||0)/(n0(c.valor)||1)); else if(c.campo==='refeicao') x.refeicaoMin=n0(c.valor); else if(c.campo==='fim') x.fim=+c.valor; else if(c.campo==='anular') x.anulado=true;
       x.corr[c.campo]={de:c.original, para:c.valor, por:c.por, em:c.em} });
     return x });
 }
@@ -313,6 +313,19 @@ regra({id:'palete-sem-qtd', nome:'Paletes sem quantidade', afeta:['Tiragem','Upt
         motivo:'OF '+e0.of+': '+z.length+' de '+o.pal.length+' palete'+(o.pal.length>1?'s':'')+' sem quantidade. Registadas '+reg+(est? '; pelo peso consumido ('+Math.round(o.kg)+' kg) a OF terá cerca de '+est+' folhas.' : '.'),
         acao:sug? 'Confirmar: na BD as paletes a 0 ficam com a quantidade da palete vizinha da mesma OF.' : 'Indicar a quantidade destas paletes (etiqueta da palete).',
         sugestao:sug, sugestaoTxt:!sug? null : porPeso? sug+' no total ('+Math.round(APROV_PESO*100)+'% da estimativa pelo peso, '+est+' folhas): confirmar com a etiqueta' : sug+(z.length>1? ' no total ('+viz.join(' + ')+')' : '')+' (igual à palete vizinha)', estimativa:est? Math.max(0,est-reg) : null, nPaletes:z.length}) });
+    return out } });
+/* paletes com unidade UN numa máquina que regista sempre em folhas (B106): foram registadas em unidades;
+   na BD dividem-se as quantidades pelo n.º de poses (W05: 7 paletes UN, 4 poses, 8404 → 2101). As paletes certas vêm em FL.
+   N.º de poses sugerido pelo consumo da OF, quando registado (saída ÷ folhas consumidas ≈ inteiro 2–12). */
+var SAIDA_FOLHAS=['B106'];
+regra({id:'palete-unidades', nome:'Paletes em unidades em vez de folhas', afeta:['Tiragem','Uptime','Velocidade','Lote médio'],
+  verificar:function(c){ var O={}, out=[];
+    c.eventos.forEach(function(e){ if(e.fronteira || SAIDA_FOLHAS.indexOf(e.maq)<0) return; var o=O[e.maq+'|'+e.of]=O[e.maq+'|'+e.of]||{pal:[], cons:0};
+      if(e.ev==='04' && e.qOut>0 && String(e.um||'').toUpperCase()==='UN' && !(e.corr && e.corr.qDiv)) o.pal.push(e); o.cons+=e.qCons||0 });
+    Object.keys(O).forEach(function(k){ var o=O[k]; if(!o.pal.length) return; var q=o.pal.reduce(function(a,e){ return a+e.qOut },0), e0=o.pal[0];
+      var r=o.cons>=100? q/o.cons : 0, f=Math.round(r), ok=f>=2 && f<=12 && Math.abs(r-f)/f<=0.15;
+      out.push({k:e0.k, ks:o.pal.map(function(e){ return e.k }), campo:'qDiv', valor:q, valorNum:q, motivo:'OF '+e0.of+': '+o.pal.length+' palete'+(o.pal.length>1?'s':'')+' em unidades (UN), '+q+' no total. A '+e0.maq+' regista em folhas (FL).'+(ok? ' Pelo consumo ('+Math.round(o.cons)+' folhas) são '+f+' poses.' : ''),
+        acao:'Dividir cada quantidade pelo n.º de poses, como na BD.', sugestao:ok? f : null, sugestaoTxt:ok? 'dividir as '+o.pal.length+' paletes por '+f+' ('+q+' → '+Math.round(q/f)+' folhas)' : null, nPaletes:o.pal.length}) });
     return out } });
 /* R7 · paragem longa com motivo de paragem curta: na BD às vezes passa a AVARIA ou Setup. Só aviso. */
 var CURTOS={Z024:1, Z017:1.5, Z061:1.5};

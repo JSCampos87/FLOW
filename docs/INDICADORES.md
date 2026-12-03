@@ -217,8 +217,11 @@ Regras afinadas (2026-12-03):
 - fim-turno, Preparação/Iniciar aberto: fecha à hora da última palete/terminar antes do registo seguinte; se não houver, à hora do próprio registo.
 - paragem-longa: microparagem, manutenção diária ou fim de OF com 6 h ou mais até à última meia hora do turno → "Fim de turno". Mais curtas ficam como estão.
 
+- palete-unidades (nova): na B106 (regista sempre em folhas) as paletes com unidade UN foram registadas em unidades → dividir pelo n.º de poses (sugerido pelo consumo da OF, se registado). W05: 7 paletes, ÷4. Sem falsos alarmes nas outras 7 semanas.
+
+Desvio da tiragem (soma por máquina) com as sugestões: 0,1–0,8% por semana (cru: 0,4–4,0%).
+
 Ainda sem regra (a BD corrige à mão):
-- Paletes registadas em unidades em vez de folhas (ex.: B106 W05, quantidades ×4 numa OF).
 - Avaria de vários dias: a BD reparte-a pelos turnos e tira as horas em que a fábrica não trabalha; o FLOW conta o tempo todo no turno em que começou.
 - Manutenção que a BD passa a AVARIA (Pasaban W30): um só caso, sem padrão.
 - Ordem das linhas "Remover palete origem" no mesmo segundo e nomes de clientes/cortantes: mudam na BD mas não afetam os indicadores.

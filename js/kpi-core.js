@@ -184,7 +184,7 @@ function somar(fs, objMap){
   fs.forEach(function(f){ MED.forEach(function(m){ t[m]+=f[m]||0 }); if(f.of) t.ofs[f.maq+'|'+f.of]=1; var o=(objMap&&objMap[f.maq]!=null)? objMap[f.maq] : maqInfo(f.maq).obj; t.objH+=o*(f.ht||0) });
   return t }
 function indicadores(t, hDisp){
-  var nE=Object.keys(t.ofs).length, parNP=t.avaria+t.falta+t.probTroc+t.parNProd, parP=t.parProd+t.manut, obj=t.ht&&t.objH? t.objH/t.ht : null, up=t.ht? t.qOut/t.ht : null;
+  var nE=Object.keys(t.ofs).length, parNP=t.avaria+t.falta+t.probTroc+t.parNProd, parP=t.parProd+(t.aprov||0)+t.manut,  /* como na tabela dinâmica do relatório: ParagensProg = 'Par Prod' + 'Ref/Aprov' + Manut (aprov = coluna Ref/Aprov, já com a refeição); ñprod = 'Prob/troc' + 'Par ñprod' + Falta + Avaria */ obj=t.ht&&t.objH? t.objH/t.ht : null, up=t.ht? t.qOut/t.ht : null;
   return {hDisp:hDisp==null? null : hDisp, ht:t.ht, tiragem:t.qOut, obj:obj, uptime:up, desvio:(up!=null&&obj)? up/obj-1 : null,
     velocidade:t.iniciar? t.qOut/t.iniciar : null, tms:nE? t.setup*60/nE : null, entradas:nE, lote:nE? t.qOut/nE : null,
     hParagem:parNP+parP, hParNProg:parNP, hAvaria:t.avaria, hParProg:parP, hManut:t.manut, hSetup:t.setup, hIniciar:t.iniciar, nCorr:t.nCorr};

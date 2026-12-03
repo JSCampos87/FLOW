@@ -408,11 +408,12 @@ function teste(){
 }
 A.register('email',{
   html:function(){
-    var c=mcfg(), ok=A.mail.ok(), rq=A.cfg('relqualidade')||{}, t=c.ultimoTeste;
+    var c=mcfg(), ok=A.mail.ok(), rq=A.cfg('relqualidade')||{}, rp=A.cfg('relproducao')||{}, t=c.ultimoTeste;
     var pill=function(b,s,n){ return '<span class="pill '+(b?'ok':'warn')+'">'+(b?s:n)+'</span>' };
     var svc=[
       {id:'rq',n:'Requisições de materiais',d:'Email ao comprador com as linhas para o SAP.',to:c.requisicoes||'',ed:S.admin},
-      {id:'rel',n:'Relatório de qualidade FII / FIQ (PDF)',d:'Mailing list do PDF de indicadores.'+(rq.lista&&rq.auto!==false?' Envio automático ao gerar.':''),to:[rq.lista,rq.cc&&'cc: '+rq.cc].filter(Boolean).join(' · '),ed:S.admin||A.can('qualidade')}
+      {id:'rel',n:'Relatório de qualidade FII / FIQ (PDF)',d:'Mailing list do PDF de indicadores.'+(rq.lista&&rq.auto!==false?' Envio automático ao gerar.':''),to:[rq.lista,rq.cc&&'cc: '+rq.cc].filter(Boolean).join(' · '),ed:S.admin||A.can('qualidade')},
+      {id:'prod',n:'Indicadores de produção (PDF)',d:'Mailing list do PDF de produção (Indicadores › PDF de produção).'+(rp.lista&&rp.auto!==false?' Envio marcado por defeito ao gerar.':''),to:[rp.lista,rp.cc&&'cc: '+rp.cc].filter(Boolean).join(' · '),ed:S.admin||A.can('producao')||(A.NIVEL_R[S.nivel]||0)>=2&&S.nivel!=='diretor'}
     ];
     return A.head({c:C,mod:'Configuração',title:'Email',p:'Envio automático de emails de todo o FLOW, por um Google Apps Script. Uma única ligação serve todos os serviços; cada serviço tem os seus destinatários.'})+
       (S.admin?'':'<div class="banner">Só os editores da app alteram a ligação.</div>')+
@@ -435,7 +436,7 @@ A.register('email',{
   },
   bind:function(r){
     if($('emCfg')) $('emCfg').onclick=mailForm; if($('emVer')) $('emVer').onclick=verificar; if($('emTst')) $('emTst').onclick=teste;
-    r.querySelectorAll('[data-svc]').forEach(function(b){ b.onclick=function(){ if(b.dataset.svc==='rq') reqForm(); else if(window.Q2&&Q2.listaForm) Q2.listaForm() } });
+    r.querySelectorAll('[data-svc]').forEach(function(b){ b.onclick=function(){ if(b.dataset.svc==='rq') reqForm(); else if(b.dataset.svc==='prod'){ if(window.KPI&&KPI.listaForm) KPI.listaForm(A.render) } else if(window.Q2&&Q2.listaForm) Q2.listaForm() } });
   }
 });
 })();

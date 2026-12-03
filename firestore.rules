@@ -70,7 +70,8 @@ service cloud.firestore {
       allow read: if aprovado() || (empresa() && id in ['email', 'acessos']);
       allow write: if (id in ['acessos', 'perfis'] && master())
         || (id == 'relqualidade' && cap('qualidade'))
-        || (!(id in ['acessos', 'perfis', 'relqualidade']) && (master() || cap('editor')));
+        || (id == 'relproducao' && (cap('producao') || supKpi()))
+        || (!(id in ['acessos', 'perfis', 'relqualidade', 'relproducao']) && (master() || cap('editor')));
     }
 
     // ---------- registo de alterações: só se acrescenta ----------

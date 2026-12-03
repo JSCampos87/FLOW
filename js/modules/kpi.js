@@ -548,19 +548,102 @@ function registos(gid){ var d=DIM[P.g], L=grupos().F.filter(function(f){ return 
    ===================================================================== */
 var LIBS=['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'];
 function loadJs(u){ return new Promise(function(res,rej){ var s=document.createElement('script'); s.src=u; s.onload=res; s.onerror=rej; document.head.appendChild(s) }) }
+/* mailing list do PDF de produção (config/relproducao): a Produção e os supervisores editam */
+function rcfg(){ return A.cfg('relproducao')||{} }
+function emails(txt){ return String(txt||'').split(/[\s,;]+/).map(function(s){ return s.trim() }).filter(function(s){ return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) }) }
+function listaForm(depois){
+  if(!podeEditar() && !S.admin){ A.toast('Só a Produção ou um supervisor altera a mailing list.'); return }
+  var c=rcfg();
+  A.openForm({title:'Mailing list do PDF de produção',
+    intro:'Endereços que recebem o PDF de indicadores de produção. Separe por vírgula, ponto e vírgula ou mudança de linha. Só são aceites os domínios autorizados no Apps Script (graphicsleader.pt, hinojosa.com…).'+(A.mail.ok()?'':' <b>O envio automático ainda não está configurado</b> (Configuração › Email): sem ele abre-se o programa de correio e o PDF tem de ser anexado à mão.'),
+    values:{lista:c.lista||'', cc:c.cc||'', auto:c.auto!==false, assunto:c.assunto||''},
+    fields:[{k:'lista',l:'Para',t:'textarea',rows:4,req:1,full:1,ph:'producao@graphicsleader.pt, direcao@graphicsleader.pt'},
+      {k:'cc',l:'Cc',t:'textarea',rows:2,full:1},
+      {k:'assunto',l:'Assunto',ph:'Indicadores de Produção · {periodo}',help:'{periodo} é trocado pela semana ou pelas datas',full:1},
+      {k:'auto',l:'Marcar "Enviar por email" sempre que se gera o PDF',t:'check',full:1}],
+    validate:function(x){ var bad=String(x.lista+' '+x.cc).split(/[\s,;]+/).filter(function(s){ return s && !emails(s).length }); if(bad.length) return 'Endereço inválido: '+bad.join(', '); if(!emails(x.lista).length) return 'Indique pelo menos um destinatário.' },
+    submit:function(x){ x.lista=emails(x.lista).join(', '); x.cc=emails(x.cc).join(', '); return A.put('config','relproducao',Object.assign({},A.clean(c),x)).then(function(){ if(depois) setTimeout(depois,60) }) }});
+}
+/* janela do PDF: por defeito o relatório habitual de uma semana; ou várias semanas à escolha; ou um período de datas */
+var PDFM={modo:'sem', sems:null, de:null, ate:null};
 function janelaPdf(){
   var sems={}; (CARR.F||[]).forEach(function(f){ if(f.anoSem===P.ano) sems[f.sem]=1 }); var SL=Object.keys(sems).map(Number).sort(function(a,b){ return a-b });
-  A.openForm({title:'PDF de produção', intro:'Mesma estrutura do relatório semanal: Acumulado do ano, Análise mensal e Análise semanal, por máquina e setor. Os valores são os do painel (com as correções validadas).',
-    values:{sem:P.per==='sem'? P.sem : SL[SL.length-1], resp:A.cfg('kpi').responsavel||''},
-    fields:[{k:'sem',l:'Semana do relatório',t:'select',req:1,o:SL.map(function(s){ return [s,'Semana '+s+' de '+P.ano] })},{k:'resp',l:'Responsável (rodapé)',t:'text'}],
-    ok:'Gerar PDF', done:'PDF gerado.', submit:function(v){ return gerarPdf(P.ano, +v.sem, v.resp) }});
+  if(!SL.length){ A.toast('Ainda não há dados de '+P.ano+'.'); return }
+  var semDef=P.per==='sem' && SL.indexOf(P.sem)>=0? P.sem : SL[SL.length-1], c=rcfg(), to=emails(c.lista), hoje=A.today();
+  if(!PDFM.sems) PDFM.sems=[semDef];
+  if(!PDFM.de){ var dd=(CARR.F||[]).filter(function(f){ return f.anoSem===P.ano }).map(function(f){ return f.dia }).sort(); PDFM.ate=dd[dd.length-1]||hoje; PDFM.de=PDFM.ate.slice(0,8)+'01' }
+  var modos=[['sem','Semana (relatório habitual)'],['semanas','Escolher semanas'],['datas','Período de datas']];
+  A.showModal('<h2>PDF de produção</h2><p class="muted" style="margin:-6px 0 0">Valores do painel, com as correções validadas. Por defeito sai o relatório habitual: Acumulado do ano, Análise mensal e Análise semanal.</p>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap">'+modos.map(function(m){ return '<button class="btn sm" type="button" data-pm="'+m[0]+'">'+esc(m[1])+'</button>' }).join('')+'</div>'+
+    '<div class="form">'+
+      '<label class="fld full" data-vm="sem">Semana do relatório<select id="ppSem">'+SL.map(function(s){ return '<option value="'+s+'"'+(s===semDef?' selected':'')+'>Semana '+s+' de '+P.ano+'</option>' }).join('')+'</select></label>'+
+      '<div class="fld full" data-vm="semanas"><span>Semanas (uma página com cada semana e o total das escolhidas)</span><div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px">'+
+        SL.map(function(s){ return '<label class="small" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" data-ps="'+s+'"'+(PDFM.sems.indexOf(s)>=0?' checked':'')+'>S'+s+'</label>' }).join('')+'</div>'+
+        '<div class="small" style="margin-top:4px"><a href="#" id="ppU4">Últimas 4</a> · <a href="#" id="ppNada">Nenhuma</a></div></div>'+
+      '<label class="fld" data-vm="datas">De<input type="date" id="ppDe" value="'+PDFM.de+'"></label><label class="fld" data-vm="datas">Até<input type="date" id="ppAte" value="'+PDFM.ate+'"></label>'+
+      '<div class="full small muted" data-vm="datas">Um bloco com o total do período e, se tiver até 8 semanas, um bloco por semana. Só '+P.ano+' (o ano escolhido no painel).</div>'+
+      '<label class="fld full">Responsável (rodapé)<input id="ppResp" value="'+esc(A.cfg('kpi').responsavel||'')+'"></label>'+
+      '<label class="fld check full"><input type="checkbox" id="ppMail"'+(to.length&&c.auto!==false?' checked':'')+(to.length?'':' disabled')+'>Enviar por email para a mailing list'+(to.length?' ('+to.length+' destinatário'+(to.length>1?'s':'')+')':' (ainda sem destinatários)')+'</label>'+
+      '<div class="full small muted">'+(to.length?esc(to.join(', ')):'')+(podeEditar()||S.admin?' <a href="#" id="ppLista">'+(to.length?'Alterar mailing list':'Configurar mailing list')+'</a>':'')+'</div></div>'+
+    '<div id="ppS" class="small muted"></div>'+
+    '<div class="foot"><button class="btn" id="ppX">Cancelar</button><button class="btn primary" id="ppOk">Gerar PDF</button></div>',
+  function(box){
+    var st=function(h){ $('ppS').innerHTML=h };
+    var mostra=function(){ box.querySelectorAll('[data-pm]').forEach(function(b){ b.classList.toggle('primary', b.dataset.pm===PDFM.modo) });
+      box.querySelectorAll('[data-vm]').forEach(function(el){ el.style.display=el.dataset.vm===PDFM.modo? '' : 'none' }) };
+    box.querySelectorAll('[data-pm]').forEach(function(b){ b.onclick=function(){ PDFM.modo=b.dataset.pm; mostra() } }); mostra();
+    var marca=function(L){ box.querySelectorAll('[data-ps]').forEach(function(i){ i.checked=L.indexOf(+i.dataset.ps)>=0 }) };
+    $('ppU4').onclick=function(e){ e.preventDefault(); marca(SL.slice(-4)) }; $('ppNada').onclick=function(e){ e.preventDefault(); marca([]) };
+    $('ppX').onclick=A.closeModal;
+    if($('ppLista')) $('ppLista').onclick=function(e){ e.preventDefault(); listaForm(janelaPdf) };
+    $('ppOk').onclick=async function(){ var b=this, o={modo:PDFM.modo}, sem=+$('ppSem').value, resp=$('ppResp').value.trim(), mail=$('ppMail').checked;
+      if(o.modo==='semanas'){ o.sems=[].slice.call(box.querySelectorAll('[data-ps]:checked')).map(function(i){ return +i.dataset.ps }); if(!o.sems.length){ st('<span style="color:var(--bad)">Escolha pelo menos uma semana.</span>'); return } PDFM.sems=o.sems; sem=Math.max.apply(null,o.sems) }
+      if(o.modo==='datas'){ o.de=$('ppDe').value; o.ate=$('ppAte').value; if(!o.de||!o.ate||o.de>o.ate){ st('<span style="color:var(--bad)">Período inválido.</span>'); return }
+        if(+o.de.slice(0,4)!==P.ano && +o.ate.slice(0,4)!==P.ano){ st('<span style="color:var(--bad)">O período tem de ser de '+P.ano+'.</span>'); return } PDFM.de=o.de; PDFM.ate=o.ate }
+      b.disabled=true; st('A gerar o PDF…');
+      try{ var r=await gerarPdf(P.ano, sem, resp, o);
+        if(!mail){ A.closeModal(); A.toast('PDF gerado: '+r.nome); return }
+        st('PDF descarregado. A enviar por email…');
+        var e=await enviarPdf(r);
+        A.put('config','relproducao',Object.assign({},A.clean(rcfg()),{ultimoEnvio:{em:A.nowIso(), periodo:r.periodo, ok:e.ok, para:emails(rcfg().lista).join(', '), erro:e.ok?'':e.err, por:S.names[S.uid]||''}})).catch(function(){});
+        if(e.ok){ A.closeModal(); A.toast('PDF gerado e enviado para '+e.to.length+' destinatário'+(e.to.length>1?'s':'')+'.') }
+        else { b.disabled=false; st('<span style="color:var(--warn)">PDF descarregado, mas o email automático não seguiu: '+esc(e.err)+'</span>') } }
+      catch(err){ console.error(err); b.disabled=false; st('<span style="color:var(--bad)">Não foi possível gerar o PDF: '+esc(err.message||err)+'</span>') } };
+  });
+}
+/* email com o PDF em anexo, pelo Apps Script de Configuração › Email; sem ele, abre o programa de correio */
+async function enviarPdf(r){
+  var c=rcfg(), to=emails(c.lista), cc=emails(c.cc), assunto=(c.assunto||'Indicadores de Produção · {periodo}').replace('{periodo}', r.periodo);
+  var tot=(r.B[0].cols||[]).filter(function(x){ return x.total }).map(function(x){ var i=x.ind; return x.setor+' (TOTAL 3B): uptime '+(i.uptime!=null? milhar(i.uptime) : '–')+(i.obj? ' · objetivo '+milhar(i.obj) : '')+' · tiragem '+milhar(i.tiragem||0) });
+  var msg=['Bom dia,','','Em anexo os indicadores de produção · '+r.periodo+'.',''].concat(tot.length? [r.B[0].t+(r.B[0].n?' '+r.B[0].n:'')+':'].concat(tot,['']) : [], ['Gerado pelo FLOW · Indicadores de produção.']).join('\n');
+  if(!A.mail.ok()){ location.href='mailto:'+encodeURIComponent(to.join(','))+'?'+(cc.length?'cc='+encodeURIComponent(cc.join(','))+'&':'')+'subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(msg+'\n\n(anexar o ficheiro '+r.nome+')'); return {ok:false, err:'Apps Script não configurado: abriu o programa de correio. Anexe o PDF descarregado.'} }
+  var j; try{ j=await A.mail.send(to, cc, assunto, msg, [{name:r.nome, mime:'application/pdf', b64:r.doc.output('datauristring').split(',')[1]}]) }catch(e){ return {ok:false, err:String(e.message||e)} }
+  if(!j.anexos) return {ok:false, err:'o email seguiu mas SEM o PDF: o Apps Script ainda não aceita anexos (atualizar com scripts/email-apps-script.gs).'};
+  return {ok:true, to:to};
+}
+/* horas disponíveis por máquina, para um filtro sobre {ano, mes, anoSem, sem (semana do bloco), cal (semana do calendário), data (dia do turno)} */
+function horasDisp(filtro){ var o={}; horasLista().forEach(function(h){ var wd=h.turno==='N'? K.ymd(K.segDe(h.data,0)+86400) : h.data, ws=K.periodo(K.segDe(wd,0)), p=K.periodo(K.segDe(h.data,0));
+  var f={ano:p.ano, mes:p.mes, anoSem:ws.anoSem, sem:ws.sem, cal:{anoSem:p.anoSem, sem:p.sem}, data:h.data}; if(filtro(f)) o[h.maq]=(o[h.maq]||0)+h.disp }); return o }
+/* blocos do PDF para semanas escolhidas ou um período de datas: primeiro o total, depois cada semana */
+function blocosPeriodo(ano, o){
+  var F=CARR.F, ob=objMap(ano), dm=function(d){ return d.slice(8,10)+'/'+d.slice(5,7) };
+  if(o.modo==='semanas'){ var L=o.sems.slice().sort(function(a,b){ return a-b }), B=[];
+    if(L.length>1) B.push({t:'Total das semanas', n:L.length>4? 'S'+L[0]+' a S'+L[L.length-1]+' ('+L.length+')' : 'S'+L.join(' + S'), tir:'Tiragem', barra:1,
+      cols:K.relatorio(F, function(f){ return f.anoSem===ano && L.indexOf(f.sem)>=0 }, horasDisp(function(f){ return f.anoSem===ano && L.indexOf(f.sem)>=0 }), ob)});
+    return B.concat(L.map(function(w){ return {t:'Analise Semanal', n:String(w), tir:'Tiragem Semanal', barra:1,
+      cols:K.relatorio(F, function(f){ return f.anoSem===ano && f.sem===w }, horasDisp(function(f){ return f.anoSem===ano && f.sem===w }), ob)} })) }
+  var dentro=function(d){ return d>=o.de && d<=o.ate }, B2=[{t:'Período', n:dm(o.de)+' a '+dm(o.ate), tir:'Tiragem do período', barra:1,
+    cols:K.relatorio(F, function(f){ return dentro(f.dia) }, horasDisp(function(f){ return dentro(f.data) }), ob)}];
+  var ws={}; F.forEach(function(f){ if(dentro(f.dia)) ws[f.anoSem+'-'+pad(f.sem)]=[f.anoSem,f.sem] }); var WS=Object.keys(ws).sort();
+  if(WS.length>1 && WS.length<=8) WS.forEach(function(k){ var a=ws[k][0], w=ws[k][1];
+    B2.push({t:'Analise Semanal', n:String(w), tir:'Tiragem Semanal', barra:1, cols:K.relatorio(F, function(f){ return dentro(f.dia) && f.anoSem===a && f.sem===w }, horasDisp(function(f){ return dentro(f.data) && f.cal.anoSem===a && f.cal.sem===w }), ob)}) });
+  return B2;
 }
 /* período do relatório: acumulado = ano até ao fim da semana; mês = mês do fim da semana (até ao fim da semana); semana */
 function blocosPdf(ano, sem){
   var F=CARR.F, ob=objMap(ano), fimSem=F.filter(function(f){ return f.anoSem===ano && f.sem===sem }).reduce(function(m,f){ return f.diaCal>m? f.diaCal : m },''), mes=+fimSem.slice(5,7)||1;
   var ate=function(f){ return f.anoSem<ano || (f.anoSem===ano && f.sem<=sem) };
-  var hd=function(filtro){ var o={}; horasLista().forEach(function(h){ var wd=h.turno==='N'? K.ymd(K.segDe(h.data,0)+86400) : h.data, ws=K.periodo(K.segDe(wd,0)), p=K.periodo(K.segDe(h.data,0));
-    var f={ano:p.ano, mes:p.mes, anoSem:ws.anoSem, sem:ws.sem, cal:{anoSem:p.anoSem, sem:p.sem}}; if(filtro(f)) o[h.maq]=(o[h.maq]||0)+h.disp }); return o };
+  var hd=horasDisp;
   /* como no ficheiro Horas Disponiveis: a semana desloca o turno da noite de domingo; o acumulado e o mês cortam pela semana do calendário */
   var ateC=function(f){ return ate(f.cal) };
   return [
@@ -575,23 +658,35 @@ function cor(v){ var s=getComputedStyle(document.documentElement).getPropertyVal
 /* números como no relatório: espaço nos milhares também com 4 algarismos (4 808) */
 function milhar(v){ return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g,' ') }
 var COR_SETOR={'Cortadora':'--st-crit','Impressão':'--c-man','Corte e Vinco':'--c-cv','Colagem':'--c-ofi','Contracolagem':'--c-emb'};
-async function gerarPdf(ano, sem, resp){
+/* o = {modo:'sem'} (relatório habitual da semana sem) | {modo:'semanas', sems:[…]} | {modo:'datas', de, ate}. Descarrega o PDF e devolve {doc, nome, periodo, B}. */
+async function gerarPdf(ano, sem, resp, o){
   if(!(window.jspdf&&window.jspdf.jsPDF)) await loadJs(LIBS[0]);
-  var B=blocosPdf(ano, sem), pend=idx().filter(function(x){ return x.pend && x.ano===ano && x.sem<=sem });
-  var nl=B.reduce(function(s,b){ return s+LIN.length-(b.desvio?0:1)+1+(b.n?1:0)+(b.barra?1:0) },0)+1;
+  o=o||{modo:'sem'};
+  var B=o.modo==='sem'? blocosPdf(ano, sem) : blocosPeriodo(ano, o), wMax=o.modo==='datas'? Math.max.apply(null,[0].concat((CARR.F||[]).filter(function(f){ return f.dia>=o.de && f.dia<=o.ate && f.anoSem===ano }).map(function(f){ return f.sem }))) : sem;
+  var wMin=o.modo==='semanas'? Math.min.apply(null,o.sems) : o.modo==='datas'? Math.min.apply(null,[99].concat((CARR.F||[]).filter(function(f){ return f.dia>=o.de && f.dia<=o.ate && f.anoSem===ano }).map(function(f){ return f.sem }))) : 0;
+  var pend=idx().filter(function(x){ return x.pend && x.ano===ano && x.sem<=wMax && x.sem>=wMin });
+  var Ls=o.modo==='semanas'? o.sems.slice().sort(function(a,b){ return a-b }) : [];
+  var periodo=o.modo==='sem'? 'Semana '+sem+' de '+ano : o.modo==='semanas'? (Ls.length===1? 'Semana '+Ls[0]+' de '+ano : 'Semanas '+Ls.join(', ')+' de '+ano) : fdt(o.de)+' a '+fdt(o.ate);
+  var nome=o.modo==='datas'? 'Indicadores de Produção '+o.de+' a '+o.ate+'.pdf' : (o.modo==='sem'? 'W'+pad(sem) : Ls.map(function(w){ return 'W'+pad(w) }).join('-'))+'_'+ano+' Indicadores de Produção.pdf';
+  if(nome.length>90) nome='W'+pad(Ls[0])+'-W'+pad(Ls[Ls.length-1])+'_'+ano+' Indicadores de Produção.pdf';
+  var linhas=function(b){ return LIN.length-(b.desvio?0:1)+1+(b.n?1:0)+(b.barra?1:0) };
+  /* a primeira página leva até 3 blocos, como no relatório habitual; os outros seguem em páginas novas com o mesmo cabeçalho */
+  var nl=B.slice(0,3).reduce(function(s,b){ return s+linhas(b) },0)+1;
   var doc=new window.jspdf.jsPDF({orientation:'l', unit:'mm', format:'a4', compress:true}), M=8, W=297-2*M, x0=M, y=M, lw=36, n=B[0].cols.length, cw=(W-lw)/n, rh=Math.min(4.3,(210-2*M-11-8-3*2.5)/nl);
-  var txt=cor('--fg'), mut=cor('--muted'), linha=cor('--line'), ok=cor('--st-good'), mau=cor('--st-crit'), cinza=cor('--mute-soft');
-  try{ var img=await new Promise(function(res){ var i=new Image(); i.onload=function(){ var c=document.createElement('canvas'); c.width=i.width; c.height=i.height; c.getContext('2d').drawImage(i,0,0); res(c.toDataURL('image/png')) }; i.onerror=function(){ res(null) }; i.src='assets/logo.png' });
-    if(img) doc.addImage(img,'PNG',x0,y,28,8) }catch(e){}
-  doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor.apply(doc, txt); doc.text('Indicadores de Produção · Semana '+sem+' de '+ano, x0+34, y+5.5);
-  if(pend.length){ doc.setFontSize(8); doc.setTextColor.apply(doc, mau); doc.text('Valores provisórios: '+pend.reduce(function(s,x){ return s+x.pend },0)+' ocorrências por resolver ('+pend.map(function(x){ return 'S'+x.sem }).join(', ')+')', x0+W, y+5.5, {align:'right'}) }
-  y+=11;
-  /* faixa dos setores */
+  var txt=cor('--fg'), mut=cor('--muted'), linha=cor('--line'), ok=cor('--st-good'), mau=cor('--st-crit'), cinza=cor('--mute-soft'), img=null;
+  try{ img=await new Promise(function(res){ var i=new Image(); i.onload=function(){ var c=document.createElement('canvas'); c.width=i.width; c.height=i.height; c.getContext('2d').drawImage(i,0,0); res(c.toDataURL('image/png')) }; i.onerror=function(){ res(null) }; i.src='assets/logo.png' }) }catch(e){}
   var setores=[]; B[0].cols.forEach(function(c,i){ var l=setores[setores.length-1]; if(l && l.s===c.setor) l.n++; else setores.push({s:c.setor, i:i, n:1}) });
-  setores.forEach(function(s){ doc.setFillColor.apply(doc, cor(COR_SETOR[s.s]||'--c-ind')); doc.rect(x0+lw+s.i*cw, y, s.n*cw, rh, 'F'); doc.setTextColor(255,255,255); doc.setFontSize(7);
-    var lb=s.s; while(doc.getTextWidth(lb)>s.n*cw-1 && doc.getFontSize()>4.5) doc.setFontSize(doc.getFontSize()-.5); doc.text(lb, x0+lw+(s.i+s.n/2)*cw, y+rh-1, {align:'center'}) });
-  y+=rh;
+  var cabecalho=function(){ y=M; if(img) try{ doc.addImage(img,'PNG',x0,y,28,8) }catch(e){}
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor.apply(doc, txt); doc.text('Indicadores de Produção · '+periodo, x0+34, y+5.5);
+    if(pend.length){ doc.setFontSize(8); doc.setTextColor.apply(doc, mau); doc.text('Valores provisórios: '+pend.reduce(function(s,x){ return s+x.pend },0)+' ocorrências por resolver ('+pend.map(function(x){ return 'S'+x.sem }).join(', ')+')', x0+W, y+5.5, {align:'right'}) }
+    y+=11;
+    /* faixa dos setores */
+    setores.forEach(function(s){ doc.setFillColor.apply(doc, cor(COR_SETOR[s.s]||'--c-ind')); doc.rect(x0+lw+s.i*cw, y, s.n*cw, rh, 'F'); doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(7);
+      var lb=s.s; while(doc.getTextWidth(lb)>s.n*cw-1 && doc.getFontSize()>4.5) doc.setFontSize(doc.getFontSize()-.5); doc.text(lb, x0+lw+(s.i+s.n/2)*cw, y+rh-1, {align:'center'}) });
+    y+=rh };
+  cabecalho();
   B.forEach(function(b){
+    if(y+linhas(b)*rh > 210-M-5){ doc.addPage(); cabecalho() }
     if(b.n){ doc.setTextColor.apply(doc, txt); doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.text(b.t, x0+1, y+rh-1); y+=rh }
     /* cabeçalho do bloco */
     doc.setFillColor.apply(doc, cor('--c-ind')); doc.rect(x0, y, W, rh, 'F'); doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(7);
@@ -608,11 +703,13 @@ async function gerarPdf(ano, sem, resp){
     /* barra de cores da semana: verde dentro do objetivo, amarelo até 10% abaixo, vermelho mais longe */
     if(b.barra){ b.cols.forEach(function(c,i){ var sm=K.semaforo(c.ind.uptime, c.ind.obj); if(!sm) return; doc.setFillColor.apply(doc, cor({verde:'--st-good', amarelo:'--st-warn', vermelho:'--st-crit'}[sm])); doc.rect(x0+lw+i*cw+.2, y+.3, cw-.4, rh-.6, 'F') }); y+=rh }
     y+=2.5 });
-  doc.setFontSize(7); doc.setFont('helvetica','normal'); doc.setTextColor.apply(doc, mut);
-  doc.text('Responsavel: '+(resp||''), x0, 210-M); doc.text(new Date().toLocaleDateString('pt-PT'), x0+W, 210-M, {align:'right'});
-  doc.text('Gerado no FLOW a partir do SAP'+(A.list('kpi_corr').some(function(c){ return c.estado!=='anulada' && +c.wk.slice(0,4)===ano })?' com as correções validadas pelos supervisores':'')+'.', x0+W/2, 210-M, {align:'center'});
-  doc.save('W'+pad(sem)+'_'+ano+' Indicadores de Produção.pdf');
+  var np=doc.getNumberOfPages(), rod='Gerado no FLOW a partir do SAP'+(A.list('kpi_corr').some(function(c){ return c.estado!=='anulada' && +String(c.wk||'').slice(0,4)===ano })?' com as correções validadas pelos supervisores':'')+'.';
+  for(var p=1;p<=np;p++){ doc.setPage(p); doc.setFontSize(7); doc.setFont('helvetica','normal'); doc.setTextColor.apply(doc, mut);
+    doc.text('Responsavel: '+(resp||''), x0, 210-M); doc.text(new Date().toLocaleDateString('pt-PT')+(np>1?' · página '+p+' de '+np:''), x0+W, 210-M, {align:'right'});
+    doc.text(rod, x0+W/2, 210-M, {align:'center'}) }
+  doc.save(nome);
   if(resp && resp!==(A.cfg('kpi').responsavel||'') && S.admin){ try{ await A.put('config','kpi',Object.assign({}, A.clean(A.cfg('kpi')), {responsavel:resp})) }catch(e){} }
+  return {doc:doc, nome:nome, periodo:periodo, B:B};
 }
 
 A.registerPrefix('kpi-obj=',{
@@ -628,5 +725,5 @@ A.registerPrefix('kpi-obj=',{
   bind:function(){ if(!$('koOk')) return; $('koOk').onclick=async function(){ var d=JSON.parse(decodeURIComponent(escape(atob(A.routeArg())))), c=A.cfg('kpi'), o=Object.assign({}, c.obj||{}); o[d.ano]=d.obj; this.disabled=true;
     try{ await A.put('config','kpi',Object.assign({}, A.clean(c), {obj:o})); A.toast('Objetivos de '+d.ano+' guardados.'); location.hash='#kpi' }catch(e){ this.disabled=false; A.toast('Não foi possível guardar.') } } }
 });
-window.KPI={gerarPdf:gerarPdf, recalcular:recalcular, validarSemana:validarSemana, blocosPdf:blocosPdf, grupos:grupos, P:P, carr:function(){ return CARR }, MEM:MEM, prepararImport:prepararImport, gravarImport:gravarImport, juntar:juntar};
+window.KPI={listaForm:listaForm, gerarPdf:gerarPdf, recalcular:recalcular, validarSemana:validarSemana, blocosPdf:blocosPdf, grupos:grupos, P:P, carr:function(){ return CARR }, MEM:MEM, prepararImport:prepararImport, gravarImport:gravarImport, juntar:juntar};
 })();

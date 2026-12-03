@@ -755,7 +755,7 @@ var DEF=[
     ['TMS (min)','Tempo médio de setup','Horas totais em setup ÷ N.º de setups','Horas de setup × 60 ÷ N.º de entradas.'],
     ['N.º entradas','Número de setups','','N.º de OF diferentes em cada máquina no período.'],
     ['Lote médio','Lote médio por OF','Folhas/unidades produzidas ÷ N.º de setups','Tiragem ÷ N.º de entradas (no TOTAL 3B, com a tiragem em folhas 3B).'],
-    ['Horas de paragem','Horas programadas + Horas não produtivas','Programadas: fins de OF, manutenções diárias. Não produtivas: problemas técnicos, problemas de qualidade, lavagem de rolos, falta de ferramentas, de caixas de cartão canelado, de cartolina, etc.','Programadas = Par Prod + Ref/Aprov + Manutenção. Não produtivas = Prob/troc + Par ñprod + Falta + Avaria (como na tabela dinâmica do relatório).'],
+    ['Horas de paragem','Horas programadas + Horas não produtivas','Programadas: fins de OF, manutenções diárias. Não produtivas: problemas técnicos, problemas de qualidade, lavagem de rolos, falta de ferramentas, de caixas de cartão canelado, de cartolina, etc.','Programadas = Par Prod (fins de OF) + Manutenção. Não produtivas = Prob/troc + Par ñprod + Falta + Avaria. Refeições e aprovações (Ref/Aprov) não entram: ficam fora das horas trabalhadas e das paragens.'],
     ['Horas de manutenção','Horas de manutenção preventiva','','Paragens com motivo de manutenção.'],
     ['Horas de avaria','Horas em avaria','','Paragens com motivo de avaria.']]],
   ['Logística', [

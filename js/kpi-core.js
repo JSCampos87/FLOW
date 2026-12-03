@@ -184,7 +184,7 @@ function somar(fs, objMap){
   fs.forEach(function(f){ MED.forEach(function(m){ t[m]+=f[m]||0 }); if(f.of) t.ofs[f.maq+'|'+f.of]=1; var o=(objMap&&objMap[f.maq]!=null)? objMap[f.maq] : maqInfo(f.maq).obj; t.objH+=o*(f.ht||0) });
   return t }
 function indicadores(t, hDisp){
-  var nE=Object.keys(t.ofs).length, parNP=t.avaria+t.falta+t.probTroc+t.parNProd, parP=t.parProd+(t.aprov||0)+t.manut,  /* como na tabela dinâmica do relatório: ParagensProg = 'Par Prod' + 'Ref/Aprov' + Manut (aprov = coluna Ref/Aprov, já com a refeição); ñprod = 'Prob/troc' + 'Par ñprod' + Falta + Avaria */ obj=t.ht&&t.objH? t.objH/t.ht : null, up=t.ht? t.qOut/t.ht : null;
+  var nE=Object.keys(t.ofs).length, parNP=t.avaria+t.falta+t.probTroc+t.parNProd, parP=t.parProd+t.manut,  /* critérios e pressupostos (decisão de 2026-12-03, como o relatório da W47): Programadas = fins de OF + manutenções diárias ('Par Prod' + Manut), sem a 'Ref/Aprov'; ñprod = 'Prob/troc' + 'Par ñprod' + Falta + Avaria */ obj=t.ht&&t.objH? t.objH/t.ht : null, up=t.ht? t.qOut/t.ht : null;
   return {hDisp:hDisp==null? null : hDisp, ht:t.ht, tiragem:t.qOut, obj:obj, uptime:up, desvio:(up!=null&&obj)? up/obj-1 : null,
     velocidade:t.iniciar? t.qOut/t.iniciar : null, tms:nE? t.setup*60/nE : null, entradas:nE, lote:nE? t.qOut/nE : null,
     hParagem:parNP+parP, hParNProg:parNP, hAvaria:t.avaria, hParProg:parP, hManut:t.manut, hSetup:t.setup, hIniciar:t.iniciar, nCorr:t.nCorr};
@@ -232,12 +232,13 @@ regra({id:'fim-turno', nome:'Registo aberto (sem fim de turno)', afeta:['Horas t
       var fimEf=g.nx? g.nx.s : null, auto=!!(g.nx && g.nx.mot==='Z071'), longo=g.dur>c.maxSegH || (fimEf==null && L.fim+c.tol<c.maxS);
       var passa=fimEf==null? L.fim+c.tol<c.maxS : fimEf>L.fim+c.tol;
       if(!(auto || longo || passa)) return;
-      var grave=auto || longo, parar=e.ev==='02' && e.mot;
+      var parar=e.ev==='02' && e.mot, avaria=parar && TIPO_MOT[e.mot]===7 && fimEf!=null && !auto, grave=(auto || longo) && !avaria;
+      /* avaria longa até ao arranque seguinte: na BD fica como avaria (só a partem nas trocas de turno), por isso é só aviso (aprendido na W05) */
       var o={k:e.k, nivel:grave? 'corrigir' : 'aviso', valor:fimEf==null? 'sem fim' : ymd(fimEf)+' '+hm(fimEf), valorNum:fimEf,
         motivo:(EV_NOME[e.ev]||e.evNome)+(e.motNome?' · '+e.motNome:'')+' às '+hm(e.s)+(auto? ' ficou aberto até o SAP o fechar com "Interrupção automática" às '+hm(fimEf)+' ('+fmtH(g.dur)+' contadas).' :
           fimEf==null? ' sem evento seguinte: o tempo fica a zero.' : ' sem fecho: o tempo corre até '+ymd(fimEf)+' '+hm(fimEf)+' ('+fmtH(g.dur)+' contadas).')};
       if(parar){ o.campo='motivo'; o.sugestao='Z006'; o.sugestaoTxt='motivo "Fim de turno" (o tempo até ao arranque seguinte deixa de contar)';
-        o.acao=grave? 'É a última paragem antes de a máquina parar: mudar o motivo para "Fim de turno", como na BD.' : 'Troca de turno sem fecho. Só mudar se a máquina ficou mesmo parada.' }
+        o.acao=avaria? 'Avaria longa: na BD fica como avaria (conta nas horas de avaria). Só mudar se a máquina não esteve avariada este tempo todo.' : grave? 'É a última paragem antes de a máquina parar: mudar o motivo para "Fim de turno", como na BD.' : 'Troca de turno sem fecho. Só mudar se a máquina ficou mesmo parada.' }
       else { o.campo='fim'; o.sugestao=grave? e.s : L.fim; o.sugestaoTxt=grave? 'Fim de turno às '+hm(e.s)+' (hora do próprio registo: este registo conta 0 h, como na BD)' : hm(L.fim)+' (fim do turno)';
         o.acao=grave? 'O operador saiu sem fechar o registo. Confirmar a hora de fim real; na BD fecha-se à hora do próprio registo.' : 'Troca de turno sem fecho. Normalmente não se corrige.' }
       out.push(o) });
@@ -302,7 +303,10 @@ regra({id:'palete-sem-qtd', nome:'Paletes sem quantidade', afeta:['Tiragem','Upt
 /* R7 · paragem longa com motivo de paragem curta: na BD às vezes passa a AVARIA ou Setup. Só aviso. */
 var CURTOS={Z024:1, Z017:1.5, Z061:1.5};
 regra({id:'paragem-longa', nome:'Paragem longa com motivo de paragem curta', nivel:'aviso', afeta:['Horas de paragem','Horas avaria'],
-  verificar:function(c){ return c.seg.filter(function(g){ var t=turnoDe(g.e.s), L=limitesTurno(t.dia,t.turno); return CURTOS[g.e.mot] && g.dur>CURTOS[g.e.mot] && g.nx && g.nx.s<=L.fim+c.tol }).map(function(g){ var e=g.e;
+  verificar:function(c){ return c.seg.filter(function(g){ var t=turnoDe(g.e.s), L=limitesTurno(t.dia,t.turno); return CURTOS[g.e.mot] && g.dur>CURTOS[g.e.mot] && g.nx && g.nx.s<=L.fim+c.tol }).map(function(g){ var e=g.e, t=turnoDe(e.s), L=limitesTurno(t.dia,t.turno);
+    /* 3 h ou mais até ao fim do turno (o arranque seguinte é na última meia hora): na BD passa a "Fim de turno" (aprendido na W10);
+       mais curtas que atravessam a troca de turno ficam como estão (W05, IOBOX) */
+    if(g.dur>=3 && g.nx.s>=L.fim-1800) return {k:e.k, nivel:'corrigir', campo:'motivo', valor:e.motNome, motivo:e.motNome+' de '+fmtH(g.dur)+' às '+hm(e.s)+', até ao fim do turno.', acao:'A máquina ficou parada até ao fim do turno: na BD o motivo passa a "Fim de turno" (o tempo deixa de contar).', sugestao:'Z006', sugestaoTxt:'motivo "Fim de turno"'};
     return {k:e.k, campo:'motivo', valor:e.motNome, motivo:e.motNome+' de '+fmtH(g.dur)+' às '+hm(e.s)+'.', acao:'Confirmar o motivo: uma paragem tão longa costuma ser avaria'+(e.mot==='Z061'?' ou setup':'')+'.', sugestao:null} }) } });
 /* R8 · turno sem refeição registada: desligada (a BD não corrige; ver comparação W46–W47). Liga-se em config/kpi.regras */
 regra({id:'refeicao-em-falta', nome:'Refeição não registada', ativo:false, nivel:'aviso', afeta:['Horas trabalhadas','Uptime','Velocidade'],

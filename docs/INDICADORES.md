@@ -192,5 +192,26 @@ As credenciais do SAP nunca vão para o código nem para o FLOW, porque o site �
 - `node scripts/kpi_preparar.mjs "<BD!_2026.xlsx>" 9` grava em `data/` (fora do Git) ficheiros `kpi_2026_Wxx-Wyy.json.gz` com as colunas A–T.
 - Importar só as semanas anteriores à primeira importada do Fiori (Importar SAP › Carregar Excel do SAP, por ordem). Nunca importar por cima de semanas com exports Fiori e correções.
 - As semanas importadas destes ficheiros ficam marcadas `hist` em `kpi_idx`: as ocorrências não contam como pendentes (a semana já foi fechada no relatório oficial). Não aplicar sugestões nessas semanas: as correções manuais da BD estão noutras colunas e as sugestões do FLOW afastam o resultado do oficial.
-- Paragens (como na tabela dinâmica do relatório): Programadas = 'Par Prod' + 'Ref/Aprov' + Manut; Não produtivas = 'Prob/troc' + 'Par ñprod' + Falta + Avaria. Velocidade = tiragem ÷ horas em "Iniciar" (= horas trabalhadas − setup − paragens).
+- Paragens (critérios e pressupostos; decisão de 2026-12-03, igual ao relatório da W47): Programadas = 'Par Prod' + Manut (fins de OF e manutenções diárias), sem 'Ref/Aprov'; Não produtivas = 'Prob/troc' + 'Par ñprod' + Falta + Avaria. Os relatórios oficiais até à W46 incluíam a 'Ref/Aprov' nas programadas, por isso as paragens dessas semanas no FLOW ficam abaixo dos PDFs antigos. Velocidade = tiragem ÷ horas em "Iniciar" (= horas trabalhadas − setup − paragens).
 - Comparação com os PDFs oficiais (W25, W46, W47): horas disponíveis, tiragem, horas trabalhadas, uptime, velocidade e paragens iguais (±1–2%). Erros do lado do Excel oficial: entradas da BMASTER e da BVISION trocadas no mensal e no semanal; velocidade acumulada da BVISION = a da Pasaban (célula errada); o PDF da W47 tirou a 'Ref/Aprov' das paragens programadas (o acumulado desceu face à W46).
+
+## Aprendizagem com os exports crus (KPIs/Crus Sap vs BD!_2026)
+
+Desvio das horas trabalhadas (soma por máquina) contra a BD tratada: SAP cru → FLOW com as sugestões aplicadas.
+
+| Semana | Cru | FLOW |
+|---|---|---|
+| W05 | 5,8% | 1,3% |
+| W10 | 7,9% | 0,8% |
+| W15 | 11,1% | 1,6% |
+| W46 | 2,6% | 0,4% |
+| W47 | 7,2% | 0,6% |
+
+Regras afinadas (2026-12-03):
+- fim-turno: "Parar" com motivo de avaria até ao arranque seguinte é só aviso (a BD mantém a avaria e só a parte nas trocas de turno).
+- paragem-longa: microparagem, manutenção diária ou fim de OF com 3 h ou mais até à última meia hora do turno → sugestão "Fim de turno" (por corrigir). Mais curtas que atravessam a troca de turno ficam como estão.
+
+Ainda sem regra (a BD corrige à mão):
+- Paletes registadas em unidades em vez de folhas (ex.: B106 W05, quantidades ×4 numa OF).
+- Avaria de vários dias: a BD reparte-a pelos turnos e tira as horas em que a fábrica não trabalha; o FLOW conta o tempo todo no turno em que começou.
+- Ordem das linhas "Remover palete origem" no mesmo segundo e nomes de clientes/cortantes: mudam na BD mas não afetam os indicadores.

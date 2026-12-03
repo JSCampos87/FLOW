@@ -267,13 +267,13 @@ A.register('kpi-sap',{
 /* ---------- importar da pasta (Edge/Chrome): a pasta onde se guardam as exportações do Fiori ----------
    Escolhe-se a pasta uma vez (fica lembrada neste browser). Cada exportação nova (ex.: "Eventos (58).xlsx") é importada
    e passa a chamar-se "SAP_export_KPIs_Produção_W48.xlsx". As que já têm esse nome não voltam a ser importadas. */
-var NOME_EXP=/^SAP_export_KPIs_Produção_Wd+/i;
+var NOME_EXP=/^SAP_export_KPIs_Produção_W\d+/i;
 async function pastaKpi(){ var h=await cGet('pastaKpi');
   if(h){ try{ var p=await h.queryPermission({mode:'readwrite'}); if(p==='granted' || (await h.requestPermission({mode:'readwrite'}))==='granted') return h }catch(e){} }
   h=await window.showDirectoryPicker({id:'flow-kpis', mode:'readwrite'}); cSet('pastaKpi', h); return h }
 async function importarPasta(){
   var dir=await pastaKpi(), novos=[];
-  for await (var ent of dir.values()){ if(ent.kind==='file' && /.xlsx?$/i.test(ent.name) && !NOME_EXP.test(ent.name) && !/^~$/.test(ent.name)) novos.push(ent) }
+  for await (var ent of dir.values()){ if(ent.kind==='file' && /\.xlsx?$/i.test(ent.name) && !NOME_EXP.test(ent.name) && !/^~\$/.test(ent.name)) novos.push(ent) }
   if(!novos.length){ A.toast('Não há exportações novas na pasta "'+dir.name+'". Exporte do Fiori (ZKPI-opreport) e guarde lá o Excel.'); return }
   var com=await Promise.all(novos.map(async function(h){ var f=await h.getFile(); return {h:h, f:f} })); com.sort(function(a,b){ return a.f.lastModified-b.f.lastModified });
   var x=com[0];   /* da mais antiga para a mais recente; no fim de cada uma abre-se a seguinte */

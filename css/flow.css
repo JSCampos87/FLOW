@@ -590,7 +590,25 @@ body.kiosk main{max-width:1100px}
 .kp-chips{margin:-4px 0 12px;align-items:center}
 .kp-chips .chip button{border:0;background:none;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 0 0 2px}
 .kp-fv{margin-bottom:12px}
-/* "Ver por" do painel de indicadores: campos que se ligam e desligam; o número diz a ordem dos níveis */.kp-ver{margin:0 0 10px;align-items:center}.kp-ver>span{min-width:60px}.kp-ver .chip{font-family:var(--f-body)}.kp-ver .chip small{color:inherit}.kp-pvn{display:inline-block}
+/* "Ver por" do painel de indicadores: campos que se ligam e desligam; o número diz a ordem dos níveis */
+.kp-ver{margin:0 0 10px;align-items:center}
+.kp-ver>span{min-width:60px}
+.kp-ver .chip{font-family:var(--f-body)}
+.kp-ver .chip small{color:inherit}
+.kp-pvn{display:inline-block}
+.kp-vb{position:relative;display:inline-flex;align-items:center}
+.kp-vb .chip{border-top-right-radius:0;border-bottom-right-radius:0}
+.kp-vb .chip em{font-style:normal;font-weight:500}
+.kp-dda{min-height:36px;min-width:28px;border:1px solid var(--line);border-left:0;background:var(--surface-2);border-radius:0 20px 20px 0;color:var(--muted);cursor:pointer;font-size:12px;padding:0 8px 0 4px}
+.kp-vb.filt .chip,.kp-vb.filt .kp-dda{border-color:var(--info)}
+.kp-vb.filt .chip:not(.on){background:var(--info-soft);color:var(--info)}
+.kp-dd{position:absolute;top:calc(100% + 4px);left:0;z-index:40;width:max-content;min-width:220px;max-width:min(340px,90vw);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:8px;display:grid;gap:6px}
+.kp-dd:before{content:'';position:absolute;left:0;right:0;top:-6px;height:6px}
+.kp-dd input[type=search]{font-size:16px;padding:7px 10px;width:100%}
+.kp-ddl{max-height:300px;overflow:auto;display:grid;gap:2px}
+.kp-ddl label{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:14px;min-height:36px}
+.kp-ddl label:hover{background:var(--surface-2)}
+.kp-ddl label.on{background:var(--brand-soft);color:var(--brand);font-weight:600}
 .kp-fv .chips{max-height:220px;overflow:auto;margin-top:10px}
 .kp-ok{color:var(--st-good);font-weight:700}
 .kp-bad{color:var(--st-crit);font-weight:700}

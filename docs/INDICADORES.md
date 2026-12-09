@@ -22,7 +22,7 @@ Origem das regras: `BD!_2026.xlsx` (folhas "SAP Document Export", "Tab aux", "Pr
    A semana é recalculada e validada outra vez.
 4. **Painel** (`#kpi`):
    - período (ano, mês ou semana) e filtros combinados;
-   - "Ver por": cada clique liga um campo (cliente, cortante, operador, máquina, semana…) e a tabela abre por ele, um nível dentro do outro e com subtotais; outro clique desliga;
+   - "Ver por": cada clique liga um campo (cliente, cortante, operador, máquina, semana…) e a tabela abre por ele, um nível dentro do outro e com subtotais; outro clique desliga; o cursor por cima de um campo (ou a ▾) abre a lista de valores para filtrar (ex.: só a R908);
    - um clique numa linha filtra por esse valor e desce ao nível seguinte;
    - "Registos" mostra as linhas da tabela-mãe;
    - alterna entre tabela e gráfico.

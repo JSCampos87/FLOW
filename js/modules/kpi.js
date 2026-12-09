@@ -530,7 +530,9 @@ A.register('kpi',{
       '</div>'+
       /* "Ver por": cada clique liga um campo (a tabela abre por ele, dentro dos já ligados); outro clique desliga */
       '<div class="chips kp-ver"><span class="small muted">Ver por</span>'+['maq','setor','op','cli','cort','of','mat','cart','sem','mes','dia','turno'].map(function(k){ var i=P.rows.indexOf(k);
-        return '<button type="button" class="chip'+(i>=0?' on':'')+'" data-kver="'+k+'" aria-pressed="'+(i>=0)+'">'+(i>=0&&P.rows.length>1?'<small>'+(i+1)+'</small>':'')+esc(DIM[k].l)+'</button>' }).join('')+'</div>'+
+        var fl=(P.f[k]||[]).length, fn=fl===1? (DIM[k].n? DIM[k].n(P.f[k][0]) : P.f[k][0]) : fl? fl+' selecionados' : '';
+        return '<span class="kp-vb'+(fl?' filt':'')+'" data-kdd="'+k+'"><button type="button" class="chip'+(i>=0?' on':'')+'" data-kver="'+k+'" aria-pressed="'+(i>=0)+'">'+(i>=0&&P.rows.length>1?'<small>'+(i+1)+'</small>':'')+esc(DIM[k].l)+(fn?' <em>· '+esc(String(fn).slice(0,24))+'</em>':'')+'</button>'+
+          '<button type="button" class="kp-dda" data-kdda="'+k+'" title="Escolher '+esc(DIM[k].l.toLowerCase())+'" aria-label="Escolher '+esc(DIM[k].l.toLowerCase())+'">▾</button></span>' }).join('')+'</div>'+
       '<div class="chips kp-chips">'+(ativos.length? ativos.map(function(k){ return P.f[k].map(function(v){ return '<span class="chip on">'+esc(DIM[k].l)+': '+esc(DIM[k].n? DIM[k].n(v) : v)+' <button type="button" data-kfx="'+k+'|'+esc(v)+'" title="Tirar filtro">×</button></span>' }).join('') }).join('')+'<button type="button" class="btn sm ghost" id="kpReset">Repor filtros</button>' : '<span class="small muted">Sem filtros: '+esc(P.per==='ano'? 'ano '+P.ano : P.per==='mes'? DIM.mes.n(P.ano+'-'+pad(P.mes)) : 'semana '+P.sem+' de '+P.ano)+', todas as máquinas.</span>')+'</div>'+
       '<div id="kpFv"></div>'+
       A.kpis([{v:vfmt('ht',G.tot.ht)+' h',l:'Horas trabalhadas'},{v:vfmt('tiragem',G.tot.tiragem),l:'Tiragem'},{v:vfmt('uptime',G.tot.uptime),l:'Uptime',s:objU? 'objetivo '+fmt(objU,0)+' ('+vfmt('desvio',G.tot.desvio)+')' : '',cls:G.tot.desvio!=null? (G.tot.desvio>=0?'ok':'warn') : ''},
@@ -560,6 +562,28 @@ A.register('kpi',{
     if($('kpFd')) $('kpFd').onchange=function(){ if(this.value) abrirFiltro(this.value) };
     r.querySelectorAll('[data-kver]').forEach(function(b){ b.onclick=function(){ var k=b.dataset.kver;
       P.rows=P.rows.indexOf(k)>=0? P.rows.filter(function(x){ return x!==k }) : P.rows.concat([k]); if(!P.rows.length) P.rows=['maq']; re() } });
+    /* menu de cada botão (cursor por cima, ou ▾ no telemóvel): escolher os valores desse campo; cada marca filtra logo a tabela */
+    var ddT=null, ddFecha=function(){ r.querySelectorAll('.kp-dd').forEach(function(d){ d.remove() }); S._kpDD=null };
+    var ddAbre=function(w){ clearTimeout(ddT); var dk=w.dataset.kdd; if(w.querySelector('.kp-dd')) return; ddFecha(); S._kpDD=dk;
+      var o={}; CARR.F.filter(function(f){ return noPeriodo(f) && passaFiltros(f, dk) }).forEach(function(f){ o[DIM[dk].v(f)]=1 });
+      var cur=P.f[dk]||[], MQ=K.MAQ.map(function(m){ return m.id }), vs=Object.keys(o).concat(cur.filter(function(v){ return !o[v] }));
+      vs.sort(dk==='maq'? function(a,b){ return MQ.indexOf(a)-MQ.indexOf(b) } : function(a,b){ return a<b?-1:a>b?1:0 });
+      var nm=function(v){ return DIM[dk].n? DIM[dk].n(v) : v }, q=S._kpDDq||'';
+      w.insertAdjacentHTML('beforeend','<div class="kp-dd" role="dialog" aria-label="'+esc(DIM[dk].l)+'">'+(vs.length>8?'<input type="search" placeholder="Procurar '+esc(DIM[dk].l.toLowerCase())+'…" value="'+esc(q)+'">':'')+
+        '<div class="kp-ddl">'+vs.slice(0,400).map(function(v){ var on=cur.indexOf(v)>=0; return '<label class="'+(on?'on':'')+'"><input type="checkbox" value="'+esc(v)+'"'+(on?' checked':'')+'>'+esc(nm(v))+'</label>' }).join('')+(vs.length>400?'<p class="small muted">Mostra 400 de '+vs.length+': procure para ver os outros.</p>':'')+(vs.length?'':'<p class="small muted">Sem valores no período.</p>')+'</div>'+
+        (cur.length?'<button type="button" class="btn sm ghost" data-ddx>Mostrar todos</button>':'')+'</div>');
+      var dd=w.querySelector('.kp-dd'), inp=dd.querySelector('input[type=search]');
+      var filtra=function(){ var t=A.norm? A.norm(inp.value) : inp.value.toLowerCase(); S._kpDDq=inp.value; dd.querySelectorAll('.kp-ddl label').forEach(function(l){ l.hidden=t && (A.norm? A.norm(l.textContent) : l.textContent.toLowerCase()).indexOf(t)<0 }) };
+      if(inp){ inp.oninput=filtra; if(q) filtra(); setTimeout(function(){ inp.focus() },0) }
+      dd.querySelectorAll('.kp-ddl input').forEach(function(c){ c.onchange=function(){ P.f[dk]=[].filter.call(dd.querySelectorAll('.kp-ddl input'),function(x){ return x.checked }).map(function(x){ return x.value }); if(!P.f[dk].length) delete P.f[dk]; re() } });
+      if(dd.querySelector('[data-ddx]')) dd.querySelector('[data-ddx]').onclick=function(){ delete P.f[dk]; S._kpDDq=''; re() } };
+    r.querySelectorAll('[data-kdd]').forEach(function(w){
+      w.addEventListener('mouseenter',function(){ if(matchMedia('(hover:hover)').matches) ddT=setTimeout(function(){ ddAbre(w) },180) });
+      w.addEventListener('mouseleave',function(){ clearTimeout(ddT); if(document.activeElement && w.contains(document.activeElement) && document.activeElement.type==='search' && document.activeElement.value) return; ddT=setTimeout(function(){ if(!w.matches(':hover')){ ddFecha(); S._kpDDq='' } },300) }) });
+    r.querySelectorAll('[data-kdda]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var w=b.closest('[data-kdd]'); if(w.querySelector('.kp-dd')){ ddFecha(); S._kpDDq='' } else ddAbre(w) } });
+    /* depois de marcar, o menu continua aberto onde estava */
+    if(S._kpDD){ var w0=r.querySelector('[data-kdd="'+S._kpDD+'"]'); if(w0) ddAbre(w0) }
+    if(!S._kpDDdoc){ S._kpDDdoc=1; document.addEventListener('click',function(e){ if(S.route!=='kpi' || !S._kpDD || e.target.closest('[data-kdd]')) return; var m=document.querySelectorAll('.kp-dd'); m.forEach(function(d){ d.remove() }); S._kpDD=null; S._kpDDq='' }) }
     /* tabela dinâmica: largar um campo numa zona. "rows:k" / "vals:k" = já está numa zona (mudar de sítio); "dim:k" / "ind:k" = campo livre */
     /* clique numa linha: filtra por essa linha e desce por outro campo (cortante, operador, OF…), ou mostra os registos */
     A.bindRows(r, function(id){ if(id==='__tot') return; var x=linhaPV(id); if(!x) return; var nome=nomePath(x.path), ult=DIM[P.rows[x.nivel]];

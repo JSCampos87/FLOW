@@ -27,7 +27,11 @@ var CSS='@page{size:A4;margin:12mm}*{box-sizing:border-box}html,body{margin:0;ba
   '.rs-an{display:grid;grid-template-columns:62mm 1fr;gap:10px;padding:6px 8px;align-items:start}.rs-ac svg{width:100%;height:auto;display:block}'+
   '.rs-kv{width:100%;border-collapse:collapse;font-size:8pt}.rs-kv td{border-bottom:1px solid var(--line);padding:2.5px 3px}.rs-kv td+td{text-align:right;font-family:var(--f-mono);font-weight:600}.rs-kv tr.hl td{background:var(--surface-2)}'+
   '.rs-rd{display:grid;grid-auto-flow:column;column-gap:10px;margin-top:6px;font:7.6pt var(--f-mono)}.rs-rd span{display:flex;justify-content:space-between;border-bottom:1px dotted var(--line);padding:1.2px 2px}.rs-rd i{font-style:normal;color:var(--muted)}'+
-  '.rs-cap{font:600 6.8pt var(--f-mono);letter-spacing:.06em;color:var(--muted);text-transform:uppercase;margin:0 0 2px}.nu{text-transform:none}';
+  '.rs-cap{font:600 6.8pt var(--f-mono);letter-spacing:.06em;color:var(--muted);text-transform:uppercase;margin:0 0 2px}.nu{text-transform:none}'+
+  /* análise de causas: 5 porquês e Ishikawa, cada uma na sua página */
+  '.rs+.rs{break-before:page}.rs-w{display:grid;grid-template-columns:9mm 1fr;border-top:1px solid var(--line)}.rs-w:first-child{border-top:0}.rs-w b{font:700 13pt var(--f-mono);color:var(--c-qual);text-align:center;padding-top:5px}'+
+  '.rs-w div{padding:5px 8px 6px;border-left:1px solid var(--line)}.rs-w i{display:block;font-style:normal;font:600 7.5pt var(--f-mono);letter-spacing:.04em;color:var(--muted);text-transform:uppercase}.rs-w p{margin:2px 0 0;white-space:pre-wrap}'+
+  '.rs-fb svg{display:block;width:100%;height:auto}.rs-6m{display:grid;grid-template-columns:1fr 1fr;gap:0}.rs-6m>div{padding:5px 8px;border-top:1px solid var(--line)}.rs-6m>div:nth-child(odd){border-right:1px solid var(--line)}.rs-6m ul{margin:2px 0 0;padding-left:14px}.rs-6m .pr{background:var(--bad-soft)}';
 
 /* texto vindo do Excel traz _x000D_ / _x000B_ no lugar das mudanças de linha */
 function tx(v){ return v==null? '' : String(v).replace(/_x000[BDA]_/g,'\n').replace(/\n{3,}/g,'\n\n').trim() }
@@ -325,6 +329,8 @@ var GER={FIQ:fiq, FII:fii, RF:rf, ENSAIO:ensaio, ENS:ensRosto};
 function html(tipo, rec, versao){ return GER[tipo](rec, versao) }
 Q2.rostoDoc=function(tipo, rec, versao){ return documento(tipo, html(tipo,rec,versao)) };
 Q2.rfDic=dic; Q2.medChart=medChart; Q2.ensTipos=LENS.pt.tipos;
+/* peças da folha de rosto para a análise de causas (js/modules/causas.js) */
+Q2.rs={pagina:pagina, documento:documento, imprimir:imprimir, grid:grid, cell:cell, bloco:bloco, assin:assin, html:html, tx:tx};
 Q2.rosto=function(tipo, rec, versao){
   if(tipo==='RF' && !versao){ rfLingua(rec); return }
   if(tipo==='ENS' && !versao){ lingua('Folha de rosto · <span class="mono">'+esc(rec.numero||'')+'</span>', function(l){ ensRever(rec,l) }); return }

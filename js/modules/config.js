@@ -371,6 +371,15 @@ A.mail={
     if(j&&j.ok&&Array.isArray(j.textos)) return j.textos;
     if(j&&j.err==='sem destinatários') throw new Error('o Apps Script ainda é a versão antiga — atualize-o para a versão 2');
     throw new Error((j&&j.err)||('HTTP '+r.status));
+  },
+  /* análise de causas (5 porquês + Ishikawa) sugerida pelo Claude, pelo mesmo Apps Script (versão 4, chave nas Propriedades do script) */
+  analise:async function(caso){
+    var c=mcfg(); if(!c.scriptUrl||!c.token) throw new Error('Apps Script não configurado (Configuração › Email)');
+    var r=await fetch(c.scriptUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:c.token,acao:'analise',caso:caso})});
+    var j=null; try{ j=await r.json() }catch(e){}
+    if(j&&j.ok&&j.analise) return j;
+    if(j&&j.err==='sem destinatários') throw new Error('o Apps Script ainda não tem a versão 4 (análise de causas)');
+    throw new Error((j&&j.err)||('HTTP '+r.status));
   }
 };
 function mailForm(){

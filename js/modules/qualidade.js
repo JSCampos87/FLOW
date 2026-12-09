@@ -156,8 +156,8 @@ function incDetalhe(id){
     row('Devolução',i.qtdDevolvida?fmt(i.qtdDevolvida,0):'')+row('Reprocessamento',i.tempoReproc!=null?fmt(i.tempoReproc,1)+' h':'')+(fiq?'':row('Encomenda (OF)',i.qtdPedido?fmt(i.qtdPedido,0):'')+row('Causa raiz (6M)',i.m6||'')+row('Conta para indicadores',contaInd(i)?'Sim'+(i.contaInd==='sim'||i.contaInd===true?'':i.tempoReproc>0?' (foi para escolha)':i.qtdPedido?' (passa a tolerância de '+fmt(tolEnc(i.qtdPedido)*100,0)+'%)':''):'Não'+(i.contaInd==='nao'||i.contaInd===false?'':' (dentro da tolerância de '+fmt(tolEnc(i.qtdPedido)*100,0)+'%)')))+row('Custo',i.custo!=null?fmt(i.custo,2)+' €':'')+(fiq?row('6M',i.m6)+row('Impacto alimentar',i.impactoAlimentar):'')+
     (i.descricao?'<div class="full"><dt>Descrição</dt><dd>'+esc(i.descricao)+'</dd></div>':'')+(i.causa?'<div class="full"><dt>Causa</dt><dd>'+esc(i.causa)+'</dd></div>':'')+
     (i.acao?'<div class="full"><dt>Ação</dt><dd>'+esc(i.acao)+'</dd></div>':'')+(i.observacoes?'<div class="full"><dt>Observações</dt><dd>'+esc(i.observacoes)+'</dd></div>':'')+'</dl>'+
-    '<div class="foot">'+(i.historico&&!i.alteradoEm?'<span class="small muted" style="margin-right:auto">Importado do ficheiro histórico</span>':'')+'<button class="btn" id="iX">Fechar</button><button class="btn" id="iP">Imprimir folha de rosto</button>'+edBotoes(i,'i')+'</div>',
-    function(){ $('iX').onclick=A.closeModal; $('iP').onclick=function(){ Q2.rosto(i.tipo,i) };
+    '<div class="foot">'+(i.historico&&!i.alteradoEm?'<span class="small muted" style="margin-right:auto">Importado do ficheiro histórico</span>':'')+'<button class="btn" id="iX">Fechar</button><button class="btn" id="iP">Folha de rosto / análise de causas</button>'+edBotoes(i,'i')+'</div>',
+    function(){ $('iX').onclick=A.closeModal; $('iP').onclick=function(){ if(Q2.rostoOpcoes) Q2.rostoOpcoes(i); else Q2.rosto(i.tipo,i) };
       edBind(i,'i',function(){ incForm(i) },function(){ var o=Object.assign({},A.clean(i),{estado:'Em análise',reabertaEm:A.nowIso()}); delete o._k; delete o.dataFecho; S._incStamp=(S._incStamp||0)+1; return A.put('incidencias',i.id,o) }) });
 }
 /* ---------- edição só enquanto não está fechada ----------
@@ -168,8 +168,12 @@ function incDetalhe(id){
    - senão conta se a quantidade rejeitada passar a tolerância da encomenda: até 1 000 uds 10%, até 5 000 4%, até 10 000 3%, acima 2%;
    - sem quantidade da encomenda: conta. A coluna do Excel ou a escolha no formulário (Sim/Não) prevalecem. */
 function tolEnc(q){ return q<=1000? 0.10 : q<=5000? 0.04 : q<=10000? 0.03 : 0.02 }
+/* conta para indicadores: manda a coluna AZ do Excel ("Conta para indicadores" Sim/Não) ou o campo da FII (pedido do Ricardo, 09/12/2026).
+   Linhas do Excel sem valor: 2024 conta (ainda não havia o critério); de 2025 em diante não conta.
+   FII criadas no FLOW sem decisão: regra automática (reprocessamento / tolerância da encomenda). */
 function contaInd(i){ if(!i || i.tipo!=='FII') return true; var c=i.contaInd;
   if(c===true || c==='sim') return true; if(c===false || c==='nao') return false;
+  if(i.historico) return String(incDate(i)).slice(0,4)<'2025';
   if(i.tempoReproc>0) return true;
   if(i.qtdPedido>0 && i.qtdRejeitada!=null) return i.qtdRejeitada > tolEnc(i.qtdPedido)*i.qtdPedido;
   return true }
@@ -268,6 +272,8 @@ function parseFII(rows){
       tempoReproc:tr? Math.round(tr/60*100)/100 : null,tipoReproc:['N/A',''].indexOf(X.s(r[16]))<0? X.s(r[16]) : '',causa:X.s(r[13]),acao:X.s(r[14]),observacoes:X.s(r[20]),
       cortante:X.s(r[33]),custo:X.r2(r[49]),m2Rej:X.r2(r[47]),dataFecho:X.d(r[45]),estado:X.d(r[45])?'Fechada':'Registada',historico:1});
     if(cCI>=0){ var ci=simNao(r[cCI]); if(ci!=null) o.contaInd=ci }
+    /* coluna AY "5M'S": tipo de causa raiz (6M) */
+    var m6=X.s(r[50]); if(m6 && !/^(n\/?a|-|0)$/i.test(m6)){ var m6c=M6.filter(function(x){ return A.norm(x).slice(0,5)===A.norm(m6).slice(0,5) })[0]; o.m6=m6c||m6 }
     if(cPed>=0){ var qp=X.n(r[cPed]); if(qp>0) o.qtdPedido=qp }
     var di=o.dataIncidencia;
     if(ano && (!di || Math.abs(+di.slice(0,4)-(+ano))>1)){
@@ -367,7 +373,7 @@ Q2.impExcel=impExcel;
    Campos que só existem no FLOW vão em colunas extra no fim ("FLOW · …"), que a importação ignora. */
 var CAB={
   FII:{n:52, c:{1:'N.º FII',2:'OF',3:'Motivo / defeito',4:'Defeito pormenorizado',5:'Data',8:'Máquina',9:'Qtd afetada',10:'Qtd rejeitada',11:'Unidade',13:'Causa',14:'Ação',15:'Tempo de reprocessamento (min)',16:'Tipo de reprocessamento',19:'Detetado pelo operador',20:'Observações',
-    25:'Operador 1',26:'Operador 2',27:'Operador 3',28:'Detetado por',29:'Artigo',30:'Cliente',31:'MM',33:'Cortante',36:'Mês',37:'Ano',39:'Folhas rejeitadas',41:'Setor',43:'Detetado pelo próprio operador',45:'Data de fecho',47:'m² rejeitados',49:'Custo (€)'},
+    25:'Operador 1',26:'Operador 2',27:'Operador 3',28:'Detetado por',29:'Artigo',30:'Cliente',31:'MM',33:'Cortante',36:'Mês',37:'Ano',39:'Folhas rejeitadas',41:'Setor',43:'Detetado pelo próprio operador',45:'Data de fecho',47:'m² rejeitados',49:'Custo (€)',50:"5M'S",51:'Conta para indicadores'},
     extra:[['estado','Estado'],['setorDetetado','Setor que detetou'],['maqDetetou','Máquina que detetou'],['turno','Turno'],['descricao','Descrição'],['responsavel','Responsável'],['prazo','Prazo','d'],['eficacia','Eficácia'],['id','Id FLOW']]},
   FIQ:{n:60, c:{2:'N.º FIQ',3:'Cliente',4:'Data da reclamação',5:'OF',6:'MM',7:'Rec / Dev',8:'Razão da reclamação',9:'Data de entrega',10:'Qtd entregue',11:'Qtd devolvida',14:'Data de resposta',15:'Tempo de resposta (dias)',16:'Classificação',18:'Máquina',19:'Turno',20:'Operador',
     21:'Defeito',22:'Defeito pormenorizado',23:'Setor',24:'Ação',25:'Qtd rejeitada',28:'Valor CRC',29:'Tipo de reprocessamento',30:'Tempo de reprocessamento (min)',31:'Valor fatura',33:'Ações reativas',34:'Estado',35:'Artigo',38:'Causa raiz',40:'Cortante',45:'Ano',52:'Custo transporte',53:'Custo reprocessamento',54:'Custo efetivo total',56:'Impacto alimentar',58:'6M'},
@@ -386,7 +392,8 @@ function rowFII(i){ var r=[], p=numParts(i.numero,'FII',i.dataIncidencia), ops=S
   r[0]=fiisDe(i); r[1]=p.n; r[2]=xn(i.of); r[3]=i.defeito; r[4]=i.defeitoDet; r[5]=xd(i.dataIncidencia); r[8]=i.maqOrigem; r[9]=i.qtdAfetada; r[10]=i.qtdRejeitada; r[11]=i.unidade; r[13]=i.causa; r[14]=i.acao;
   r[15]=i.tempoReproc!=null? Math.round(i.tempoReproc*60*100)/100 : null; r[16]=i.tipoReproc; r[20]=i.observacoes; r[25]=ops[0]; r[26]=ops[1]; r[27]=ops.slice(2).join(', ')||null; r[28]=i.opDetetou;
   r[29]=i.artigo; r[30]=i.cliente; r[31]=xn(i.mm); r[33]=i.cortante; r[36]=i.dataIncidencia? +String(i.dataIncidencia).slice(5,7) : null; r[37]=p.ano; r[39]=i.folhasRej; r[41]=i.setorOrigem;
-  r[43]=i.autoDetecao==='sim'?'Sim':i.autoDetecao==='não'?'Não':null; r[45]=xd(i.dataFecho); r[47]=i.m2Rej; r[49]=i.custo; return r }
+  r[43]=i.autoDetecao==='sim'?'Sim':i.autoDetecao==='não'?'Não':null; r[45]=xd(i.dataFecho); r[47]=i.m2Rej; r[49]=i.custo;
+  r[50]=i.m6||null; r[51]=i.contaInd===true||i.contaInd==='sim'? 'Sim' : i.contaInd===false||i.contaInd==='nao'? 'Não' : null; return r }
 function rowFIQ(i){ var r=[], p=numParts(i.numero,'FIQ',i.dataReclamacao);
   r[2]=p.n; r[3]=i.cliente; r[4]=xd(i.dataReclamacao); r[5]=xn(i.of); r[6]=xn(i.mm); r[7]=i.recDev||(i.devolucao?'Dev':null); r[8]=i.descricao; r[9]=xd(i.dataEntrega); r[10]=i.qtdEntregue!=null? i.qtdEntregue : i.qtdAfetada; r[11]=i.qtdDevolvida; r[12]=i.stock;
   r[14]=xd(i.dataResposta); r[15]=i.tempoResposta; r[16]=i.classificacao; r[18]=i.maqOrigem; r[19]=i.turno; r[20]=i.opOrigem; r[21]=i.defeito; r[22]=i.defeitoDet; r[23]=i.setorOrigem; r[24]=i.acao; r[25]=i.qtdRejeitada;

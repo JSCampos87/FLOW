@@ -446,9 +446,7 @@ var IND=[
   ['hDisp','Horas disponíveis',0,'h'],['ht','Horas trabalhadas',0,'h'],['tiragem','Tiragem',0,''],['obj','Objetivo',0,''],['uptime','Uptime',0,'/h'],['desvio','Desvio',1,'%'],
   ['velocidade','Velocidade',0,'/h'],['tms','TMS (min)',0,''],['entradas','N.º entradas',0,''],['lote','Lote médio',0,''],['hParagem','Horas paragem',0,'h'],
   ['hParNProg','Paragem não prog.',0,'h'],['hAvaria','Horas avaria',0,'h'],['hParProg','Paragem programada',0,'h'],['hManut','Horas manutenção',0,'h']];
-/* tabela dinâmica: rows = campos nas linhas (por ordem, P.g = o primeiro), vals = indicadores nas colunas (a Tiragem fica sempre) */
-var P={ano:null, per:'sem', mes:null, sem:null, f:{}, g:'maq', rows:['maq'], vals:['tiragem'], ind:'uptime', vista:'tabela', reg:null, ini:false};
-var FIXO='tiragem';
+/* tabela dinâmica: rows = campos ligados em "Ver por", pela ordem dos cliques (P.g = o primeiro); sem nenhum ligado = Máquina */var P={ano:null, per:'sem', mes:null, sem:null, f:{}, g:'maq', rows:['maq'], ind:'uptime', vista:'tabela', reg:null};var ORDEM='tiragem';   /* campos sem ordem natural (cliente, cortante…): da maior para a menor tiragem */
 var CARR={a:null, ok:false, err:''};
 function anosDisp(){ var o={}; idx().forEach(function(x){ o[x.ano]=1 }); return Object.keys(o).map(Number).sort() }
 async function carregarAno(ano){ CARR={a:ano, ok:false}; var L=idx().filter(function(x){ return x.ano===ano || x.ano===ano+1 && x.sem===1 }), F=[];
@@ -484,7 +482,7 @@ function pivot(){
   var hds=R.map(function(_, L){ return hdisp(function(f){ return R.slice(0,L+1).map(function(k){ return DIM[k].v(f) }).join(SEP) }) });
   (function nivel(Fs, L, path){ var dk=R[L], d=DIM[dk], G={}; Fs.forEach(function(f){ var k=d.v(f); (G[k]=G[k]||[]).push(f) });
     Object.keys(G).map(function(k){ var p=path.concat([k]), t=K.somar(G[k], ob), hd=hds[L]; return {id:k, nome:d.n? d.n(k) : k, path:p, F:G[k], ind:K.indicadores(t, hd? hd[p.join(SEP)]||0 : null), corr:t.nCorr} })
-      .sort(ordemDe(dk, FIXO)).forEach(function(x){ out.push({id:'p'+out.length, nome:x.nome, nivel:L, path:x.path, ind:x.ind, corr:x.corr, folha:L===R.length-1}); if(L<R.length-1) nivel(x.F, L+1, x.path) });
+      .sort(ordemDe(dk, ORDEM)).forEach(function(x){ out.push({id:'p'+out.length, nome:x.nome, nivel:L, path:x.path, ind:x.ind, corr:x.corr, folha:L===R.length-1}); if(L<R.length-1) nivel(x.F, L+1, x.path) });
   })(F, 0, []);
   var hd0=hds[0], tot=K.indicadores(K.somar(F, ob), hd0? Object.keys(hd0).reduce(function(s,k){ return s+hd0[k] },0) : null);
   return {rows:out, tot:tot, F:F};
@@ -497,8 +495,6 @@ function provisorio(){ var wks=idx().filter(function(x){ if(!x.pend) return fals
 A.register('kpi',{
   html:function(){
     var anos=anosDisp(); if(!anos.length) return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção'})+'<div class="empty">Ainda não há dados do SAP. <a href="#kpi-sap">Importar o Excel do SAP</a>.</div>';
-    /* ao abrir: semana anterior, só a Impressão, máquinas nas linhas e a tiragem */
-    if(!P.ini){ P.ini=true; var pa=K.periodo(K.segDe(hoje(),0)-7*86400); P.per='sem'; P.f={setor:['Impressão']}; if(anos.indexOf(pa.anoSem)>=0){ P.ano=pa.anoSem; P.sem=pa.sem } }
     if(!P.ano || anos.indexOf(P.ano)<0) P.ano=anos[anos.length-1];
     if(CARR.a!==P.ano){ carregarAno(P.ano).catch(function(e){ CARR={a:P.ano, ok:true, F:[], err:'Não foi possível carregar os dados.'}; A.render() }); return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção'})+'<div class="empty">A carregar '+P.ano+'…</div>' }
     if(!CARR.ok) return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção'})+'<div class="empty">A carregar '+P.ano+'…</div>';
@@ -512,21 +508,12 @@ A.register('kpi',{
     S._kpPV=PV;
     var tabela=A.table(PV.rows.concat([{id:'__tot', nome:'Total', ind:PV.tot, tot:1}]),[{l:P.rows.map(function(k){ return DIM[k].l }).join(' › '),v:function(x){ if(x.tot) return '<b>Total</b>';
         var t=esc(x.nome)+(x.corr?' <span class="pill info" title="Inclui valores corrigidos na FLOW">corrigido</span>':''); return '<span class="kp-pvn" style="padding-left:'+(x.nivel*18)+'px">'+(x.folha? (P.rows.length>1? t : '<b>'+t+'</b>') : '<b>'+t+'</b>')+'</span>' }}]
-      .concat(P.vals.map(function(k){ return IND.filter(function(i){ return i[0]===k })[0] }).filter(function(i){ return i && (i[0]!=='hDisp' || PV.tot.hDisp!=null) }).map(function(i){ return {l:i[1], n:1, v:function(x){ var v=x.ind[i[0]], c='';
+      .concat(IND.filter(function(i){ return i[0]!=='hDisp' || PV.tot.hDisp!=null }).map(function(i){ return {l:i[1], n:1, v:function(x){ var v=x.ind[i[0]], c='';
         /* menos de 15 min trabalhados (ex.: OF registada no SAP em 1–2 min, a tiragem saiu junto com outra OF): uptime e velocidade sem sentido */
         if((i[0]==='uptime' || i[0]==='desvio' || i[0]==='velocidade') && !x.tot && (x.ind.ht||0)<0.25 && v) return '<span class="mono muted" title="Menos de 15 min trabalhados: a tiragem foi registada sem o tempo (OF lançada no SAP junto com outra). Não se calcula.">–</span>';
         var sm={verde:'ok', amarelo:'warn', vermelho:'bad'}[K.semaforo(x.ind.uptime, x.ind.obj)]; if((i[0]==='uptime' || i[0]==='desvio') && sm) c=sm;
         return '<span class="mono'+(c?' kp-'+c:'')+'">'+vfmt(i[0], v)+'</span>' }} }))
       .concat([{l:'',v:function(x){ return x.tot? '' : '<button class="btn sm ghost" data-kreg="'+esc(x.id)+'" title="Ver os registos">Registos</button>' }}]),{click:1, max:1500});
-    /* zonas da tabela dinâmica: arrastar os campos para Linhas, Valores ou Filtros (ou tocar no campo) */
-    var chipZ=function(z, k, l, fixo){ return '<span class="chip on kp-pc" draggable="true" data-kpc="'+z+':'+k+'">'+esc(l)+(fixo?'':' <button type="button" data-kpx="'+z+':'+k+'" title="Tirar">×</button>')+'</span>' };
-    var zonas='<div class="panel kp-pv">'+
-      '<div class="kp-zona" data-kzona="rows"><b>Linhas</b>'+P.rows.map(function(k){ return chipZ('rows', k, DIM[k].l, P.rows.length===1) }).join('<span class="muted">›</span>')+'<span class="small muted">arraste campos para aqui</span></div>'+
-      '<div class="kp-zona" data-kzona="vals"><b>Valores</b>'+P.vals.map(function(k){ var i=IND.filter(function(x){ return x[0]===k })[0]; return i? chipZ('vals', k, i[1], k===FIXO) : '' }).join('')+'<span class="small muted">arraste indicadores para aqui</span></div>'+
-      '<div class="kp-zona" data-kzona="filt"><b>Filtros</b>'+(ativos.length? ativos.map(function(k){ return '<span class="chip">'+esc(DIM[k].l)+' ('+P.f[k].length+')</span>' }).join('') : '')+'<span class="small muted">largue um campo para escolher os valores</span></div>'+
-      '<div class="kp-campos"><span class="small muted">Campos</span>'+Object.keys(DIM).filter(function(k){ return P.rows.indexOf(k)<0 }).map(function(k){ return '<span class="chip kp-pc" draggable="true" data-kpc="dim:'+k+'" title="Arraste para Linhas ou Filtros (toque = juntar às linhas)">'+esc(DIM[k].l)+'</span>' }).join('')+'</div>'+
-      '<div class="kp-campos"><span class="small muted">Indicadores</span>'+IND.filter(function(i){ return P.vals.indexOf(i[0])<0 }).map(function(i){ return '<span class="chip kp-pc" draggable="true" data-kpc="ind:'+i[0]+'" title="Arraste para Valores (toque = juntar)">'+esc(i[1])+'</span>' }).join('')+'</div>'+
-      '<div class="foot" style="margin:0"><button type="button" class="btn sm ghost" id="kpPvR">Repor tabela</button></div></div>';
     var grafico='<div class="panel">'+Charts.hbars({rows:G.rows.map(function(x){ var v=x.ind[P.ind]; return {l:x.nome, v:P.ind==='desvio'? (v||0)*100 : v||0, c:P.ind==='uptime'? ({verde:'var(--st-good)', amarelo:'var(--st-warn)', vermelho:'var(--st-crit)'}[K.semaforo(v, x.ind.obj)]||null) : null} }),
       unit:P.ind==='desvio'?'%':'', dec:0, empty:'Sem valores para este indicador.'})+'</div>';
     return A.head({c:C, mod:'Indicadores', title:'Indicadores de produção', p:'Tabela dinâmica: arraste os campos para Linhas, Valores ou Filtros, por baixo da tabela. Clique numa linha para descer ao detalhe; "Registos" mostra as linhas da tabela-mãe que compõem o valor.',
@@ -541,11 +528,14 @@ A.register('kpi',{
         '<div class="kp-seg">'+[['tabela','Tabela'],['grafico','Gráfico']].map(function(x){ return '<button type="button" class="'+(P.vista===x[0]?'on':'')+'" data-kvis="'+x[0]+'">'+x[1]+'</button>' }).join('')+'</div>'+
         (P.vista==='grafico'? '<select id="kpInd">'+IND.map(function(i){ return '<option value="'+i[0]+'"'+(i[0]===P.ind?' selected':'')+'>'+i[1]+'</option>' }).join('')+'</select>' : '')+
       '</div>'+
+      /* "Ver por": cada clique liga um campo (a tabela abre por ele, dentro dos já ligados); outro clique desliga */
+      '<div class="chips kp-ver"><span class="small muted">Ver por</span>'+['maq','setor','op','cli','cort','of','mat','cart','sem','mes','dia','turno'].map(function(k){ var i=P.rows.indexOf(k);
+        return '<button type="button" class="chip'+(i>=0?' on':'')+'" data-kver="'+k+'" aria-pressed="'+(i>=0)+'">'+(i>=0&&P.rows.length>1?'<small>'+(i+1)+'</small>':'')+esc(DIM[k].l)+'</button>' }).join('')+'</div>'+
       '<div class="chips kp-chips">'+(ativos.length? ativos.map(function(k){ return P.f[k].map(function(v){ return '<span class="chip on">'+esc(DIM[k].l)+': '+esc(DIM[k].n? DIM[k].n(v) : v)+' <button type="button" data-kfx="'+k+'|'+esc(v)+'" title="Tirar filtro">×</button></span>' }).join('') }).join('')+'<button type="button" class="btn sm ghost" id="kpReset">Repor filtros</button>' : '<span class="small muted">Sem filtros: '+esc(P.per==='ano'? 'ano '+P.ano : P.per==='mes'? DIM.mes.n(P.ano+'-'+pad(P.mes)) : 'semana '+P.sem+' de '+P.ano)+', todas as máquinas.</span>')+'</div>'+
       '<div id="kpFv"></div>'+
       A.kpis([{v:vfmt('ht',G.tot.ht)+' h',l:'Horas trabalhadas'},{v:vfmt('tiragem',G.tot.tiragem),l:'Tiragem'},{v:vfmt('uptime',G.tot.uptime),l:'Uptime',s:objU? 'objetivo '+fmt(objU,0)+' ('+vfmt('desvio',G.tot.desvio)+')' : '',cls:G.tot.desvio!=null? (G.tot.desvio>=0?'ok':'warn') : ''},
         {v:vfmt('entradas',G.tot.entradas),l:'N.º entradas',s:'lote médio '+vfmt('lote',G.tot.lote)},{v:vfmt('hParagem',G.tot.hParagem)+' h',l:'Horas de paragem',s:vfmt('hAvaria',G.tot.hAvaria)+' h de avaria'}])+
-      (P.vista==='grafico'? grafico : tabela)+zonas+
+      (P.vista==='grafico'? grafico : tabela)+
       '<p class="small muted">Rácios (Uptime, Velocidade, TMS, Lote, Objetivo) recalculados a partir dos totais de cada linha, nunca como média de médias. Objetivo de um grupo = média dos objetivos das máquinas pesada pelas horas trabalhadas.'+(G.tot.hDisp==null?' Horas disponíveis só aparecem por máquina, setor ou tempo, sem filtros de operador, cliente, cortante, OF ou cartolina.':'')+'</p>';
   },
   bind:function(r){
@@ -568,22 +558,9 @@ A.register('kpi',{
       $('kpFok').onclick=function(){ P.f[dk]=[].filter.call($('kpFl').querySelectorAll('input'),function(i){ return i.checked }).map(function(i){ return i.value }); re() };
       $('kpFv').scrollIntoView({block:'nearest'}) };
     if($('kpFd')) $('kpFd').onchange=function(){ if(this.value) abrirFiltro(this.value) };
+    r.querySelectorAll('[data-kver]').forEach(function(b){ b.onclick=function(){ var k=b.dataset.kver;
+      P.rows=P.rows.indexOf(k)>=0? P.rows.filter(function(x){ return x!==k }) : P.rows.concat([k]); if(!P.rows.length) P.rows=['maq']; re() } });
     /* tabela dinâmica: largar um campo numa zona. "rows:k" / "vals:k" = já está numa zona (mudar de sítio); "dim:k" / "ind:k" = campo livre */
-    var pvAplicar=function(zona, src, antes){ var p=src.split(':'), tp=p[0], k=p[1];
-      if(tp==='ind' || tp==='vals'){ if(zona!=='vals') return; P.vals=P.vals.filter(function(x){ return x!==k }); var i=antes? P.vals.indexOf(antes) : -1; if(i<0) P.vals.push(k); else P.vals.splice(i,0,k); if(P.vals.indexOf(FIXO)<0) P.vals.unshift(FIXO); re(); return }
-      if(zona==='filt'){ abrirFiltro(k); return }
-      if(zona!=='rows') return; P.rows=P.rows.filter(function(x){ return x!==k }); var j=antes? P.rows.indexOf(antes) : -1; if(j<0) P.rows.push(k); else P.rows.splice(j,0,k); re() };
-    r.querySelectorAll('[data-kpc]').forEach(function(el){
-      el.addEventListener('dragstart',function(e){ e.dataTransfer.setData('text/plain', el.dataset.kpc); e.dataTransfer.effectAllowed='move' });
-      /* toque (telemóvel) ou clique: campo livre junta-se às linhas, indicador aos valores */
-      el.addEventListener('click',function(e){ if(e.target.closest('[data-kpx]')) return; var p=el.dataset.kpc.split(':'); if(p[0]==='dim') pvAplicar('rows', el.dataset.kpc); else if(p[0]==='ind') pvAplicar('vals', el.dataset.kpc) }) });
-    r.querySelectorAll('[data-kzona]').forEach(function(z){
-      z.addEventListener('dragover',function(e){ e.preventDefault(); z.classList.add('over') }); z.addEventListener('dragleave',function(){ z.classList.remove('over') });
-      z.addEventListener('drop',function(e){ e.preventDefault(); z.classList.remove('over'); var src=e.dataTransfer.getData('text/plain'); if(!src) return;
-        var alvo=e.target.closest('[data-kpc]'), antes=alvo && alvo.dataset.kpc.split(':')[0]===z.dataset.kzona? alvo.dataset.kpc.split(':')[1] : null; pvAplicar(z.dataset.kzona, src, antes) }) });
-    r.querySelectorAll('[data-kpx]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var p=b.dataset.kpx.split(':');
-      if(p[0]==='rows' && P.rows.length>1) P.rows=P.rows.filter(function(x){ return x!==p[1] }); if(p[0]==='vals' && p[1]!==FIXO) P.vals=P.vals.filter(function(x){ return x!==p[1] }); re() } });
-    if($('kpPvR')) $('kpPvR').onclick=function(){ P.rows=['maq']; P.vals=[FIXO]; re() };
     /* clique numa linha: filtra por essa linha e desce por outro campo (cortante, operador, OF…), ou mostra os registos */
     A.bindRows(r, function(id){ if(id==='__tot') return; var x=linhaPV(id); if(!x) return; var nome=nomePath(x.path), ult=DIM[P.rows[x.nivel]];
       var ops=['cort','op','of','maq','turno','dia','cli','mat','cart'].filter(function(k){ return P.rows.slice(0,x.nivel+1).indexOf(k)<0 && !(P.f[k]&&P.f[k].length) });

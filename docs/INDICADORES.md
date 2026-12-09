@@ -21,8 +21,8 @@ Origem das regras: `BD!_2026.xlsx` (folhas "SAP Document Export", "Tab aux", "Pr
 
    A semana é recalculada e validada outra vez.
 4. **Painel** (`#kpi`):
-   - abre na semana anterior, só com a Impressão, máquinas nas linhas e a tiragem;
-   - tabela dinâmica: por baixo da tabela, os campos arrastam-se para Linhas (um nível por campo, com subtotais), Valores (indicadores; a tiragem fica sempre) e Filtros;
+   - período (ano, mês ou semana) e filtros combinados;
+   - "Ver por": cada clique liga um campo (cliente, cortante, operador, máquina, semana…) e a tabela abre por ele, um nível dentro do outro e com subtotais; outro clique desliga;
    - um clique numa linha filtra por esse valor e desce ao nível seguinte;
    - "Registos" mostra as linhas da tabela-mãe;
    - alterna entre tabela e gráfico.

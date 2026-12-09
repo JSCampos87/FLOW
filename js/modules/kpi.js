@@ -510,6 +510,9 @@ A.register('kpi',{
     var vals=function(dk){ var o={}; CARR.F.filter(function(f){ return noPeriodo(f) && passaFiltros(f, dk) }).forEach(function(f){ o[DIM[dk].v(f)]=1 }); return Object.keys(o).sort() };
     var objU=G.tot.obj;
     S._kpPV=PV;
+    /* números-chave: por omissão só a Impressão (a tabela mostra todas as máquinas); com filtro de setor ou máquina, seguem o filtro */
+    var soImp=!(P.f.setor&&P.f.setor.length) && !(P.f.maq&&P.f.maq.length), FI=soImp? PV.F.filter(function(f){ return K.maqInfo(f.maq).setor==='Impressão' }) : PV.F;
+    var TI=Object.assign(K.indicadores(K.somar(FI, objMap(P.ano)), null), tir3B(FI));
     var tabela=A.table(PV.rows.concat([{id:'__tot', nome:'Total', ind:PV.tot, tot:1}]),[{l:P.rows.map(function(k){ return DIM[k].l }).join(' › '),v:function(x){ if(x.tot) return '<b>Total</b>';
         var t=esc(x.nome)+(x.corr?' <span class="pill info" title="Inclui valores corrigidos na FLOW">corrigido</span>':''); return '<span class="kp-pvn" style="padding-left:'+(x.nivel*18)+'px">'+(x.folha? (P.rows.length>1? t : '<b>'+t+'</b>') : '<b>'+t+'</b>')+'</span>' }}]
       .concat(IND.filter(function(i){ return i[0]!=='hDisp' || PV.tot.hDisp!=null }).map(function(i){ return {l:i[1], n:1, v:function(x){ var v=x.ind[i[0]], c='';
@@ -539,8 +542,9 @@ A.register('kpi',{
           '<button type="button" class="kp-dda" data-kdda="'+k+'" title="Escolher '+esc(DIM[k].l.toLowerCase())+'" aria-label="Escolher '+esc(DIM[k].l.toLowerCase())+'">▾</button></span>' }).join('')+'</div>'+
       '<div class="chips kp-chips">'+(ativos.length? ativos.map(function(k){ return P.f[k].map(function(v){ return '<span class="chip on">'+esc(DIM[k].l)+': '+esc(DIM[k].n? DIM[k].n(v) : v)+' <button type="button" data-kfx="'+k+'|'+esc(v)+'" title="Tirar filtro">×</button></span>' }).join('') }).join('')+'<button type="button" class="btn sm ghost" id="kpReset">Repor filtros</button>' : '<span class="small muted">Sem filtros: '+esc(P.per==='ano'? 'ano '+P.ano : P.per==='mes'? DIM.mes.n(P.ano+'-'+pad(P.mes)) : 'semana '+P.sem+' de '+P.ano)+', todas as máquinas.</span>')+'</div>'+
       '<div id="kpFv"></div>'+
-      A.kpis([{v:vfmt('ht',G.tot.ht)+' h',l:'Horas trabalhadas'},{v:vfmt('tiragem',PV.tot.tiragem),l:'Tiragem',s:txt3B(PV.tot,1)},{v:vfmt('uptime',G.tot.uptime),l:'Uptime',s:objU? 'objetivo '+fmt(objU,0)+' ('+vfmt('desvio',G.tot.desvio)+')' : '',cls:G.tot.desvio!=null? (G.tot.desvio>=0?'ok':'warn') : ''},
-        {v:vfmt('entradas',G.tot.entradas),l:'N.º entradas',s:'lote médio '+vfmt('lote',G.tot.lote)},{v:vfmt('hParagem',G.tot.hParagem)+' h',l:'Horas de paragem',s:vfmt('hAvaria',G.tot.hAvaria)+' h de avaria'}])+
+      (soImp? '<p class="small muted kp-tit">Números-chave da <b>Impressão</b> · '+esc(P.per==='ano'? 'ano '+P.ano : P.per==='mes'? DIM.mes.n(P.ano+'-'+pad(P.mes)) : 'semana '+P.sem+' de '+P.ano)+'. Filtre por setor ou máquina para mudar.</p>' : '')+
+      A.kpis([{v:vfmt('ht',TI.ht)+' h',l:'Horas trabalhadas'},{v:vfmt('tiragem',TI.tiragem),l:'Tiragem',s:txt3B(TI,1)},{v:vfmt('uptime',TI.uptime),l:'Uptime',s:TI.obj? 'objetivo '+fmt(TI.obj,0)+' ('+vfmt('desvio',TI.desvio)+')' : '',cls:TI.desvio!=null? (TI.desvio>=0?'ok':'warn') : ''},
+        {v:vfmt('entradas',TI.entradas),l:'N.º entradas',s:'lote médio '+vfmt('lote',TI.lote)},{v:vfmt('hParagem',TI.hParagem)+' h',l:'Horas de paragem',s:vfmt('hAvaria',TI.hAvaria)+' h de avaria'}])+
       (P.vista==='grafico'? grafico : tabela)+
       '<p class="small muted">Rácios (Uptime, Velocidade, TMS, Lote, Objetivo) recalculados a partir dos totais de cada linha, nunca como média de médias. Objetivo de um grupo = média dos objetivos das máquinas pesada pelas horas trabalhadas.'+(G.tot.hDisp==null?' Horas disponíveis só aparecem por máquina, setor ou tempo, sem filtros de operador, cliente, cortante, OF ou cartolina.':'')+'</p>';
   },

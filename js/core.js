@@ -44,7 +44,7 @@ function guarda(c, id, apagar){
   if(!apagar && (c==='sugestoes' || (c==='utilizadores' && id===S.uid))) return;
   if(S.nivel==='diretor') throw semPerm('O seu perfil é só de consulta.');
   if(c==='utilizadores' || (c==='config' && (id==='acessos'||id==='perfis'))) throw semPerm('Só o master gere utilizadores e permissões.');
-  if(c==='config'){ if(id==='relqualidade'? can('qualidade') : id==='relproducao'? (can('producao') || (NIVEL_R[S.nivel]||0)>=2) : S.admin) return; throw semPerm('Sem permissão para alterar a configuração.') }
+  if(c==='config'){ if(['relqualidade','qualidadeCab','qualidadeExport'].indexOf(id)>=0? can('qualidade') : id==='relproducao'? (can('producao') || (NIVEL_R[S.nivel]||0)>=2) : S.admin) return; throw semPerm('Sem permissão para alterar a configuração.') }
   /* velocidades por cortante: também o supervisor (ou acima) altera e regista medições */
   var cap=COLCAP[c]; if(cap && !can(cap) && !(SUPCAP[c] && (NIVEL_R[S.nivel]||0)>=2)) throw semPerm('Sem permissão: '+ROLES[cap]+'.');
   if(apagar && (NIVEL_R[S.nivel]||0)<3 && !cap) throw semPerm('Só gestores eliminam registos.');

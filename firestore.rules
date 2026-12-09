@@ -69,9 +69,9 @@ service cloud.firestore {
     match /flow_config/{id} {
       allow read: if aprovado() || (empresa() && id in ['email', 'acessos']);
       allow write: if (id in ['acessos', 'perfis'] && master())
-        || (id == 'relqualidade' && cap('qualidade'))
+        || (id in ['relqualidade', 'qualidadeCab', 'qualidadeExport'] && cap('qualidade'))
         || (id == 'relproducao' && (cap('producao') || supKpi()))
-        || (!(id in ['acessos', 'perfis', 'relqualidade', 'relproducao']) && (master() || cap('editor')));
+        || (!(id in ['acessos', 'perfis', 'relqualidade', 'qualidadeCab', 'qualidadeExport', 'relproducao']) && (master() || cap('editor')));
     }
 
     // ---------- registo de alterações: só se acrescenta ----------
@@ -83,7 +83,10 @@ service cloud.firestore {
     // ---------- histórico (scripts/upload_hist.mjs) ----------
     match /flow_hist/{id} {
       allow read: if aprovado();
-      allow write: if master();
+      // Qualidade: importar os Excel de FII, FIQ e reclamações a fornecedores (só as partes fii/fiq/rf e essas chaves do meta)
+      allow write: if master()
+        || (cap('qualidade') && id.matches('(fii|fiq|rf)_p[0-9]+'))
+        || (cap('qualidade') && id == 'meta' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fii', 'fiq', 'rf', 'alteradoEm']));
     }
 
     // ---------- restantes coleções do FLOW ----------

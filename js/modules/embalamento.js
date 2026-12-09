@@ -62,7 +62,19 @@ var _sp=null,_ct=null;
 function specs(){ var sap=S.hist.sap||[], k=sap.length+'|'+S.hist.mm.length+'|'+A.list('emb_mm').length+'|'+A.list('emb_mmx').map(function(d){return d.id+(d.alteradoEm||'')}).join(); if(_sp&&_sp.k===k) return _sp.v;
   var m={}; sap.forEach(function(r){ m[String(r.mm)]=r }); S.hist.mm.forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) }); A.chunked('emb_mm','emb_mmx','mm').forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) });
   /* "Separação" e "Unidades por maço" são o mesmo (sugestão Mónica, 03/12/2026): "MAÇO 280" passa a 280 unidades por maço */
-  Object.keys(m).forEach(function(k){ var s=m[k], n=sepNum(s.separacao); if(!s.unMaco && n) m[k]=Object.assign({},s,{unMaco:n}) }); _sp={k:k,v:m}; return m }
+  Object.keys(m).forEach(function(k){ var s=m[k], n=sepNum(s.separacao); if(!s.unMaco && n) m[k]=Object.assign({},s,{unMaco:n}) });
+  /* specs por DT (sugestão Ricardo Silva, 09/12/2026): os MM do mesmo DT (desenho técnico) embalam-se da mesma maneira.
+     Um MM sem specs fica com as do MM do mesmo DT preenchido mais recentemente (ou o mais completo); a spec própria de um MM manda sempre. */
+  var D={}; Object.keys(m).forEach(function(k){ var d=dtDe(m[k]); if(!d) return; if(m[k].dt!==d) m[k]=Object.assign({},m[k],{dt:d}); (D[d]=D[d]||[]).push(k) });
+  Object.keys(D).forEach(function(d){ var L=D[d]; if(L.length<2) return;
+    var don=L.map(function(x){ return m[x] }).filter(temSpec).sort(function(a,b){ var ea=a.alteradoEm||'', eb=b.alteradoEm||''; return ea!==eb? (eb>ea?1:-1) : nSpec(b)-nSpec(a) })[0]; if(!don) return;
+    L.forEach(function(x){ var o=m[x]; if(temSpec(o)) return; o=Object.assign({},o,{specDT:don.mm}); DTK.forEach(function(c){ if(don[c]!=null && don[c]!=='' && (o[c]==null || o[c]==='')) o[c]=don[c] }); m[x]=o }) });
+  _sp={k:k,v:m}; return m }
+/* DT do MM: código "S1319A" no nome do cortante (ex.: C_S1319AM01_Pack RO-170) ou na descrição */
+var DTK=['macosBase','camadas','unMaco','unPalete','alturaPalete','palete','protecao','cantoneiras','tampo','trabadas','bandeiras','retratil','filme','cintaL','cintaT','udsH'];
+function dtDe(s){ if(!s) return ''; if(s.dt) return String(s.dt).toUpperCase(); var re=/(?:^|[^A-Za-z0-9])(S\d{4}[A-Z])(?=M\d|[^A-Za-z0-9]|$)/, x=String(s.cortante||'').match(re)||String(s.descricao||'').match(re); return x? x[1] : '' }
+function nSpec(s){ return DTK.filter(function(c){ return s[c]!=null && s[c]!=='' }).length }
+function mmsDoDT(d){ var SP=specs(); return d? Object.keys(SP).filter(function(k){ return SP[k].dt===d }) : [] }
 function sepNum(v){ var x=String(v||'').match(/\d+/); return x? +x[0] : null }
 /* texto de separação que não é um n.º de unidades (ex.: "Folha de cartão"): continua a aparecer */
 function sepTxt(s){ return s && s.separacao && !sepNum(s.separacao)? s.separacao : '' }
@@ -150,10 +162,19 @@ function specForm(s, o){
       help:k==='udsH'?'Unidades por hora com 1 pessoa. É o que o plano de cargas usa para calcular o tempo.':k==='alturaPalete'?'Em milímetros (ex.: 1500)':k==='pdf'?'Link para o PDF (mais tarde no SharePoint)':null}) }) });
   A.openForm({sup:1, title:o.title||(edit?'Specs · MM '+s.mm:'Nova spec de MM'), intro:o.intro, values:s||{}, fields:fields, noFocus:!!o.novo,
     del: edit&&S.admin? function(){ return A.put('emb_mmx',A.idKey(s.mm),{_del:true}) } : null,
-    after:function(box){ if(!o.queue) return;
+    after:function(box){
+      var d=s&&dtDe(s), outros=mmsDoDT(d).filter(function(k){ return k!==String(s.mm) });
+      if(outros.length){ var SP=specs(), dif=outros.filter(function(k){ var y=SP[k]; return !y.specDT && temSpec(y) }).length, lb=document.createElement('label');
+        lb.className='small'; lb.style.cssText='display:flex;gap:8px;align-items:flex-start;margin-top:8px';
+        lb.innerHTML='<input type="checkbox" id="spDT" checked><span>Aplicar a paletização, o embalamento e o uptime aos outros <b>'+outros.length+' MM do DT '+esc(d)+'</b>'+(dif?' ('+dif+' já têm specs próprias: passam a estas)':'')+'.</span>';
+        $('fcancel').closest('.foot').before(lb) }
+      if(!o.queue) return;
       var skip=document.createElement('button'); skip.type='button'; skip.className='btn'; skip.textContent='Saltar este MM'; skip.onclick=A.closeModal; $('fcancel').before(skip);
       $('fcancel').textContent='Parar'; $('fcancel').onclick=function(){ S._ebMiss=null; A.closeModal() } },
-    submit:function(x){ x.mm=String(x.mm).trim(); x.alteradoEm=A.nowIso(); x.alteradoPor=S.uid||''; return A.put('emb_mmx',A.idKey(x.mm),x) }});
+    submit:async function(x){ x.mm=String(x.mm).trim(); x.alteradoEm=A.nowIso(); x.alteradoPor=S.uid||''; var todos=$('spDT') && $('spDT').checked; await A.put('emb_mmx',A.idKey(x.mm),x);
+      if(todos){ var d=dtDe(Object.assign({},s,x)), L=mmsDoDT(d).filter(function(k){ return k!==x.mm }), v={}; DTK.forEach(function(c){ if(x[c]!==undefined) v[c]=x[c] });
+        for(var i=0;i<L.length;i++){ var ant=A.get('emb_mmx',A.idKey(L[i])); await A.put('emb_mmx',A.idKey(L[i]),Object.assign({}, ant? A.clean(ant) : {}, v, {mm:L[i], alteradoEm:x.alteradoEm, alteradoPor:x.alteradoPor, specDe:x.mm})) }
+        A.toast('Specs gravadas no MM '+x.mm+' e em mais '+L.length+' MM do DT '+d+'.') } }});
 }
 /* fila de MM sem specs: abre um formulário de cada vez (ver bind da vista 'cargas') */
 function missForm(){
@@ -204,7 +225,7 @@ function specIcons(s, mm){
 function specCard(s){
   var up=unPal(s), CT=cortantes(), c=s.cortante? CT[String(s.cortante)] : null;
   var big=function(l,v,cls){ return '<div class="kpi '+(cls||'')+'"><b>'+v+'</b><span>'+esc(l)+'</span></div>' };
-  A.showModal('<h2>MM <span class="mono">'+esc(s.mm)+'</span></h2><p class="muted" style="margin:-6px 0 0">'+esc([s.descricao,s.cliente].filter(Boolean).join(' · ')||'')+'</p>'+
+  A.showModal('<h2>MM <span class="mono">'+esc(s.mm)+'</span>'+(s.dt?' <span class="pill info">DT '+esc(s.dt)+'</span>':'')+'</h2><p class="muted" style="margin:-6px 0 0">'+esc([s.descricao,s.cliente].filter(Boolean).join(' · ')||'')+'</p>'+(s.specDT?'<p class="small muted" style="margin:4px 0 0">Sem specs próprias: usa as do MM '+esc(s.specDT)+', do mesmo DT.</p>':'')+
     '<div class="kpis" style="margin:0">'+big('Cantoneiras',s.cantoneiras?'Sim':'Não',s.cantoneiras?'warn':'')+big('Tampo de madeira',s.tampo?'Sim':'Não',s.tampo?'warn':'')+big('Altura da palete',s.alturaPalete?fmt(s.alturaPalete,0)+' mm':'–')+
       big('Maços por base',s.macosBase||'–')+big('Maços por altura',s.camadas||'–')+big('Unidades por maço',s.unMaco?fmt(s.unMaco,0):'–')+big('Unidades por palete',up?fmt(up,0):'–')+big('Tipo de palete',esc(s.palete||'–'))+'</div>'+
     '<dl class="detail"><div><dt>Uptime esperado</dt><dd>'+(s.udsH?fmt(s.udsH,0)+' uds/h · 1 pessoa':'–')+'</dd></div><div><dt>Cortante</dt><dd>'+esc(s.cortante||'–')+'</dd></div><div><dt>Velocidade do cortante</dt><dd>'+(c&&c.udsHPs?fmt(c.udsHPs,0)+' uds/h/pessoa':'–')+'</dd></div>'+
@@ -330,12 +351,22 @@ A.register('cargas',{
     var body='', acts='<button class="btn" id="ebImp">Carregar mapa de entregas</button>';
     S._eb=null; hideTip();
     if(t==='plano'){
-      var pid=A.idKey((mapa?mapa.id:'x')+'_'+data), plano=A.get('emb_planos',pid)||{};
+      /* dia do plano (sugestão Valério Pinto, 09/12/2026): cada dia tem o seu plano de equipas, turnos e OF, independente dos outros.
+         Escolhe-se qualquer data (hoje ou futura) sem mexer no plano de hoje; as entregas mostradas continuam a ser as do filtro "Entregas de". */
+      var dia=fv('ebDia',''); if(!/^\d{4}-\d{2}-\d{2}$/.test(dia)) dia=A.today();
+      var pid=A.idKey((mapa?mapa.id:'x')+'_'+dia), plano=A.get('emb_planos',pid)||{};
+      var diasPlano=mapa? A.list('emb_planos').filter(function(q){ return q.mapa===mapa.id && q.tipo!=='extras' && q.data && q.turnos && TURNOS.some(function(x){ return (q.turnos[x[0]]||[]).length }) }).map(function(q){ return q.data }).sort() : [];
       /* partes de OF divididas e OF finalizadas: valem para todo o mapa (todos os dias de planeamento) */
       var xid=A.idKey('x_'+(mapa?mapa.id:'x')), X=A.get('emb_planos',xid)||{}, FIN=X.fin||{};
       var cap=plano.cap||capCfg(), turnos=turnosDe(plano), todos=jobs(mapa,data,ate,X.split);
       /* mapa novo sem plano para este dia: continua o plano anterior (sugestão Valério Pinto, 02/12/2026) */
-      var herd=null; if(mapa && !A.get('emb_planos',pid)){ herd=herdarPlano(mapa,data,todos); if(herd){ plano=herd.plano; cap=plano.cap||capCfg(); turnos=turnosDe(plano); FIN=Object.assign({},herd.fin,FIN) } }
+      var herd=null; if(mapa && !A.get('emb_planos',pid)){
+        /* mapa novo (ainda sem plano nenhum): continua o plano do mapa anterior. Outro dia do mesmo mapa: começa com as equipas do dia de plano
+           mais próximo, mas sem OF (as OF desse dia ficam lá); só se grava quando se muda alguma coisa */
+        if(!diasPlano.length){ herd=herdarPlano(mapa,dia,todos); if(herd){ plano=herd.plano; cap=plano.cap||capCfg(); turnos=turnosDe(plano); FIN=Object.assign({},herd.fin,FIN) } }
+        else { var antD=diasPlano.filter(function(d){ return d<dia }).pop()||diasPlano[0], pa=A.get('emb_planos',A.idKey(mapa.id+'_'+antD))||{}, T0={};
+          TURNOS.forEach(function(x){ T0[x[0]]=((pa.turnos||{})[x[0]]||[]).map(function(c){ return Object.assign({}, JSON.parse(JSON.stringify(c)), {id:uid(), jobs:[]}) }) });
+          plano={data:dia, mapa:mapa.id, cap:pa.cap||capCfg(), turnos:T0, equipasDe:antD}; if(pa.gente) plano.gente=pa.gente; cap=plano.cap; turnos=turnosDe(plano) } }
       var usados={}; TURNOS.forEach(function(x){ turnos[x[0]].forEach(function(c){ (c.jobs||[]).forEach(function(k){ usados[k]=x[0] }) }) });
       /* entregas já postas noutro dia de planeamento não voltam a aparecer aqui */
       var fora={}; A.list('emb_planos').forEach(function(p){ if(p.id===pid||!p.turnos||!mapa||p.mapa!==mapa.id) return; TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ fora[k]=p.data }) }) }) });
@@ -350,9 +381,13 @@ A.register('cargas',{
       var semSp=semSpecs(js.map(function(j){return j.r})), nEst=js.filter(function(j){return j.est}).length;
       var pessoas=0, disp=0; TURNOS.forEach(function(x){ turnos[x[0]].forEach(function(c){ pessoas+=c.n }); disp+=genteDe(plano,x).length });
       S._ebHs=alturaPilhas(turnos,byK);
-      S._eb={pid:pid, plano:plano, js:js, byK:byK, cap:cap, mapa:mapa, data:data, turnos:turnos, xid:xid, X:X, FIN:FIN, GR:GR, fora:fora, herd:herd};
+      S._eb={pid:pid, plano:plano, js:js, byK:byK, cap:cap, mapa:mapa, data:dia, turnos:turnos, xid:xid, X:X, FIN:FIN, GR:GR, fora:fora, herd:herd};
       if(!mapa) body='<div class="panel empty">Ainda não há mapa de entregas. Carregue o Excel do mapa de entregas para começar.</div>';
       else body=
+        '<div class="filters"><label class="small" style="display:flex;gap:6px;align-items:center"><b>Plano do dia</b> <input type="date" data-f="ebDia" value="'+dia+'" style="font-size:16px"></label>'+
+        (diasPlano.length? '<span class="small muted" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">Dias com plano: '+diasPlano.map(function(d){ return '<button type="button" class="btn sm'+(d===dia?' primary':' ghost')+'" data-ebdia="'+d+'">'+esc(fdate(d))+'</button>' }).join('')+'</span>' : '')+
+        (dia!==A.today()? '<button type="button" class="btn sm ghost" data-ebdia="'+A.today()+'">Hoje</button>' : '')+'</div>'+
+        (plano.equipasDe? '<div class="banner">Plano novo para '+esc(fdate(dia))+': começa com as equipas de '+esc(fdate(plano.equipasDe))+', sem OF. O plano dos outros dias não muda.</div>' : '')+
         '<div class="filters"><select data-f="ebMapa">'+selOpts(MP.map(function(m){return [m.id,m.nome+' · '+m.linhas.length+' linhas']}),mapa.id)+'</select>'+
         '<select data-f="ebData">'+selOpts(datas.map(function(d){return [d,(multi?'De ':'Entregas de ')+fdate(d)+' ('+nDe(d)+')']}),data)+'</select>'+
         '<select data-f="ebAte" title="Juntar as entregas dos dias seguintes">'+selOpts([['','Até ao fim do mapa ('+datas.filter(function(x){return x>=data}).reduce(function(s,x){return s+nDe(x)},0)+')'],['dia','Só este dia']].concat(datas.filter(function(d){return d>data}).map(function(d){ return [d,'até '+fdate(d)+' ('+datas.filter(function(x){return x>=data&&x<=d}).reduce(function(s,x){return s+nDe(x)},0)+')'] })),ateF)+'</select>'+
@@ -407,6 +442,7 @@ A.register('cargas',{
     /* bandeja fixa logo abaixo da barra de topo */
     var tp=document.querySelector('.top'); if(tp) r.style.setProperty('--eb-top',(tp.offsetHeight+12)+'px');
     var pool=r.querySelector('.eb-lay>[data-pool]'); if(pool){ pool.scrollTop=S._ebPoolY||0; pool.addEventListener('scroll',function(){ S._ebPoolY=pool.scrollTop },{passive:true}) }
+    r.querySelectorAll('[data-ebdia]').forEach(function(b){ b.onclick=function(){ F.ebDia=b.dataset.ebdia; A.render() } });
     if(E){
       if($('ebMiss')) $('ebMiss').onclick=function(e){ e.preventDefault(); S._ebMiss=semSpecs(E.js.map(function(j){return j.r})); missForm() };
       var save=function(turnos, extra){ var p={data:E.data, mapa:E.mapa?E.mapa.id:'', cap:E.cap, turnos:turnos}; if(E.plano.gente) p.gente=E.plano.gente; if(E.plano.feito) p.feito=E.plano.feito; if(E.plano.validado) p.validado=E.plano.validado; Object.assign(p,extra||{}); E.plano=p; savePlan(E.pid,p); localRender(p) };
@@ -483,7 +519,7 @@ A.register('cargas',{
       /* arrastar (rato); perto do topo ou do fundo do ecrã a página anda sozinha (listas longas por atribuir) */
       if(!S._ebAuto){ S._ebAuto=1; document.addEventListener('dragover',function(e){ if(S.route!=='cargas') return; var y=e.clientY, m=110, v=0;
         if(y<m) v=-Math.ceil((m-y)/5); else if(y>window.innerHeight-m) v=Math.ceil((y-(window.innerHeight-m))/5); if(v) window.scrollBy(0,v) }) }
-      r.querySelectorAll('[data-chip],[data-job]').forEach(function(el){ el.addEventListener('dragstart',function(e){ e.dataTransfer.setData('text/plain', el.dataset.chip? 'chip:'+el.dataset.chip : 'job:'+el.dataset.job); e.dataTransfer.effectAllowed='move' }) });
+      r.querySelectorAll('[data-chip],[data-job]').forEach(function(el){ el.addEventListener('dragstart',function(e){ e.stopPropagation(); /* OF dentro do cartão do cliente: só ela (sugestão Valério Pinto, 09/12/2026) */ e.dataTransfer.setData('text/plain', el.dataset.chip? 'chip:'+el.dataset.chip : 'job:'+el.dataset.job); e.dataTransfer.effectAllowed='move' }) });
       var drop=function(el, fn){ el.addEventListener('dragover',function(e){ e.preventDefault(); e.stopPropagation(); el.classList.add('over') }); el.addEventListener('dragleave',function(){ el.classList.remove('over') });
         el.addEventListener('drop',function(e){ e.preventDefault(); e.stopPropagation(); el.classList.remove('over'); var d=(e.dataTransfer.getData('text/plain')||'').split(':'); fn(d[0], d.slice(1).join(':')) }) };
       r.querySelectorAll('[data-crew]').forEach(function(el){ drop(el,function(tp,v){ if(tp==='job') toCrew(el.dataset.crew,v); else if(tp==='chip') setN(el.dataset.crew,v) }) });
@@ -491,7 +527,7 @@ A.register('cargas',{
       r.querySelectorAll('[data-pool]').forEach(function(el){ drop(el,function(tp,v){ if(tp==='job'){ var T=turnosDe(E.plano); devolver(T,v); save(T) } }) });
       /* tocar (telemóvel): escolher e depois tocar no destino */
       var sel=S._ebSel; if(sel){ var se=r.querySelector(sel.t==='chip'?'[data-chip="'+sel.v+'"]':'[data-job="'+sel.v+'"]'); if(se) se.classList.add('sel'); else S._ebSel=null }
-      r.querySelectorAll('[data-chip],[data-job]').forEach(function(el){ el.addEventListener('click',function(e){ if(e.target.closest('a,input')) return; var v=el.dataset.chip||el.dataset.job, t=el.dataset.chip?'chip':'job'; S._ebSel=(S._ebSel&&S._ebSel.t===t&&S._ebSel.v===v)? null : {t:t,v:v}; A.render() }) });
+      r.querySelectorAll('[data-chip],[data-job]').forEach(function(el){ el.addEventListener('click',function(e){ if(e.target.closest('a,input,summary')) return; e.stopPropagation(); var v=el.dataset.chip||el.dataset.job, t=el.dataset.chip?'chip':'job'; S._ebSel=(S._ebSel&&S._ebSel.t===t&&S._ebSel.v===v)? null : {t:t,v:v}; A.render() }) });
       r.querySelectorAll('[data-crew]').forEach(function(el){ el.addEventListener('click',function(e){ var s=S._ebSel; if(!s||e.target.closest('[data-delcrew],[data-unjob],[data-crewn]')) return; e.stopPropagation(); S._ebSel=null; if(s.t==='job') toCrew(el.dataset.crew,s.v); else setN(el.dataset.crew,s.v) }) });
       /* equipa com outro n.º de pessoas (3, 5, 8…) */
       if($('ebN')){ var nIn=$('ebN'); nIn.addEventListener('input',function(){ var v=Math.round(A.num(nIn.value)); if(v>=1&&v<=30){ S._ebN=v; $('ebChipN').dataset.chip=v } }); nIn.addEventListener('mousedown',function(e){ e.stopPropagation() }) }
@@ -900,14 +936,14 @@ A.register('specs',{
     var t=A.tab('spec','lib'), body='', acts='';
     if(t==='lib'){
       var SP=specs(), q=fv('spq','').toLowerCase().trim(), all=Object.keys(SP).map(function(k){var s=SP[k]; s.id=k; return s}), com=all.filter(temSpec);
-      var rows=q? all.filter(function(s){ return [s.mm,s.descricao,s.cliente,s.cortante].join(' ').toLowerCase().indexOf(q)>=0 }).sort(A.by('mm')) : com.filter(function(s){return s.alteradoEm}).sort(A.by('alteradoEm',-1));
+      var rows=q? all.filter(function(s){ return [s.mm,s.descricao,s.cliente,s.cortante,s.dt].join(' ').toLowerCase().indexOf(q)>=0 }).sort(A.by('mm')) : com.filter(function(s){return s.alteradoEm}).sort(A.by('alteradoEm',-1));
       acts=(S.admin?'<button class="btn" id="spImp">Importar specs</button>':'')+'<button class="btn primary" id="spNew">+ MM</button>';
       var novo=q && /^\d{6,}$/.test(q) && !SP[q];
       body=A.kpis([{v:fmt(all.length,0),l:'MM na base',s:'SAP (Z09) + importações + app'},{v:fmt(com.length,0),l:'Com specs de paletização'},{v:fmt(all.filter(function(s){return s.udsH}).length,0),l:'Com uptime esperado'},{v:fmt(all.filter(function(s){return s.alteradoEm}).length,0),l:'Criados/alterados na app'}])+
-        '<div class="filters"><input type="search" id="spq" data-f="spq" placeholder="Procurar MM, descrição, cliente, cortante…" value="'+esc(fv('spq',''))+'" style="font-size:16px;padding:10px 12px;min-width:min(100%,420px)"></div>'+
+        '<div class="filters"><input type="search" id="spq" data-f="spq" placeholder="Procurar MM, DT, descrição, cliente, cortante…" value="'+esc(fv('spq',''))+'" style="font-size:16px;padding:10px 12px;min-width:min(100%,420px)"></div>'+
         (novo?'<div class="banner">O MM <b class="mono">'+esc(q)+'</b> não existe na base. <a href="#" data-addspec="'+esc(q)+'">Criar a spec agora</a></div>':'')+
         (q?'':'<p class="small muted" style="margin:-4px 0 10px">Escreva para procurar nos '+fmt(all.length,0)+' MM. Em baixo: os últimos criados ou alterados na app.</p>')+
-        A.table(rows,[{l:'MM',v:function(s){return '<b class="mono">'+esc(s.mm)+'</b>'}},{l:'Descrição',v:function(s){return esc(s.descricao||'–')+'<div class="small muted">'+esc(s.cliente||'')+'</div>'}},
+        A.table(rows,[{l:'MM',v:function(s){return '<b class="mono">'+esc(s.mm)+'</b>'}},{l:'DT',v:function(s){return s.dt? '<span class="mono small">'+esc(s.dt)+'</span>'+(s.specDT?'<div class="small muted">specs do MM '+esc(s.specDT)+'</div>':'') : '–'}},{l:'Descrição',v:function(s){return esc(s.descricao||'–')+'<div class="small muted">'+esc(s.cliente||'')+'</div>'}},
           {l:'Base × altura',n:1,v:function(s){return s.macosBase||s.camadas? (s.macosBase||'?')+' × '+(s.camadas||'?') : '–'}},{l:'Altura',n:1,v:function(s){return s.alturaPalete?fmt(s.alturaPalete,0)+' mm':'–'}},
           {l:'Cantoneiras',v:function(s){return s.cantoneiras?'<span class="pill info">Sim</span>':s.cantoneiras===false?'Não':'–'}},{l:'Proteção',v:function(s){return esc(s.protecao||'–')}},
           {l:'Uptime',n:1,v:function(s){return s.udsH?fmt(s.udsH,0)+' uds/h':'–'}},{l:'',v:function(s){return temSpec(s)?(pdfsDe(s.mm).length?'<span class="pill info">PDF</span>':''):'<span class="pill bad">sem specs</span>'}}],

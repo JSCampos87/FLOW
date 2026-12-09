@@ -481,12 +481,16 @@ function pivot(){
   var F=CARR.F.filter(function(f){ return noPeriodo(f) && passaFiltros(f) }), ob=objMap(P.ano), R=P.rows, out=[];
   var hds=R.map(function(_, L){ return hdisp(function(f){ return R.slice(0,L+1).map(function(k){ return DIM[k].v(f) }).join(SEP) }) });
   (function nivel(Fs, L, path){ var dk=R[L], d=DIM[dk], G={}; Fs.forEach(function(f){ var k=d.v(f); (G[k]=G[k]||[]).push(f) });
-    Object.keys(G).map(function(k){ var p=path.concat([k]), t=K.somar(G[k], ob), hd=hds[L]; return {id:k, nome:d.n? d.n(k) : k, path:p, F:G[k], ind:K.indicadores(t, hd? hd[p.join(SEP)]||0 : null), corr:t.nCorr} })
+    Object.keys(G).map(function(k){ var p=path.concat([k]), t=K.somar(G[k], ob), hd=hds[L]; return {id:k, nome:d.n? d.n(k) : k, path:p, F:G[k], ind:Object.assign(K.indicadores(t, hd? hd[p.join(SEP)]||0 : null), tir3B(G[k])), corr:t.nCorr} })
       .sort(ordemDe(dk, ORDEM)).forEach(function(x){ out.push({id:'p'+out.length, nome:x.nome, nivel:L, path:x.path, ind:x.ind, corr:x.corr, folha:L===R.length-1}); if(L<R.length-1) nivel(x.F, L+1, x.path) });
   })(F, 0, []);
-  var hd0=hds[0], tot=K.indicadores(K.somar(F, ob), hd0? Object.keys(hd0).reduce(function(s,k){ return s+hd0[k] },0) : null);
+  var hd0=hds[0], tot=Object.assign(K.indicadores(K.somar(F, ob), hd0? Object.keys(hd0).reduce(function(s,k){ return s+hd0[k] },0) : null), tir3B(F));
   return {rows:out, tot:tot, F:F};
 }
+/* R908 e B145 (S6): 1 folha = 2 folhas 3B (fator3B em kpi-core). A tiragem fica a real; por baixo, a contagem a dobrar */
+function tir3B(F){ var r=0, b=0; F.forEach(function(f){ var q=+f.qOut||0, k=K.maqInfo(f.maq).fator3B||1; r+=q; b+=q*k }); return {tir3B:b, s6:b>r} }
+function txt3B(ind, kpi){ if(!ind || !ind.s6) return ''; var t=fmt(ind.tir3B,0)+' folhas 3B'+(Math.round(ind.tir3B)===Math.round((ind.tiragem||0)*2)? ' (×2)' : '');
+  return kpi? t : '<div class="small muted kp-3b" title="R908 e B145 (S6): cada folha conta como 2 folhas 3B">'+t+'</div>' }
 function nomePath(path){ return path.map(function(v,i){ var d=DIM[P.rows[i]]; return d.n? d.n(v) : v }).join(' › ') }
 function provisorio(){ var wks=idx().filter(function(x){ if(!x.pend) return false; if(P.per==='ano') return x.ano===P.ano; if(P.per==='sem') return x.ano===P.ano && x.sem===P.sem;
   return CARR.F && CARR.F.some(function(f){ return f.ano===P.ano && f.mes===P.mes && f.anoSem===x.ano && f.sem===x.sem }) });
@@ -512,7 +516,7 @@ A.register('kpi',{
         /* menos de 15 min trabalhados (ex.: OF registada no SAP em 1–2 min, a tiragem saiu junto com outra OF): uptime e velocidade sem sentido */
         if((i[0]==='uptime' || i[0]==='desvio' || i[0]==='velocidade') && !x.tot && (x.ind.ht||0)<0.25 && v) return '<span class="mono muted" title="Menos de 15 min trabalhados: a tiragem foi registada sem o tempo (OF lançada no SAP junto com outra). Não se calcula.">–</span>';
         var sm={verde:'ok', amarelo:'warn', vermelho:'bad'}[K.semaforo(x.ind.uptime, x.ind.obj)]; if((i[0]==='uptime' || i[0]==='desvio') && sm) c=sm;
-        return '<span class="mono'+(c?' kp-'+c:'')+'">'+vfmt(i[0], v)+'</span>' }} }))
+        return '<span class="mono'+(c?' kp-'+c:'')+'">'+vfmt(i[0], v)+'</span>'+(i[0]==='tiragem'? txt3B(x.ind) : '') }} }))
       .concat([{l:'',v:function(x){ return x.tot? '' : '<button class="btn sm ghost" data-kreg="'+esc(x.id)+'" title="Ver os registos">Registos</button>' }}]),{click:1, max:1500});
     var grafico='<div class="panel">'+Charts.hbars({rows:G.rows.map(function(x){ var v=x.ind[P.ind]; return {l:x.nome, v:P.ind==='desvio'? (v||0)*100 : v||0, c:P.ind==='uptime'? ({verde:'var(--st-good)', amarelo:'var(--st-warn)', vermelho:'var(--st-crit)'}[K.semaforo(v, x.ind.obj)]||null) : null} }),
       unit:P.ind==='desvio'?'%':'', dec:0, empty:'Sem valores para este indicador.'})+'</div>';
@@ -535,7 +539,7 @@ A.register('kpi',{
           '<button type="button" class="kp-dda" data-kdda="'+k+'" title="Escolher '+esc(DIM[k].l.toLowerCase())+'" aria-label="Escolher '+esc(DIM[k].l.toLowerCase())+'">▾</button></span>' }).join('')+'</div>'+
       '<div class="chips kp-chips">'+(ativos.length? ativos.map(function(k){ return P.f[k].map(function(v){ return '<span class="chip on">'+esc(DIM[k].l)+': '+esc(DIM[k].n? DIM[k].n(v) : v)+' <button type="button" data-kfx="'+k+'|'+esc(v)+'" title="Tirar filtro">×</button></span>' }).join('') }).join('')+'<button type="button" class="btn sm ghost" id="kpReset">Repor filtros</button>' : '<span class="small muted">Sem filtros: '+esc(P.per==='ano'? 'ano '+P.ano : P.per==='mes'? DIM.mes.n(P.ano+'-'+pad(P.mes)) : 'semana '+P.sem+' de '+P.ano)+', todas as máquinas.</span>')+'</div>'+
       '<div id="kpFv"></div>'+
-      A.kpis([{v:vfmt('ht',G.tot.ht)+' h',l:'Horas trabalhadas'},{v:vfmt('tiragem',G.tot.tiragem),l:'Tiragem'},{v:vfmt('uptime',G.tot.uptime),l:'Uptime',s:objU? 'objetivo '+fmt(objU,0)+' ('+vfmt('desvio',G.tot.desvio)+')' : '',cls:G.tot.desvio!=null? (G.tot.desvio>=0?'ok':'warn') : ''},
+      A.kpis([{v:vfmt('ht',G.tot.ht)+' h',l:'Horas trabalhadas'},{v:vfmt('tiragem',PV.tot.tiragem),l:'Tiragem',s:txt3B(PV.tot,1)},{v:vfmt('uptime',G.tot.uptime),l:'Uptime',s:objU? 'objetivo '+fmt(objU,0)+' ('+vfmt('desvio',G.tot.desvio)+')' : '',cls:G.tot.desvio!=null? (G.tot.desvio>=0?'ok':'warn') : ''},
         {v:vfmt('entradas',G.tot.entradas),l:'N.º entradas',s:'lote médio '+vfmt('lote',G.tot.lote)},{v:vfmt('hParagem',G.tot.hParagem)+' h',l:'Horas de paragem',s:vfmt('hAvaria',G.tot.hAvaria)+' h de avaria'}])+
       (P.vista==='grafico'? grafico : tabela)+
       '<p class="small muted">Rácios (Uptime, Velocidade, TMS, Lote, Objetivo) recalculados a partir dos totais de cada linha, nunca como média de médias. Objetivo de um grupo = média dos objetivos das máquinas pesada pelas horas trabalhadas.'+(G.tot.hDisp==null?' Horas disponíveis só aparecem por máquina, setor ou tempo, sem filtros de operador, cliente, cortante, OF ou cartolina.':'')+'</p>';

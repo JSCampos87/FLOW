@@ -181,7 +181,7 @@ var G={
        ['check','Corrigir','Guarda o valor do SAP, o corrigido, quem e quando. Os indicadores recalculam-se logo.']]},
   kpi:{s:'Indicadores de produção para a reunião',
     p:[['filter','Período e filtros','Ano, mês ou semana; "+ filtro" por máquina, operador, cliente, cortante, OF, cartolina…'],
-       ['drag','Ver por','Clique nos campos (Cliente, Cortante, Operador, Máquina, Semana…): a tabela mostra todos os indicadores por esse campo. Com vários ligados, abre um nível dentro do outro (o número diz a ordem), com subtotais. Clique outra vez para desligar. Passe o cursor por cima de um campo (ou toque na ▾) para escolher só alguns valores, ex.: Máquina › só R908. Ex.: Ano + Cliente + Cortante = folhas de cada cortante de cada cliente no ano.'],
+       ['drag','Ver por','Clique nos campos (Cliente, Cortante, Operador, Máquina, Semana…): a tabela mostra todos os indicadores por esse campo. Com vários ligados, abre um nível dentro do outro (o número diz a ordem), com subtotais. Clique outra vez para desligar. Passe o cursor por cima de um campo (ou toque na ▾) para escolher só alguns valores, ex.: Máquina › só R908. Na R908 e na B145 (S6), por baixo da tiragem aparece a cinzento a contagem a dobrar (folhas 3B). Ex.: Ano + Cliente + Cortante = folhas de cada cortante de cada cliente no ano.'],
        ['chart','Descer','Clique numa linha e escolha por onde descer: cortante, operador, OF, turno… ou os registos. Linhas com menos de 15 min trabalhados não mostram uptime (–).'],
        ['list','Registos','"Registos" mostra as linhas que compõem o valor, com as correções assinaladas.'],
        ['list','Critérios','"Como se calcula" tem a definição oficial de cada indicador e a fórmula usada no FLOW.'],

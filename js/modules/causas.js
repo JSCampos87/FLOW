@@ -10,7 +10,7 @@
      escolhendo "Registos", vai sozinho para <ano>/Folhas de Rosto; sem acesso a pastas, descarrega o ficheiro.
    Q2.rostoOpcoes(i) abre a escolha (só folha de rosto / + 5 porquês / + Ishikawa); Q2.causas(i, modo) abre o editor. */
 (function(){
-var A=App, $=A.$, esc=A.esc, fdate=A.fdate, Q2=window.Q2;
+var A=App, S=A.S, $=A.$, esc=A.esc, fdate=A.fdate, Q2=window.Q2;
 var M6=[['maoObra','Mão de Obra'],['metodo','Método'],['maquina','Máquina'],['materia','Matéria-Prima'],['meio','Meio-Ambiente'],['medicao','Medição']];
 var MODOS={'5whys':'Folha de rosto + 5 porquês', 'ishikawa+5whys':'Folha de rosto + 5 porquês + Ishikawa'};
 

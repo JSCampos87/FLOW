@@ -85,11 +85,21 @@ function acaoForm(a, base){
 }
 A.register('pdca',{
   html:function(){
-    var todas=acoes(), ano=F('pAno', String(new Date().getFullYear())), q=A.norm(F('pQ','')), org=F('pOrg',''), est=F('pEst','abertas'), so=F('pMin',false);
+    var todas=acoes(), ano=F('pAno', String(new Date().getFullYear())), q=A.norm(F('pQ','')), org=F('pOrg',''), est=F('pEst','abertas'), so=F('pMin',false),
+      maq=F('pMaq',''), qa=A.norm(F('pAc','')), pri=F('pPri',''), sem=F('pSem',''), resp=A.norm(F('pResp',''));
+    /* listas dos filtros a partir dos próprios dados (o Excel antigo traz máquinas, origens e prioridades livres) */
+    var uniq=function(f){ return Array.from(new Set(todas.map(f).filter(Boolean))).sort(function(a,b){ return String(a).localeCompare(String(b),'pt') }) };
+    var maqs=uniq(function(a){ return String(a.maquina||'').trim() }), orgs=uniq(function(a){ return a.origem }),
+      pris=PRIOR.filter(function(x){ return todas.some(function(a){ return a.prioridade===x }) }).concat(uniq(function(a){ return PRIOR.indexOf(a.prioridade)<0? a.prioridade : '' })),
+      sems=uniq(function(a){ return a.dataFim? semanaDe(a.dataFim) : '' }).reverse().map(function(w){ return [w, 'S'+w.slice(-2)+' · '+w.slice(0,4)+' (até '+fdate(dataDaSemana(w))+')'] });
+    var nFil=[maq,F('pAc',''),pri,sem,F('pResp',''),org,F('pQ','')].filter(Boolean).length;
     var anos=Array.from(new Set(todas.map(function(a){ return String(a.dataInicio||'').slice(0,4) }).filter(Boolean))).sort().reverse();
     var rows=todas.filter(function(a){
       if(ano && String(a.dataInicio||'').slice(0,4)!==ano && !(a.estado!=='Realizado' && String(a.dataInicio||'').slice(0,4)<ano)) return false;
       if(org && a.origem!==org) return false; if(so && !minha(a)) return false;
+      if(maq && String(a.maquina||'').trim()!==maq) return false; if(pri && a.prioridade!==pri) return false;
+      if(sem && (!a.dataFim || semanaDe(a.dataFim)!==sem)) return false;
+      if(qa && A.norm(a.acao).indexOf(qa)<0) return false; if(resp && A.norm(a.responsavel).indexOf(resp)<0) return false;
       if(est==='abertas' && a.estado==='Realizado') return false; if(est==='atrasadas' && !atrasada(a)) return false; if(ESTADOS_AC.indexOf(est)>=0 && a.estado!==est) return false;
       return !q || A.norm([a.acao,a.responsavel,a.maquina,a.area,a.colaborador,a.numSup,a.refNum,a.obs].join(' ')).indexOf(q)>=0 })
       .sort(function(a,b){ return (atrasada(b)?1:0)-(atrasada(a)?1:0) || String(a.dataFim||'9').localeCompare(String(b.dataFim||'9')) });
@@ -97,22 +107,26 @@ A.register('pdca',{
     return A.head({c:C,mod:MOD,title:'PDCA de segurança',p:'Todas as ações de segurança, de todas as origens: comunicados de risco, acidentes, EPH, comité de segurança e plano de prevenção. A vermelho as que passaram o prazo.',
         acts:(gestor()?'<button class="btn" id="pImp">Importar Excel do PDCA</button>':'')+(supervisor()?'<button class="btn primary" id="pNew">+ Ação</button>':'')})+
       A.kpis([{v:ab.length,l:'Ações em aberto'},{v:at.length,l:'Atrasadas',cls:at.length?'bad':''},{v:mine.length,l:'A meu cargo',cls:mine.some(atrasada)?'bad':mine.length?'warn':''},{v:feitas.length,l:'Realizadas este ano'}])+
-      '<div class="filters"><input type="search" data-sf="pQ" placeholder="Procurar ação, responsável, máquina…" value="'+esc(F('pQ',''))+'">'+
-        sel('pAno', anos, 'Todos os anos')+sel('pOrg', ORIGENS, 'Todas as origens')+
+      '<div class="filters"><input type="search" data-sf="pQ" placeholder="Procurar em tudo…" value="'+esc(F('pQ',''))+'">'+
+        '<input type="search" data-sf="pAc" placeholder="Ação contém…" value="'+esc(F('pAc',''))+'">'+
+        '<input type="search" data-sf="pResp" placeholder="Responsável…" value="'+esc(F('pResp',''))+'">'+
+        sel('pMaq', maqs, 'Todas as máquinas')+sel('pOrg', orgs, 'Todas as origens')+sel('pPri', pris, 'Todas as prioridades')+sel('pSem', sems, 'Todas as semanas de fim')+
+        sel('pAno', anos, 'Todos os anos')+
         '<select data-sf="pEst">'+[['abertas','Em aberto'],['atrasadas','Atrasadas'],['Pendente','Pendentes'],['Em curso','Em curso'],['Realizado','Realizadas'],['','Todas']].map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===est?' selected':'')+'>'+o[1]+'</option>' }).join('')+'</select>'+
-        '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-sf="pMin"'+(so?' checked':'')+'> Só as minhas</label></div>'+
+        '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-sf="pMin"'+(so?' checked':'')+'> Só as minhas</label>'+(nFil?'<button class="btn sm ghost" id="pLimpa">Limpar filtros ('+nFil+')</button>':'')+'<span class="small muted" style="align-self:center">'+rows.length+' ações</span></div>'+
       A.table(rows,[{l:'Origem',v:function(a){ return '<span class="small">'+esc(a.origem||'–')+'</span>'+(a.refNum?'<br><span class="small mono muted">'+esc(a.refNum)+'</span>':'') }},
-        {l:'Área / máquina',v:function(a){ return '<span class="small">'+esc([a.area,a.maquina].filter(Boolean).join(' · ')||'–')+'</span>' }},
+        {l:'Máquina',v:function(a){ return esc(a.maquina||'–')+(a.area?'<br><span class="small muted">'+esc(a.area)+'</span>':'') }},
         {l:'Ação',v:function(a){ return esc(a.acao||'')+(a.obs?'<br><span class="small muted">'+esc(String(a.obs).slice(0,90))+'</span>':'') }},
         {l:'Prioridade',v:function(a){ return pillPrio(a.prioridade) }},{l:'Responsável',v:function(a){ return esc(a.responsavel||'–') }},
         {l:'Início',v:function(a){ return '<span class="mono small">'+(a.dataInicio?fdate(a.dataInicio):'–')+'</span>' }},
-        {l:'Prazo',v:function(a){ return '<span class="mono small"'+(atrasada(a)?' style="color:var(--bad);font-weight:600"':'')+'>'+semCurta(a.dataFim)+'</span>'+((a.datas||[]).length?' <span class="pill mute" title="Prazo alterado">'+a.datas.length+'×</span>':'') }},
+        {l:'Semana de fim',v:function(a){ return '<span class="mono small"'+(atrasada(a)?' style="color:var(--bad);font-weight:600"':'')+'>'+semCurta(a.dataFim)+'</span>'+((a.datas||[]).length?' <span class="pill mute" title="Prazo alterado">'+a.datas.length+'×</span>':'') }},
         {l:'Estado',v:function(a){ return pillEstado(atrasada(a)?'Atrasada':a.estado) }}],{click:1,max:600,empty:'Sem ações com estes filtros.'+(todas.length?'':' Importe o Excel do PDCA ou acrescente uma ação.')});
   },
   bind:function(r){ bindF(r);
     A.bindRows(r,function(id){ var a=A.get('seg_acoes',id); if(a) acaoForm(a) });
     if($('pNew')) $('pNew').onclick=function(){ acaoForm(null) };
     if($('pImp')) $('pImp').onclick=importarPdca;
+    if($('pLimpa')) $('pLimpa').onclick=function(){ ['pQ','pAc','pResp','pMaq','pOrg','pPri','pSem'].forEach(function(k){ delete S._seg[k] }); A.render() };
   }
 });
 

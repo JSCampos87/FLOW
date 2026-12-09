@@ -500,7 +500,7 @@ A.register('cargas',{
       /* pessoas de cada equipa: escolhem-se das disponíveis no turno; o n.º de pessoas acompanha */
       r.querySelectorAll('[data-crewp]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var ref=b.dataset.crewp, tid=ref.split('|')[0], x=TURNOS.filter(function(t){ return t[0]===tid })[0], T=turnosDe(E.plano), c=findCrewRef(T,ref); if(!c) return;
         var noutras={}; T[tid].forEach(function(o){ if(o!==c) (o.pessoas||[]).concat(o.pessoa?[o.pessoa]:[]).forEach(function(n){ noutras[n]=o.cais? 'cais' : 'outra equipa' }) });
-        var nomes=Array.from(new Set(genteDe(E.plano,x).concat(c.pessoas||[], pessoasEmb().map(function(o){ return o.nome })))).filter(Boolean), dispo=genteDe(E.plano,x);
+        var nomes=Array.from(new Set(genteDe(E.plano,x).concat(c.pessoas||[], pessoasEmb().map(function(o){ return o.nome })))).filter(function(n){ return n && (noMestre(n) || (c.pessoas||[]).indexOf(n)>=0) }), dispo=genteDe(E.plano,x);
         nomes.sort(function(a,b){ var da=dispo.indexOf(a)<0, db=dispo.indexOf(b)<0; return da!==db? (da?1:-1) : a.localeCompare(b,'pt') });
         A.showModal('<h2>Quem faz esta equipa?</h2><p class="muted" style="margin:0">'+esc(x[1])+' · '+esc(fdate(E.data))+'. Os nomes saem no plano impresso, em cada OF desta equipa. Primeiro as pessoas disponíveis no turno.</p>'+
           '<div class="eb-gform">'+nomes.map(function(n){ return '<label><input type="checkbox" value="'+esc(n)+'"'+((c.pessoas||[]).indexOf(n)>=0?' checked':'')+'> '+esc(n)+(noutras[n]?' <span class="small muted">· já está n'+(noutras[n]==='cais'?'o cais':'outra equipa')+'</span>':'')+(dispo.indexOf(n)<0?' <span class="small muted">· não está no turno</span>':'')+'</label>' }).join('')+'</div>'+
@@ -508,7 +508,7 @@ A.register('cargas',{
           $('cpX').onclick=A.closeModal;
           $('cpOk').onclick=function(){ var sel=[].slice.call(box.querySelectorAll('.eb-gform input:checked')).map(function(i){ return i.value }); c.pessoas=sel; if(sel.length) c.n=sel.length; A.closeModal(); save(T) } }) } });
       r.querySelectorAll('[data-caisp]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var p=b.dataset.caisp.split('|'), x=TURNOS.filter(function(t){ return t[0]===p[0] })[0], T=turnosDe(E.plano), c=findCrewRef(T,b.dataset.caisp); if(!c) return;
-        var nomes=Array.from(new Set(genteDe(E.plano,x).concat(pessoasEmb().map(function(o){ return o.nome })))).filter(Boolean);
+        var nomes=Array.from(new Set(genteDe(E.plano,x).concat(pessoasEmb().map(function(o){ return o.nome })))).filter(function(n){ return n && (noMestre(n) || n===c.pessoa) });
         A.openForm({title:'Cais · '+x[1], intro:'Quem dá entrada às paletes neste turno. Os trabalhos que arrastar para o cais ficam com esta pessoa.', values:{p:c.pessoa||''},
           fields:[{k:'p',l:'Pessoa',t:'select',o:nomes.map(function(n){ return [n,n] })}], ok:'Guardar', done:'Cais atualizado.',
           submit:function(v){ c.pessoa=v.p||''; save(T); return Promise.resolve() }}) } });
@@ -832,35 +832,41 @@ function showTip(el, html){ var t=document.getElementById('ebTip'); if(!t){ t=do
   t.innerHTML=html; t.hidden=false; var b=el.getBoundingClientRect(), w=t.offsetWidth, h=t.offsetHeight, x=b.right+10, y=b.top+b.height/2-h/2;
   if(x+w>innerWidth-8) x=b.left-w-10; if(x<8) x=8; y=Math.max(8,Math.min(y,innerHeight-h-8)); t.style.left=x+'px'; t.style.top=y+'px' }
 function hideTip(){ var t=document.getElementById('ebTip'); if(t) t.hidden=true }
-/* quem está disponível hoje num turno: escolhe-se da lista de pessoas (não se altera o nome nos Dados mestre) */
+/* só pessoas dos Dados mestre (sugestão do João, 09/12/2026). Quem não está: supervisores (ou acima) e quem tem a permissão
+   "Dados mestre · acrescentar operadores" acrescentam logo; os outros enviam um pedido (chega às sugestões, separador Acessos e dados) */
+function podeOps(){ return S.admin || A.can('operadores') || (S.nivel!=='diretor' && (A.NIVEL_R[S.nivel]||0)>=2) }
+function noMestre(n){ var k=A.norm(n); return A.operadores().some(function(o){ return A.norm(o.nome)===k }) }
+function pedirOperador(n, turno){ return S.db.collection('sugestoes').add({tipo:'dados', uid:S.uid||'', nome:S.names[S.uid]||'', email:S.email||'', texto:'Acrescentar «'+n+'» aos Dados mestre › Operadores (Embalamento · '+turno+'). Pedido feito no plano de cargas.', em:A.nowIso(), lida:false, ecra:'cargas'}) }
+/* quem está disponível hoje num turno: escolhe-se das pessoas dos Dados mestre (não se altera o turno nem o setor delas) */
 function genteForm(E, tid, save){
   var x=TURNOS.filter(function(t){return t[0]===tid})[0], atual=genteDe(E.plano,x), mestre=genteMestre(x), outros={};
   TURNOS.forEach(function(t){ if(t[0]!==tid) genteDe(E.plano,t).forEach(function(n){ outros[n]=t[1] }) });
-  var nomes=Array.from(new Set(mestre.concat(atual, pessoasEmb().map(function(o){return o.nome})))).filter(Boolean);
+  /* nomes do mestre; quem já estava marcado e não está no mestre continua visível, assinalado */
+  var nomes=Array.from(new Set(mestre.concat(pessoasEmb().map(function(o){return o.nome}), atual))).filter(function(n){ return n && (noMestre(n) || atual.indexOf(n)>=0) });
   nomes.sort(function(a,b){ var ma=mestre.indexOf(a)<0, mb=mestre.indexOf(b)<0; return ma!==mb? (ma?1:-1) : a.localeCompare(b,'pt') });
-  A.showModal('<h2>'+esc(x[1])+' · quem está hoje</h2><p class="muted" style="margin:0">Marque as pessoas disponíveis neste turno em '+esc(fdate(E.data))+'. Só muda este dia; os Dados mestre ficam como estão. Primeiro aparecem as do turno nos Dados mestre.</p>'+
-    '<div class="eb-gform">'+nomes.map(function(n,i){ return '<label><input type="checkbox" value="'+esc(n)+'"'+(atual.indexOf(n)>=0?' checked':'')+'> '+esc(n)+
-      (mestre.indexOf(n)>=0?'':' <span class="small muted">'+(outros[n]?'· '+esc(outros[n]):'· outro turno')+'</span>')+(outros[n]&&atual.indexOf(n)<0&&mestre.indexOf(n)>=0?' <span class="small muted">· hoje no '+esc(outros[n])+'</span>':'')+'</label>' }).join('')+'</div>'+
-    '<div class="eb-gadd"><input id="gnNovo" list="gnDl" placeholder="Acrescentar pessoa (nome)" autocomplete="off"><button type="button" class="btn sm" id="gnAdd">+ Acrescentar</button>'+
-      '<label class="small"><input type="checkbox" id="gnMestre" checked> guardar também nos Dados mestre (Embalamento · '+esc(x[2])+')</label>'+
-      '<datalist id="gnDl">'+A.operadores().map(function(o){ return '<option value="'+esc(o.nome)+'">' }).join('')+'</datalist></div>'+
+  var pode=podeOps();
+  A.showModal('<h2>'+esc(x[1])+' · quem está hoje</h2><p class="muted" style="margin:0">Marque as pessoas disponíveis neste turno em '+esc(fdate(E.data))+'. Só muda este dia. Aparecem as pessoas dos Dados mestre: primeiro as deste turno.</p>'+
+    '<div class="eb-gform">'+nomes.map(function(n){ return '<label><input type="checkbox" value="'+esc(n)+'"'+(atual.indexOf(n)>=0?' checked':'')+'> '+esc(n)+
+      (noMestre(n)?'':' <span class="pill warn">não está nos Dados mestre</span>')+
+      (mestre.indexOf(n)>=0||!noMestre(n)?'':' <span class="small muted">'+(outros[n]?'· '+esc(outros[n]):'· outro turno')+'</span>')+(outros[n]&&atual.indexOf(n)<0&&mestre.indexOf(n)>=0?' <span class="small muted">· hoje no '+esc(outros[n])+'</span>':'')+'</label>' }).join('')+'</div>'+
+    '<div class="eb-gadd"><input id="gnNovo" list="gnDl" placeholder="Procurar pessoa nos Dados mestre" autocomplete="off"><button type="button" class="btn sm" id="gnAdd">+ Juntar</button>'+
+      '<datalist id="gnDl">'+A.operadores().map(function(o){ return '<option value="'+esc(o.nome)+'">' }).join('')+'</datalist></div><div id="gnMsg"></div>'+
     '<p class="small muted" style="margin:0">Para tirar alguém só hoje, desmarque. Se a pessoa já não trabalha no setor, marque-a como “já não disponível” em <a href="#dados">Dados mestre › Operadores</a>.</p>'+
     '<div class="foot"><button class="btn ghost" id="gnR">Repor Dados mestre</button><button class="btn" id="gnX">Cancelar</button><button class="btn primary" id="gnOk">Guardar</button></div>',
     function(box){
-      var novos=[];
-      var add=function(){ var n=$('gnNovo').value.trim().replace(/\s+/g,' '); if(!n) return; n=A.canon? A.canon('operador',n) : n;
-        var ex=[].slice.call(box.querySelectorAll('.eb-gform input')).filter(function(i){ return A.norm(i.value)===A.norm(n) })[0];
-        if(ex) ex.checked=true; else { var l=document.createElement('label'); l.innerHTML='<input type="checkbox" checked value="'+esc(n)+'"> '+esc(n)+' <span class="small muted">· novo</span>'; box.querySelector('.eb-gform').appendChild(l); novos.push(n) }
-        $('gnNovo').value=''; $('gnNovo').focus() };
+      var marca=function(n){ var ex=[].slice.call(box.querySelectorAll('.eb-gform input')).filter(function(i){ return A.norm(i.value)===A.norm(n) })[0];
+        if(ex) ex.checked=true; else { var l=document.createElement('label'); l.innerHTML='<input type="checkbox" checked value="'+esc(n)+'"> '+esc(n)+' <span class="small muted">· juntado agora</span>'; box.querySelector('.eb-gform').appendChild(l) } };
+      var add=function(){ var n=$('gnNovo').value.trim().replace(/\s+/g,' '), msg=$('gnMsg'); msg.innerHTML=''; if(!n) return; n=A.canon? A.canon('operador',n) : n;
+        if(noMestre(n)){ marca(n); $('gnNovo').value=''; $('gnNovo').focus(); return }
+        /* não está nos Dados mestre */
+        msg.innerHTML='<div class="banner"><b>'+esc(n)+'</b> não está nos Dados mestre. '+(pode? 'Acrescente-o (fica no Embalamento · '+esc(x[2])+') para o poder escolher. <button type="button" class="btn sm" id="gnMestre">Acrescentar aos Dados mestre</button>'
+          : 'Só os supervisores e quem gere os Dados mestre o podem acrescentar. <button type="button" class="btn sm" id="gnPedir">Pedir para acrescentar</button>')+'</div>';
+        if($('gnMestre')) $('gnMestre').onclick=async function(){ this.disabled=true; try{ await A.add('operadores',{nome:n, setor:'Embalamento', turno:x[2], estado:'ativo', ativo:true}); marca(n); msg.innerHTML='<p class="small" style="color:var(--ok);margin:0">'+esc(n)+' acrescentado aos Dados mestre.</p>'; $('gnNovo').value='' }catch(e){ this.disabled=false; A.toast('Não foi possível acrescentar '+n+'.') } };
+        if($('gnPedir')) $('gnPedir').onclick=async function(){ this.disabled=true; try{ await pedirOperador(n, x[2]); msg.innerHTML='<p class="small" style="margin:0">Pedido enviado. Quando '+esc(n)+' estiver nos Dados mestre, aparece nesta lista.</p>'; $('gnNovo').value='' }catch(e){ this.disabled=false; A.toast('Não foi possível enviar o pedido.') } } };
       $('gnAdd').onclick=add; $('gnNovo').onkeydown=function(e){ if(e.key==='Enter'){ e.preventDefault(); add() } };
       var fim=function(lista){ var g=Object.assign({},E.plano.gente||{}); if(lista) g[tid]=lista; else delete g[tid]; E.plano.gente=g; A.closeModal(); save(turnosDe(E.plano)) };
       $('gnX').onclick=A.closeModal; $('gnR').onclick=function(){ fim(null) };
-      $('gnOk').onclick=async function(){ var lista=Array.from(box.querySelectorAll('.eb-gform input:checked')).map(function(i){return i.value});
-        if($('gnMestre').checked){ for(var i=0;i<novos.length;i++){ var n=novos[i]; if(lista.indexOf(n)<0) continue;
-          var o=A.list('operadores').filter(function(x){ return A.norm(x.nome)===A.norm(n) })[0];
-          try{ if(o) await A.put('operadores',o.id,Object.assign({},A.clean(o),{setor:'Embalamento', turno:x[2], estado:'ativo', ativo:true}));
-            else await A.add('operadores',{nome:n, setor:'Embalamento', turno:x[2], estado:'ativo', ativo:true}) }catch(e){ A.toast('Não foi possível guardar '+n+' nos Dados mestre.') } } }
-        fim(lista) };
+      $('gnOk').onclick=function(){ fim(Array.from(box.querySelectorAll('.eb-gform input:checked')).map(function(i){return i.value})) };
     });
 }
 /* mostra já a alteração enquanto a gravação segue */

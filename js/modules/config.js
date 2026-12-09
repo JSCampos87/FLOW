@@ -380,7 +380,18 @@ A.mail={
     if(j&&j.ok&&j.analise) return j;
     if(j&&j.err==='sem destinatários') throw new Error('o Apps Script ainda não tem a versão 4 (análise de causas)');
     throw new Error((j&&j.err)||('HTTP '+r.status));
-  }
+  },
+  /* versão 5 (Segurança): ler um formulário em papel pela fotografia e sugerir medidas para um acidente */
+  pedir:async function(o, campo){
+    var c=mcfg(); if(!c.scriptUrl||!c.token) throw new Error('Apps Script não configurado (Configuração › Email)');
+    var r=await fetch(c.scriptUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({token:c.token},o))});
+    var j=null; try{ j=await r.json() }catch(e){}
+    if(j&&j.ok&&j[campo]) return j[campo];
+    if(j&&j.err==='sem destinatários') throw new Error('o Apps Script ainda não tem a versão 5 (Segurança)');
+    throw new Error((j&&j.err)||('HTTP '+r.status));
+  },
+  ler:function(formulario, campos, imagem){ return A.mail.pedir({acao:'ler', formulario:formulario, campos:campos, imagem:imagem}, 'campos') },
+  acoes:function(caso){ return A.mail.pedir({acao:'acoes', caso:caso}, 'sugestao') }
 };
 function mailForm(){
   if(!S.admin){ A.toast('Só um editor configura o envio de emails.'); return }

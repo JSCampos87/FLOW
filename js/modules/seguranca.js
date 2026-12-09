@@ -1,0 +1,464 @@
+/* Segurança: comunicados de risco, acidentes de trabalho e PDCA de segurança (todas as ações, de todas as origens).
+   Coleções: seg_riscos, seg_acoes (PDCA), seg_acidentes (dados de saúde: só supervisores+ e permissão "seguranca", ver firestore.rules).
+   Comunicado de risco: Por validar → (supervisor valida, escolhe o responsável e envia o email com o PDF) → Atribuído →
+     o responsável aceita (propõe a ação e a semana de fim: entra no PDCA) ou contesta (passa a outra pessoa) → Aceite → Fechado quando as ações estão realizadas.
+   Acidente: notificação (anexo 1 do grupo, 4 horas) → investigação (5 dias) com medidas sugeridas → medidas no PDCA, com aviso a cada responsável.
+   PDCA: as datas mudam-se com motivo (fica o histórico); atrasadas a vermelho; o sino avisa cada responsável das suas ações.
+   Configuração (config/seguranca): cc dos comunicados, lista "Enviar a" do grupo, horas trabalhadas por ano (índices). */
+(function(){
+var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, fdate=A.fdate, Seg=window.Seg;
+var C='var(--c-seg)', MOD='Segurança';
+var AREAS=['Impressoras','Corte e vinco','Colagem','Embalamento / paletização','Contracolagem','Onduladora','Volteador','IOBOX','Armazém de matéria-prima','Armazém de produto acabado','Instalações gerais','Manutenção','Administrativo','Outra'];
+var ORIGENS=['Comunicado de risco','Acidente com baixa','Acidente sem baixa','Incidente','Acidente in itinere','EPH positivo','EPH negativo','EPH Safety Talk','Comité de segurança','Plano de prevenção','Outra'];
+var PRIOR=['Trivial','Tolerável','Moderado','Importante','Intolerável'];
+var ESTADOS_AC=['Pendente','Em curso','Realizado'];
+var ASSIST=['Sem assistência','Primeiros socorros na empresa','Centro de saúde','Hospital'];
+
+/* ---------- utilidades ---------- */
+function eu(){ return S.names[S.uid]||'' }
+function users(){ return A.list('utilizadores').filter(function(u){ return u.email && u.nivel && u.nivel!=='pendente' && u.nivel!=='posto' }).sort(function(a,b){ return String(a.nome||a.email).localeCompare(String(b.nome||b.email)) }) }
+function userDe(uid){ return A.list('utilizadores').filter(function(u){ return u.id===uid })[0] }
+function nomeU(u){ return u? (u.nome||String(u.email).split('@')[0]) : '' }
+function gestor(){ return S.nivel==='master' || A.can('seguranca') || (!S.nivel && S.admin) }
+function supervisor(){ return gestor() || (S.nivel && (A.NIVEL_R[S.nivel]||0)>=2 && S.nivel!=='diretor') }
+function veAcidentes(){ return gestor() || (S.nivel && (A.NIVEL_R[S.nivel]||0)>=2) || (!S.nivel && S.admin) }
+/* uma ação é minha quando tem o meu uid ou o meu nome (o PDCA antigo só tem nomes, ex.: "Jorge Guedes / João Campos") */
+function temNome(txt, nome){ if(!txt||!nome) return false; var t=A.norm(txt), p=A.norm(nome).split(' ').filter(Boolean); if(!p.length) return false;
+  return t.indexOf(p.join(' '))>=0 || (p.length>1 && t.indexOf(p[0]+' '+p[p.length-1])>=0) }
+function minha(a){ return (a.respUids||[]).indexOf(S.uid)>=0 || temNome(a.responsavel, eu()) }
+function uidsDe(txt){ return users().filter(function(u){ return temNome(txt, u.nome) }).map(function(u){ return u.id }) }
+function cfg(){ var c=A.cfg('seguranca')||{}; return {cc:c.cc||ccDef(), enviarA:c.enviarA||Seg.ENVIAR_DEF, horas:c.horas||{}, ccAcid:c.ccAcid||''} }
+Seg.cfg=cfg;
+/* por omissão: João Campos e Janete em cc dos comunicados */
+function ccDef(){ return users().filter(function(u){ return /^jo[aã]o campos/i.test(u.nome||'') || /janet/i.test(u.nome||'') }).map(function(u){ return u.email }).join(', ') }
+function lista(v){ return String(v||'').split(/[\s,;]+/).map(function(x){ return x.trim() }).filter(Boolean) }
+function link(h){ return location.origin+location.pathname+'#'+h }
+/* semanas ISO: input type=week "2026-W51" ↔ sexta-feira dessa semana */
+function semanaDe(d){ var x=new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10))), dia=x.getUTCDay()||7; x.setUTCDate(x.getUTCDate()+4-dia); var a=x.getUTCFullYear(), s=Math.ceil(((x-Date.UTC(a,0,1))/864e5+1)/7); return a+'-W'+('0'+s).slice(-2) }
+function dataDaSemana(w){ var m=/^(\d{4})-W(\d{2})$/.exec(w||''); if(!m) return ''; var j=new Date(Date.UTC(+m[1],0,4)), dia=j.getUTCDay()||7; j.setUTCDate(j.getUTCDate()-dia+1+(+m[2]-1)*7+4); return j.toISOString().slice(0,10) }
+function semCurta(d){ return d? 'S'+semanaDe(d).slice(-2)+' · '+fdate(d) : '–' }
+function somaDias(d,n){ var x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10) }
+function prox(col, pref){ var ano=A.today().slice(0,4), re=new RegExp('^'+pref+'-'+ano+'-(\\d+)$'), mx=0; A.list(col).forEach(function(r){ var m=re.exec(r.numero||''); if(m) mx=Math.max(mx,+m[1]) }); return pref+'-'+ano+'-'+('00'+(mx+1)).slice(-3) }
+function hist(r, acao, nota){ return (r.hist||[]).concat([{em:A.nowIso(), uid:S.uid||'', nome:eu(), acao:acao, nota:nota||''}]) }
+function err(e){ return e&&e.user? e.message : 'Não foi possível guardar.' }
+function pillEstado(e){ var c={'Por validar':'warn','Atribuído':'info','Aceite':'info','Em curso':'info','Fechado':'ok','Realizado':'ok','Pendente':'warn','Atrasada':'bad','Rejeitado':'mute'}[e]||'mute'; return '<span class="pill '+c+'">'+esc(e)+'</span>' }
+function pillPrio(p){ var c={Trivial:'mute','Tolerável':'ok',Moderado:'warn',Importante:'bad','Intolerável':'bad'}[p]; return p? '<span class="pill '+(c||'mute')+'">'+esc(p)+'</span>' : '–' }
+function atrasada(a){ return a.estado!=='Realizado' && a.dataFim && a.dataFim<A.today() }
+function F(k,d){ S._seg=S._seg||{}; return S._seg[k]!=null? S._seg[k] : d }
+function bindF(r){ r.querySelectorAll('[data-sf]').forEach(function(el){ var ev=el.tagName==='INPUT'&&el.type!=='checkbox'?'input':'change';
+  el.addEventListener(ev,function(){ S._seg=S._seg||{}; S._seg[el.dataset.sf]=el.type==='checkbox'? el.checked : el.value; clearTimeout(bindF.t); bindF.t=setTimeout(function(){ A.render(); var x=r.querySelector('[data-sf="'+el.dataset.sf+'"]'); if(x&&x.type==='search'){ x.focus(); x.setSelectionRange(x.value.length,x.value.length) } }, ev==='input'?250:0) }) }) }
+function sel(k, itens, todos){ var v=F(k,''); return '<select data-sf="'+k+'"><option value="">'+esc(todos)+'</option>'+itens.map(function(o){ o=Array.isArray(o)?o:[o,o]; return '<option value="'+esc(o[0])+'"'+(String(o[0])===String(v)?' selected':'')+'>'+esc(o[1])+'</option>' }).join('')+'</select>' }
+async function mail(to, cc, assunto, texto, anexos){
+  if(!(A.mail&&A.mail.ok&&A.mail.ok())){ A.toast('Email não enviado: o envio não está configurado (Configuração › Email).'); return false }
+  try{ await A.mail.send(to, cc, assunto, texto, anexos||[]); return true }catch(e){ A.toast('Email não enviado: '+(e&&e.message||e)); return false }
+}
+
+/* ======================= PDCA ======================= */
+function acoes(){ return A.list('seg_acoes') }
+Seg.acoesDe=function(ref){ return acoes().filter(function(a){ return a.ref===ref }).sort(A.by('dataInicio')) };
+function acaoForm(a, base){
+  var edit=!!(a&&a.id), x=Object.assign({estado:'Em curso', dataInicio:A.today()}, base||{}, a||{});
+  var pode=!edit || gestor() || supervisor() || minha(x);
+  if(!pode){ A.showModal('<h2>Ação do PDCA</h2><p>'+esc(x.acao)+'</p><p class="muted small">Só o responsável, os supervisores e a Segurança alteram esta ação.</p><div class="foot"><button class="btn" id="paX">Fechar</button></div>',function(){ $('paX').onclick=A.closeModal }); return }
+  var dataAntes=x.dataFim||'';
+  var hs=(x.datas||[]).map(function(h){ return fdate(h.de)+' → '+fdate(h.para)+' ('+esc(h.nome||'')+(h.motivo?': '+esc(h.motivo):'')+')' }).join('<br>');
+  A.openForm({title:edit?'Ação do PDCA':'Nova ação no PDCA', values:Object.assign({}, x, {semanaFim:x.dataFim? semanaDe(x.dataFim) : ''}),
+    intro:x.refNum? 'Origem: '+esc(x.origem)+' <span class="mono">'+esc(x.refNum)+'</span>' : '',
+    fields:[{k:'acao',l:'Ação',t:'textarea',req:1,rows:3},
+      {k:'origem',l:'Origem',t:'select',o:ORIGENS,req:1},{k:'prioridade',l:'Prioridade',t:'select',o:PRIOR},
+      {k:'area',l:'Área afetada',t:'select',o:AREAS},{k:'maquina',l:'Máquina / local'},
+      {k:'responsavel',l:'Responsável de realização',req:1,list:'segUsers',help:'Um ou vários nomes, separados por " / "'},{k:'estado',l:'Estado',t:'select',o:ESTADOS_AC,req:1},
+      {k:'dataInicio',l:'Data de início',t:'date'},{k:'semanaFim',l:'Semana de fim (prazo)',t:'week',help:'O prazo fica na sexta-feira dessa semana'},
+      {k:'motivoData',l:'Motivo da mudança de prazo',ph:'Só quando muda a semana de fim',full:1},
+      {k:'colaborador',l:'Colaborador que comunicou'},{k:'posto',l:'Função',t:'select',o:['Operador','Auxiliar']},
+      {k:'numSup',l:'Numeração do supervisor',ph:'Ex.: PCV_32'},{k:'custo',l:'Custo (€)',t:'number'},
+      {k:'obs',l:'Observações',t:'textarea',rows:2}].concat(hs?[{t:'html',html:'<div class="small muted"><b>Mudanças de prazo:</b><br>'+hs+'</div>'}]:[]),
+    after:function(box){ var dl=document.createElement('datalist'); dl.id='segUsers'; dl.innerHTML=users().map(function(u){ return '<option value="'+esc(nomeU(u))+'">' }).join(''); box.appendChild(dl) },
+    validate:function(v){ var nf=dataDaSemana(v.semanaFim); if(edit && dataAntes && nf && nf!==dataAntes && !v.motivoData) return 'Escreva o motivo da mudança de prazo.' },
+    del: edit && gestor()? function(){ return A.del('seg_acoes', x.id) } : null,
+    submit:function(v){ var nf=dataDaSemana(v.semanaFim)||'', o=Object.assign({}, A.clean(x), v, {dataFim:nf, respUids:uidsDe(v.responsavel), editado:true});
+      delete o.semanaFim; delete o.motivoData;
+      if(edit && dataAntes && nf!==dataAntes) o.datas=(x.datas||[]).concat([{de:dataAntes, para:nf, em:A.nowIso(), nome:eu(), motivo:v.motivoData}]);
+      if(v.estado==='Realizado' && x.estado!=='Realizado') o.realizadoEm=A.today();
+      if(v.estado!=='Realizado') delete o.realizadoEm;
+      return edit? A.put('seg_acoes', x.id, o) : A.add('seg_acoes', o) } });
+}
+A.register('pdca',{
+  html:function(){
+    var todas=acoes(), ano=F('pAno', String(new Date().getFullYear())), q=A.norm(F('pQ','')), org=F('pOrg',''), est=F('pEst','abertas'), so=F('pMin',false);
+    var anos=Array.from(new Set(todas.map(function(a){ return String(a.dataInicio||'').slice(0,4) }).filter(Boolean))).sort().reverse();
+    var rows=todas.filter(function(a){
+      if(ano && String(a.dataInicio||'').slice(0,4)!==ano && !(a.estado!=='Realizado' && String(a.dataInicio||'').slice(0,4)<ano)) return false;
+      if(org && a.origem!==org) return false; if(so && !minha(a)) return false;
+      if(est==='abertas' && a.estado==='Realizado') return false; if(est==='atrasadas' && !atrasada(a)) return false; if(ESTADOS_AC.indexOf(est)>=0 && a.estado!==est) return false;
+      return !q || A.norm([a.acao,a.responsavel,a.maquina,a.area,a.colaborador,a.numSup,a.refNum,a.obs].join(' ')).indexOf(q)>=0 })
+      .sort(function(a,b){ return (atrasada(b)?1:0)-(atrasada(a)?1:0) || String(a.dataFim||'9').localeCompare(String(b.dataFim||'9')) });
+    var ab=todas.filter(function(a){ return a.estado!=='Realizado' }), at=ab.filter(atrasada), mine=ab.filter(minha), feitas=todas.filter(function(a){ return a.estado==='Realizado' && String(a.realizadoEm||a.dataFim||'').slice(0,4)===String(new Date().getFullYear()) });
+    return A.head({c:C,mod:MOD,title:'PDCA de segurança',p:'Todas as ações de segurança, de todas as origens: comunicados de risco, acidentes, EPH, comité de segurança e plano de prevenção. A vermelho as que passaram o prazo.',
+        acts:(gestor()?'<button class="btn" id="pImp">Importar Excel do PDCA</button>':'')+(supervisor()?'<button class="btn primary" id="pNew">+ Ação</button>':'')})+
+      A.kpis([{v:ab.length,l:'Ações em aberto'},{v:at.length,l:'Atrasadas',cls:at.length?'bad':''},{v:mine.length,l:'A meu cargo',cls:mine.some(atrasada)?'bad':mine.length?'warn':''},{v:feitas.length,l:'Realizadas este ano'}])+
+      '<div class="filters"><input type="search" data-sf="pQ" placeholder="Procurar ação, responsável, máquina…" value="'+esc(F('pQ',''))+'">'+
+        sel('pAno', anos, 'Todos os anos')+sel('pOrg', ORIGENS, 'Todas as origens')+
+        '<select data-sf="pEst">'+[['abertas','Em aberto'],['atrasadas','Atrasadas'],['Pendente','Pendentes'],['Em curso','Em curso'],['Realizado','Realizadas'],['','Todas']].map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===est?' selected':'')+'>'+o[1]+'</option>' }).join('')+'</select>'+
+        '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-sf="pMin"'+(so?' checked':'')+'> Só as minhas</label></div>'+
+      A.table(rows,[{l:'Origem',v:function(a){ return '<span class="small">'+esc(a.origem||'–')+'</span>'+(a.refNum?'<br><span class="small mono muted">'+esc(a.refNum)+'</span>':'') }},
+        {l:'Área / máquina',v:function(a){ return '<span class="small">'+esc([a.area,a.maquina].filter(Boolean).join(' · ')||'–')+'</span>' }},
+        {l:'Ação',v:function(a){ return esc(a.acao||'')+(a.obs?'<br><span class="small muted">'+esc(String(a.obs).slice(0,90))+'</span>':'') }},
+        {l:'Prioridade',v:function(a){ return pillPrio(a.prioridade) }},{l:'Responsável',v:function(a){ return esc(a.responsavel||'–') }},
+        {l:'Início',v:function(a){ return '<span class="mono small">'+(a.dataInicio?fdate(a.dataInicio):'–')+'</span>' }},
+        {l:'Prazo',v:function(a){ return '<span class="mono small"'+(atrasada(a)?' style="color:var(--bad);font-weight:600"':'')+'>'+semCurta(a.dataFim)+'</span>'+((a.datas||[]).length?' <span class="pill mute" title="Prazo alterado">'+a.datas.length+'×</span>':'') }},
+        {l:'Estado',v:function(a){ return pillEstado(atrasada(a)?'Atrasada':a.estado) }}],{click:1,max:600,empty:'Sem ações com estes filtros.'+(todas.length?'':' Importe o Excel do PDCA ou acrescente uma ação.')});
+  },
+  bind:function(r){ bindF(r);
+    A.bindRows(r,function(id){ var a=A.get('seg_acoes',id); if(a) acaoForm(a) });
+    if($('pNew')) $('pNew').onclick=function(){ acaoForm(null) };
+    if($('pImp')) $('pImp').onclick=importarPdca;
+  }
+});
+
+/* importar o PDCA antigo (Excel do grupo: folhas "PDA 2026", "PDA 2025"…). Linhas já alteradas no FLOW não são substituídas. */
+var MAP_ORIG=[[/comunicado|riesgo/,'Comunicado de risco'],[/con baja/,'Acidente com baixa'],[/sin baja/,'Acidente sem baixa'],[/itinere/,'Acidente in itinere'],[/incidente/,'Incidente'],[/eph.*posit/,'EPH positivo'],[/eph.*negat/,'EPH negativo'],[/safety/,'EPH Safety Talk'],[/comit/,'Comité de segurança'],[/plan/,'Plano de prevenção']];
+var MAP_PRIO={trivial:'Trivial',tolerable:'Tolerável','toleravel':'Tolerável',moderado:'Moderado',importante:'Importante',intolerable:'Intolerável','intoleravel':'Intolerável'};
+function xdata(v){ if(typeof v==='number' && v>20000 && v<80000) return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10); var s=String(v||'').trim(), m=/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(s); if(m) return (m[3].length===2?'20'+m[3]:m[3])+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2); m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s); return m? m[0] : '' }
+function importarPdca(){
+  A.showModal('<h2>Importar o PDCA de segurança</h2><p class="muted" style="margin:0">Escolha o Excel do plano de ação (PLANTILLA PDA). Lê a folha do ano escolhido, a partir da linha de cabeçalhos (Nº, Origen, Área, Máquina… Acción, Responsable, Fecha tope). Se importar de novo, as ações alteradas no FLOW mantêm-se.</p>'+
+    '<label class="fld">Ficheiro Excel<input type="file" id="piF" accept=".xlsx,.xls"></label><label class="fld">Folha<select id="piS" disabled></select></label><div id="piM" class="small"></div>'+
+    '<div class="foot"><button class="btn" id="piX">Fechar</button><button class="btn primary" id="piOk" disabled>Importar</button></div>',
+  function(){ var wb=null, rows=null, folha='';
+    $('piX').onclick=A.closeModal;
+    var ler=function(){ folha=$('piS').value; var aoa=XLSX.utils.sheet_to_json(wb.Sheets[folha],{header:1,raw:true,defval:''}), h=-1, c={};
+      for(var i=0;i<Math.min(40,aoa.length);i++){ var n=(aoa[i]||[]).map(function(x){ return A.norm(x) }); if(n.indexOf('accion')>=0 || n.some(function(x){ return /^acci[oó]n$/.test(x) })){ h=i; n.forEach(function(x,j){ c[x]=j }); break } }
+      if(h<0){ rows=null; $('piM').innerHTML='<span style="color:var(--bad)">Não encontrei a linha de cabeçalhos (coluna "Acción") nesta folha.</span>'; $('piOk').disabled=true; return }
+      var col=function(re){ var k=Object.keys(c).filter(function(x){ return re.test(x) })[0]; return k==null? -1 : c[k] };
+      var K={n:col(/^n/),orig:col(/^origen/),area:col(/area afe/),maq:col(/^maquina/),posto:col(/^puesto/),colab:col(/^colaborador/),areaC:col(/area de lo/),prio:col(/^prioridad/),num:col(/numera/),pos:col(/safety/),acao:col(/^accion/),ini:col(/fecha inicio/),resp:col(/^responsable/),pend:col(/^pendiente/),cur:col(/^en curso/),done:col(/^realizado/),fim:col(/fecha tope/),custo:col(/^coste/),obs:col(/^observ/)};
+      var g=function(a,k){ return K[k]<0? '' : a[K[k]] }, s=function(a,k){ return String(g(a,k)==null?'':g(a,k)).replace(/\s+/g,' ').trim() };
+      rows=[]; for(var r=h+1;r<aoa.length;r++){ var a=aoa[r]||[], ac=s(a,'acao'); if(!ac) continue;
+        var o=A.norm(s(a,'orig')), orig=(MAP_ORIG.filter(function(m){ return m[0].test(o) })[0]||[0,s(a,'orig')||'Outra'])[1];
+        var est=s(a,'done')? 'Realizado' : s(a,'cur')? 'Em curso' : 'Pendente', resp=s(a,'resp');
+        rows.push({id:A.idKey('pda_'+folha+'_'+(r+1)), origem:orig, area:s(a,'area'), maquina:s(a,'maq'), posto:s(a,'posto'), colaborador:s(a,'colab'), areaComunicante:s(a,'areaC'),
+          prioridade:MAP_PRIO[A.norm(s(a,'prio'))]||s(a,'prio'), numSup:s(a,'num'), posSafety:s(a,'pos'), acao:ac, dataInicio:xdata(g(a,'ini')), responsavel:resp, respUids:uidsDe(resp),
+          estado:est, dataFim:xdata(g(a,'fim')), custo:A.num(g(a,'custo')), obs:s(a,'obs'), folha:folha, linha:r+1, importadoEm:A.nowIso()}) }
+      var ed=rows.filter(function(x){ var d=A.get('seg_acoes',x.id); return d && d.editado }).length;
+      $('piM').innerHTML='<b>'+rows.length+'</b> ações na folha "'+esc(folha)+'": '+rows.filter(function(x){return x.estado!=='Realizado'}).length+' em aberto.'+(ed?' '+ed+' já alteradas no FLOW ficam como estão.':'');
+      $('piOk').disabled=!rows.length };
+    $('piF').onchange=async function(e){ var f=e.target.files[0]; if(!f) return; $('piM').textContent='A ler…';
+      try{ await A.loadX(); wb=XLSX.read(await f.arrayBuffer(),{type:'array'}) }catch(err){ $('piM').textContent='Não foi possível ler o ficheiro.'; return }
+      var ns=wb.SheetNames.filter(function(n){ return /pda|pdca|plan/i.test(n) }); if(!ns.length) ns=wb.SheetNames;
+      var ano=String(new Date().getFullYear()), def=ns.filter(function(n){ return n.indexOf(ano)>=0 }).pop()||ns[ns.length-1];
+      $('piS').innerHTML=ns.map(function(n){ return '<option'+(n===def?' selected':'')+'>'+esc(n)+'</option>' }).join(''); $('piS').disabled=false; $('piS').onchange=ler; ler() };
+    $('piOk').onclick=async function(){ var b=this; b.disabled=true; var novos=rows.filter(function(x){ var d=A.get('seg_acoes',x.id); return !(d && d.editado) }), feitos=0;
+      try{ for(var i=0;i<novos.length;i+=20){ await Promise.all(novos.slice(i,i+20).map(function(x){ return A.put('seg_acoes', x.id, A.clean(x)) })); feitos=Math.min(novos.length,i+20); $('piM').textContent='A gravar… '+feitos+' de '+novos.length }
+        A.closeModal(); A.toast(feitos+' ações importadas da folha '+folha+'.') }
+      catch(err){ $('piM').textContent=err&&err.user? err.message : 'Não foi possível gravar ('+feitos+' gravadas).'; b.disabled=false } };
+  });
+}
+
+/* ======================= COMUNICADOS DE RISCO ======================= */
+function riscos(){ return A.list('seg_riscos') }
+function estadoR(r){ if(r.estado==='Aceite'){ var a=Seg.acoesDe(r.id); return a.length && a.every(function(x){ return x.estado==='Realizado' })? 'Fechado' : 'Em curso' } return r.estado||'Por validar' }
+function souResp(r){ return r.resp && (r.resp.uid===S.uid || (!r.resp.uid && temNome(r.resp.nome, eu()))) }
+var CAMPOS_RISCO=[{k:'maquina',l:'Máquina / Posto'},{k:'respArea',l:'Responsável (chefia da área)'},{k:'danos',l:'Podem ocorrer danos',opcoes:['Pessoais','Materiais','Pessoais e materiais']},
+  {k:'comunicante',l:'Comunicante: nome (pode estar em branco)'},{k:'dataRisco',l:'Data do risco'},{k:'dataComunicacao',l:'Data da comunicação'},{k:'posto',l:'Posto de trabalho'},
+  {k:'tipo',l:'Tipo de incidência',opcoes:Seg.TIPOS_RISCO},{k:'descricao',l:'Descrição do risco identificado'},{k:'acaoImediata',l:'Foi possível ação corretiva imediata',opcoes:['Sim','Não']},{k:'acaoImediataQual',l:'Em caso afirmativo, qual'}];
+function riscoForm(r, lido){
+  var edit=!!(r&&r.id), x=Object.assign({dataComunicacao:A.today(), comunicante:edit?'':eu()}, r||{}), duv=[];
+  if(lido && lido.campos){ CAMPOS_RISCO.forEach(function(c){ var o=lido.campos[c.k]; if(!o) return; if(o.duvida) duv.push(c.k);
+    if(c.k==='danos'){ var d=A.norm(o.valor); x.danosPessoais=/pesso/.test(d); x.danosMateriais=/materi/.test(d) }
+    else if(c.k==='tipo'){ var t=Seg.TIPOS_RISCO.filter(function(z){ return A.norm(z).slice(0,14)===A.norm(o.valor).slice(0,14) })[0]; x.tipo=t||''; if(!t && o.valor) duv.push('tipo') }
+    else x[c.k]=o.valor }) }
+  var foto=lido&&lido.img? lido.img.url : (x.foto||'');
+  A.openForm({title:edit?'Comunicado de risco '+(x.numero||''):'Novo comunicado de risco', values:x, noFocus:!!lido,
+    intro:(lido? (lido.erro? '<span style="color:var(--warn)">'+esc(lido.erro)+'</span>' : duv.length? '<span style="color:var(--warn)"><b>Confirme os campos a amarelo:</b> a letra não estava legível ou a leitura não é certa.</span>' : 'Lido da fotografia: confirme os campos antes de submeter.')+
+      (foto?'<br><a href="#" id="crFoto"><img src="'+foto+'" alt="Fotografia do formulário" style="max-width:100%;max-height:180px;margin-top:8px;border:1px solid var(--line);border-radius:8px"></a>':'') : 'Os mesmos campos do formulário em papel. O nome do comunicante pode ficar em branco (anónimo).'),
+    fields:[{k:'maquina',l:'Máquina / Posto',req:1},{k:'respArea',l:'Responsável (chefia da área)'},
+      {k:'danosPessoais',l:'Podem ocorrer danos pessoais',t:'check'},{k:'danosMateriais',l:'Podem ocorrer danos materiais',t:'check'},
+      {t:'sep',l:'Comunicante'},{k:'comunicante',l:'Nome (pode ficar em branco)'},{k:'posto',l:'Posto de trabalho'},{k:'dataRisco',l:'Data do risco',t:'date'},{k:'dataComunicacao',l:'Data da comunicação',t:'date',req:1},
+      {t:'sep',l:'Risco'},{k:'tipo',l:'Tipo de incidência',t:'select',o:Seg.TIPOS_RISCO,req:1,full:1},{k:'descricao',l:'Descrição do risco identificado',t:'textarea',req:1,rows:4},
+      {k:'acaoImediata',l:'Foi possível ação corretiva imediata?',t:'select',o:['Sim','Não']},{k:'acaoImediataQual',l:'Em caso afirmativo, qual?',t:'textarea',rows:2}],
+    after:function(box){ duv.forEach(function(k){ var el=$('f_'+(k==='danos'?'danosPessoais':k)); if(el){ var lb=el.closest('.fld'); lb.classList.add('duv'); var s=document.createElement('small'); s.textContent='Confirme: leitura duvidosa'; lb.appendChild(s) } });
+      if($('crFoto')) $('crFoto').onclick=function(e){ e.preventDefault(); var w=window.open(); if(w) w.document.write('<img src="'+foto+'" style="max-width:100%">') } },
+    del: edit && gestor()? function(){ return A.del('seg_riscos', x.id) } : null,
+    ok: edit? 'Guardar' : 'Submeter',
+    submit:async function(v){
+      if(edit) return A.put('seg_riscos', x.id, Object.assign({}, A.clean(x), v, {hist:hist(x,'Editou')}));
+      var o=Object.assign({numero:prox('seg_riscos','CR'), estado:'Por validar', origemPapel:!!lido}, v, {hist:hist({},lido?'Digitalizou o formulário em papel':'Submeteu')});
+      if(lido && lido.img) o.foto=await miniatura(lido.img.url);
+      var id=await A.add('seg_riscos', o); A.toast('Comunicado '+o.numero+' submetido: segue para validação do supervisor.');
+      if(supervisor() && id) setTimeout(function(){ var n=A.get('seg_riscos',id); if(n) validarForm(n) }, 400) } });
+}
+/* fotografia guardada pequena (fica no registo para comparar com o papel) */
+function miniatura(url){ return new Promise(function(res){ var im=new Image(); im.onload=function(){ var k=Math.min(1,900/Math.max(im.width,im.height)), c=document.createElement('canvas'); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext('2d').drawImage(im,0,0,c.width,c.height); res(c.toDataURL('image/jpeg',0.6)) }; im.onerror=function(){ res('') }; im.src=url }) }
+async function lerPapel(){
+  var r=await Seg.foto('Identificação e comunicação interna de riscos', CAMPOS_RISCO); if(!r) return;
+  A.closeModal(); riscoForm(null, r);
+}
+function pdfRisco(r){ Seg.gerar({titulo:r.numero, textos:Seg.doc.riscoTextos(r), rotulos:{maquina:'Máquina / Posto', posto:'Posto de trabalho', descricao:'Descrição do risco', acaoImediataQual:'Ação imediata'},
+  paginas:function(l,tr){ return [Seg.doc.risco(r,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro(r.numero+' - comunicado de risco'+(l==='pt'?'':' '+l.toUpperCase())) }}) }
+async function enviarRisco(r, para, cc, nota, contestado){
+  var p; try{ p=await Seg.pdf([Seg.doc.risco(r,'pt')], r.numero) }catch(e){ p=null }
+  var txt='Olá '+String(para.nome||'').split(' ')[0]+',\n\n'+(contestado? 'O comunicado de risco '+r.numero+' passou para si (contestado por '+contestado+').' : 'Foi-lhe atribuído o comunicado de risco '+r.numero+'.')+
+    '\n\nMáquina / posto: '+(r.maquina||'–')+'\nTipo: '+(r.tipo||'–')+'\nPrioridade: '+(r.prioridade||'–')+'\nDescrição: '+(r.descricao||'')+(nota?'\n\nNota: '+nota:'')+
+    '\n\nNo FLOW, aceite e proponha a ação e a semana de fim, ou conteste se não for consigo:\n'+link('risco-'+r.id)+'\n\n'+eu()+' · FLOW Graphicsleader';
+  var ok=await mail(para.email, cc, '[FLOW] Comunicado de risco '+r.numero+' · '+(r.maquina||''), txt, p? [{name:r.numero+' - comunicado de risco.pdf', mime:'application/pdf', b64:p.b64}] : []);
+  if(ok) A.toast('Email enviado a '+para.email+'.'); return ok;
+}
+function validarForm(r){
+  var us=users(), c=cfg();
+  A.openForm({title:'Validar '+r.numero, intro:'Confirme a classificação e escolha quem fica responsável. Ao validar, o FLOW envia o email com o PDF ao responsável (e cópia aos endereços abaixo).',
+    values:{prioridade:r.prioridade||'', area:r.area||'', areaComunicante:r.areaComunicante||'', funcao:r.funcao||'', numSup:r.numSup||'', resp:r.resp&&r.resp.uid||'', cc:(r.cc||[]).join(', ')||c.cc, enviar:true},
+    fields:[{k:'prioridade',l:'Prioridade',t:'select',o:PRIOR,req:1,help:'Probabilidade × consequência'},{k:'area',l:'Área afetada',t:'select',o:AREAS,req:1},
+      {k:'areaComunicante',l:'Área do comunicante',t:'select',o:AREAS},{k:'funcao',l:'Função do comunicante',t:'select',o:['Operador','Auxiliar']},{k:'numSup',l:'Numeração do supervisor',ph:'Ex.: PCV_32'},
+      {t:'sep',l:'Responsável'},{k:'resp',l:'Responsável pelas ações',t:'select',o:us.map(function(u){ return [u.id, nomeU(u)+' · '+u.email] }),req:1,full:1},
+      {k:'cc',l:'Cópia (cc)',full:1,help:'Endereços separados por vírgula'},{k:'nota',l:'Nota para o responsável',t:'textarea',rows:2},{k:'enviar',l:'Enviar o email com o PDF ao responsável',t:'check',full:1}],
+    ok:'Validar e enviar',
+    submit:async function(v){ var u=userDe(v.resp); if(!u) throw A.uerr('Escolha o responsável.');
+      var o=Object.assign({}, A.clean(r), {prioridade:v.prioridade, area:v.area, areaComunicante:v.areaComunicante, funcao:v.funcao, numSup:v.numSup, estado:'Atribuído',
+        resp:{uid:u.id, nome:nomeU(u), email:u.email}, cc:lista(v.cc), validacao:{uid:S.uid||'', nome:eu(), em:A.nowIso()}, hist:hist(r,'Validou e atribuiu a '+nomeU(u), v.nota)});
+      await A.put('seg_riscos', r.id, o);
+      if(v.enviar) enviarRisco(Object.assign({id:r.id},o), o.resp, o.cc, v.nota) } });
+}
+function aceitarForm(r){
+  A.openForm({title:'Aceitar '+r.numero, intro:'Proponha a ação e a semana em que fica feita. Entra no PDCA de segurança; o sino avisa quando o prazo se aproxima e fica a vermelho se passar.',
+    values:{acao:'', responsavel:eu(), dataInicio:A.today(), semanaFim:semanaDe(somaDias(A.today(),14))},
+    fields:[{k:'acao',l:'Ação proposta',t:'textarea',req:1,rows:3,ph:'O que vai ser feito para eliminar ou reduzir o risco'},{k:'responsavel',l:'Responsável de realização',req:1,list:'segUsers'},
+      {k:'dataInicio',l:'Data de início',t:'date',req:1},{k:'semanaFim',l:'Semana de fim',t:'week',req:1},{k:'custo',l:'Custo previsto (€)',t:'number'},{k:'obs',l:'Observações',t:'textarea',rows:2}],
+    after:function(box){ var dl=document.createElement('datalist'); dl.id='segUsers'; dl.innerHTML=users().map(function(u){ return '<option value="'+esc(nomeU(u))+'">' }).join(''); box.appendChild(dl) },
+    ok:'Aceitar',
+    submit:async function(v){
+      await A.add('seg_acoes',{origem:'Comunicado de risco', ref:r.id, refNum:r.numero, area:r.area||'', maquina:r.maquina||'', posto:r.funcao||'', colaborador:r.comunicante||'', areaComunicante:r.areaComunicante||'',
+        prioridade:r.prioridade||'', numSup:r.numSup||'', acao:v.acao, dataInicio:v.dataInicio, responsavel:v.responsavel, respUids:uidsDe(v.responsavel).concat(S.uid?[S.uid]:[]).filter(function(x,i,a){ return a.indexOf(x)===i }),
+        estado:'Em curso', dataFim:dataDaSemana(v.semanaFim), custo:v.custo, obs:v.obs||''});
+      await A.put('seg_riscos', r.id, Object.assign({}, A.clean(r), {estado:'Aceite', aceiteEm:A.nowIso(), hist:hist(r,'Aceitou e propôs a ação', v.acao)})) } });
+}
+function contestarForm(r){
+  A.openForm({title:'Contestar '+r.numero, intro:'Se este comunicado não é consigo, passe-o à pessoa certa. Ela recebe o email e fica responsável; o supervisor que validou fica em cópia.',
+    fields:[{k:'novo',l:'Passar para',t:'select',o:users().filter(function(u){ return u.id!==S.uid }).map(function(u){ return [u.id, nomeU(u)+' · '+u.email] }),req:1,full:1},{k:'motivo',l:'Motivo',t:'textarea',req:1,rows:2}],
+    ok:'Passar',
+    submit:async function(v){ var u=userDe(v.novo); if(!u) throw A.uerr('Escolha a pessoa.');
+      var de=(r.resp&&r.resp.nome)||eu(), o=Object.assign({}, A.clean(r), {resp:{uid:u.id, nome:nomeU(u), email:u.email}, hist:hist(r,'Contestou e passou a '+nomeU(u), v.motivo)});
+      await A.put('seg_riscos', r.id, o);
+      var val=r.validacao&&userDe(r.validacao.uid); enviarRisco(Object.assign({id:r.id},o), o.resp, (r.cc||[]).concat(val&&val.email?[val.email]:[]), v.motivo, de) } });
+}
+function riscoDetalhe(id){
+  var r=A.get('seg_riscos',id); if(!r){ A.toast('Comunicado não encontrado.'); return }
+  var e=estadoR(r), acs=Seg.acoesDe(r.id), row=function(l,v){ return v==null||v===''? '' : '<div><dt>'+esc(l)+'</dt><dd>'+v+'</dd></div>' };
+  var bts='<button class="btn" id="rdX">Fechar</button><button class="btn" id="rdPdf">PDF</button>';
+  if(e==='Por validar' && supervisor()) bts+='<button class="btn" id="rdEd">Editar</button><button class="btn primary" id="rdVal">Validar e atribuir</button>';
+  else if(e==='Atribuído' && souResp(r)) bts+='<button class="btn" id="rdCont">Contestar</button><button class="btn primary" id="rdAc">Aceitar e propor ação</button>';
+  else if(e==='Atribuído' && supervisor()) bts+='<button class="btn" id="rdCont">Mudar responsável</button><button class="btn" id="rdRe">Reenviar email</button>';
+  if((e==='Em curso'||e==='Fechado') && (souResp(r)||supervisor())) bts+='<button class="btn" id="rdMais">+ Ação</button>';
+  if(gestor() && e!=='Por validar') bts+='<button class="btn" id="rdEd">Editar</button>';
+  A.showModal('<h2><span class="mono">'+esc(r.numero)+'</span> '+pillEstado(e)+' '+pillPrio(r.prioridade)+'</h2>'+
+    '<dl class="detail">'+row('Máquina / posto',esc(r.maquina))+row('Posto de trabalho',esc(r.posto))+row('Comunicante',esc(r.comunicante||'(anónimo)'))+row('Data do risco',r.dataRisco&&fdate(r.dataRisco))+row('Comunicado a',fdate(r.dataComunicacao))+
+      row('Danos',[r.danosPessoais?'Pessoais':'',r.danosMateriais?'Materiais':''].filter(Boolean).join(' e '))+row('Tipo',esc(r.tipo))+row('Área afetada',esc(r.area))+row('Responsável',r.resp?esc(r.resp.nome)+' <span class="small muted">'+esc(r.resp.email||'')+'</span>':'')+
+      '<div class="full"><dt>Descrição</dt><dd>'+esc(r.descricao)+'</dd></div>'+(r.acaoImediata?'<div class="full"><dt>Ação imediata</dt><dd>'+esc(r.acaoImediata)+(r.acaoImediataQual?' — '+esc(r.acaoImediataQual):'')+'</dd></div>':'')+'</dl>'+
+    (acs.length? '<h3 style="margin:10px 0 4px">Ações no PDCA</h3>'+acs.map(function(a){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(a.acao)+' <span class="muted">· '+esc(a.responsavel||'')+'</span></span><span class="mono">'+semCurta(a.dataFim)+'</span>'+pillEstado(atrasada(a)?'Atrasada':a.estado)+'</div>' }).join('') : '')+
+    (r.foto?'<details style="margin-top:8px"><summary class="small">Fotografia do formulário em papel</summary><img src="'+r.foto+'" alt="" style="max-width:100%;border:1px solid var(--line);border-radius:8px;margin-top:6px"></details>':'')+
+    '<details style="margin-top:8px"><summary class="small">Histórico ('+(r.hist||[]).length+')</summary>'+(r.hist||[]).map(function(h){ return '<div class="small" style="padding:3px 0"><span class="mono muted">'+esc(String(h.em).slice(0,16).replace('T',' '))+'</span> <b>'+esc(h.nome||'')+'</b> '+esc(h.acao)+(h.nota?' — <i>'+esc(h.nota)+'</i>':'')+'</div>' }).join('')+'</details>'+
+    '<div class="foot">'+bts+'</div>',
+    function(){ $('rdX').onclick=A.closeModal; $('rdPdf').onclick=function(){ pdfRisco(r) };
+      if($('rdVal')) $('rdVal').onclick=function(){ validarForm(r) }; if($('rdAc')) $('rdAc').onclick=function(){ aceitarForm(r) }; if($('rdCont')) $('rdCont').onclick=function(){ contestarForm(r) };
+      if($('rdEd')) $('rdEd').onclick=function(){ riscoForm(r) };
+      if($('rdRe')) $('rdRe').onclick=async function(){ this.disabled=true; await enviarRisco(r, r.resp, r.cc||[], 'Reenvio') };
+      if($('rdMais')) $('rdMais').onclick=function(){ acaoForm(null,{origem:'Comunicado de risco', ref:r.id, refNum:r.numero, area:r.area, maquina:r.maquina, colaborador:r.comunicante, prioridade:r.prioridade, numSup:r.numSup, responsavel:(r.resp&&r.resp.nome)||eu()}) } });
+}
+function riscosHtml(){
+  var t=A.tab('seg_r','todos'), q=A.norm(F('rQ','')), todos=riscos();
+  var porVal=todos.filter(function(r){ return estadoR(r)==='Por validar' }), meus=todos.filter(function(r){ return estadoR(r)==='Atribuído' && souResp(r) });
+  var rows=todos.filter(function(r){ var e=estadoR(r); if(t==='validar' && e!=='Por validar') return false; if(t==='meus' && !souResp(r)) return false; if(t==='curso' && e!=='Em curso' && e!=='Atribuído') return false;
+      return !q || A.norm([r.numero,r.maquina,r.posto,r.descricao,r.comunicante,r.resp&&r.resp.nome,r.numSup].join(' ')).indexOf(q)>=0 }).sort(A.by('numero',-1));
+  return A.head({c:C,mod:MOD,title:'Comunicados de risco',p:'O operador preenche (na app ou em papel); o supervisor valida e escolhe o responsável; o responsável aceita e propõe a ação, que segue no PDCA.',
+      acts:'<button class="btn" id="crPapel">Ler formulário em papel</button><button class="btn primary" id="crNew">+ Novo comunicado</button>'+(gestor()?'<button class="btn" id="segCfg">Configurar</button>':'')})+
+    A.kpis([{v:porVal.length,l:'Por validar',cls:porVal.length?'warn':''},{v:todos.filter(function(r){ return estadoR(r)==='Atribuído' }).length,l:'À espera do responsável'},{v:meus.length,l:'Atribuídos a mim',cls:meus.length?'bad':''},
+      {v:todos.filter(function(r){ return estadoR(r)==='Em curso' }).length,l:'Com ações em curso'},{v:todos.filter(function(r){ return estadoR(r)==='Fechado' && String(r.dataComunicacao||'').slice(0,4)===A.today().slice(0,4) }).length,l:'Fechados este ano'}])+
+    A.tabs('seg_r',[['todos','Todos'],['validar','Por validar ('+porVal.length+')'],['meus','Atribuídos a mim ('+meus.length+')'],['curso','Em curso']],t)+
+    '<div class="filters"><input type="search" data-sf="rQ" placeholder="Procurar n.º, máquina, descrição, pessoa…" value="'+esc(F('rQ',''))+'"></div>'+
+    A.table(rows,[{l:'N.º',v:function(r){ return '<b class="mono">'+esc(r.numero)+'</b>'+(r.origemPapel?' <span class="pill mute" title="Digitalizado do papel">papel</span>':'') }},{l:'Data',v:function(r){ return '<span class="mono small">'+fdate(r.dataComunicacao)+'</span>' }},
+      {l:'Máquina / posto',v:function(r){ return esc(r.maquina||'–') }},{l:'Risco',v:function(r){ return '<span class="small">'+esc(String(r.descricao||'').slice(0,110))+'</span>' }},
+      {l:'Comunicante',v:function(r){ return esc(r.comunicante||'(anónimo)') }},{l:'Prioridade',v:function(r){ return pillPrio(r.prioridade) }},{l:'Responsável',v:function(r){ return esc(r.resp&&r.resp.nome||'–') }},
+      {l:'Estado',v:function(r){ var a=Seg.acoesDe(r.id), at=a.filter(atrasada).length; return pillEstado(estadoR(r))+(at?' <span class="pill bad">'+at+' atrasada'+(at>1?'s':'')+'</span>':'') }}],
+      {click:1,max:500,empty:'Ainda sem comunicados. Use “+ Novo comunicado” ou “Ler formulário em papel”.'});
+}
+function riscosBind(r){ bindF(r);
+  A.bindRows(r, riscoDetalhe);
+  $('crNew').onclick=function(){ riscoForm(null) }; $('crPapel').onclick=lerPapel;
+  if($('segCfg')) $('segCfg').onclick=cfgForm;
+}
+A.register('riscos',{html:riscosHtml, bind:riscosBind});
+A.registerPrefix('risco-',{html:riscosHtml, bind:function(r){ riscosBind(r); var id=A.routeArg(); if(S._rAberto!==id && A.get('seg_riscos',id)){ S._rAberto=id; setTimeout(function(){ riscoDetalhe(id) },50) } }});
+
+/* ======================= ACIDENTES ======================= */
+function acidentes(){ return A.list('seg_acidentes') }
+function prazoInv(a){ return a.prazoInv || (a.data? somaDias(a.data,5) : '') }
+function estadoInv(a){ if(a.invEm) return 'Feita'; var p=prazoInv(a); return p && p<A.today()? 'Atrasada' : 'Por fazer' }
+function acidForm(a){
+  var edit=!!(a&&a.id), x=Object.assign({data:A.today(), mando:eu(), fotos:'Não', baixa:'Sem baixa', assistencia:'Primeiros socorros na empresa'}, a||{});
+  A.openForm({title:edit?'Acidente '+x.numero:'Reportar acidente', intro:edit?'':'Só os factos. O FLOW gera o parte interno do grupo (ES / PT / EN / FR) e conta 5 dias para a investigação.',
+    values:x,
+    fields:[{k:'data',l:'Data',t:'date',req:1},{k:'hora',l:'Hora do acidente',ph:'Ex.: 17h30',req:1},
+      {k:'nome',l:'Nome da pessoa acidentada',req:1,list:'segOps'},{k:'empresa',l:'Empresa (se for de ETT)',ph:'Ex.: Randstad'},
+      {k:'posto',l:'Posto de trabalho / setor',req:1},{k:'mando',l:'Chefia da pessoa acidentada',req:1},
+      {k:'assistencia',l:'Local da assistência',t:'select',o:ASSIST,req:1},{k:'baixa',l:'Baixa médica',t:'select',o:['Sem baixa','Com baixa'],req:1},
+      {k:'diasBaixa',l:'Dias de baixa (até agora)',t:'number'},{k:'regresso',l:'Data de regresso',t:'date'},
+      {k:'fotos',l:'Fotografias da zona / máquina / materiais',t:'select',o:['Sim','Não']},{k:'testemunhas',l:'Testemunhas',ph:'Nomes, ou em branco se não houve'},
+      {k:'descricao',l:'Descrição do ocorrido (só factos, sem opiniões)',t:'textarea',req:1,rows:5}],
+    after:function(box){ var dl=document.createElement('datalist'); dl.id='segOps'; dl.innerHTML=A.operadores().map(function(o){ return '<option value="'+esc(o.nome)+'">' }).join(''); box.appendChild(dl) },
+    del: edit && gestor()? function(){ return A.del('seg_acidentes', x.id) } : null,
+    ok: edit? 'Guardar' : 'Registar',
+    submit:async function(v){
+      if(edit) return A.put('seg_acidentes', x.id, Object.assign({}, A.clean(x), v, {prazoInv:somaDias(v.data,5)}));
+      var o=Object.assign({numero:prox('seg_acidentes','AT'), prazoInv:somaDias(v.data,5), enviarA:cfg().enviarA}, v);
+      var id=await A.add('seg_acidentes', o); setTimeout(function(){ if(id) acidDetalhe(id) },400) } });
+}
+function notificar(a){
+  var env=(a.enviarA&&a.enviarA.length? a.enviarA : cfg().enviarA).filter(function(e){ return e[1] }), para=env.map(function(e){ return e[1] });
+  if(!para.length){ A.toast('Configure primeiro a lista "Enviar a" (botão Configurar).'); return }
+  A.showModal('<h2>Enviar a notificação · '+esc(a.numero)+'</h2><p class="muted" style="margin:-6px 0 0">Vai o parte interno de notificação em espanhol (modelo do grupo), em PDF, para:</p><p class="small mono">'+para.map(esc).join('<br>')+'</p>'+
+    '<label class="fld">Cópia (cc)<input id="anCc" value="'+esc(cfg().ccAcid||'')+'"></label><div class="foot"><button class="btn" id="anX">Cancelar</button><button class="btn primary" id="anOk">Enviar</button></div>',
+    function(){ $('anX').onclick=A.closeModal; $('anOk').onclick=async function(){ this.disabled=true; this.textContent='A enviar…';
+      var tr=null; try{ tr=(await Seg.traduzir(Seg.doc.notificacaoTextos(a),'es')).tr }catch(e){}
+      var p; try{ p=await Seg.pdf([Seg.doc.notificacao(a,'es',tr)], a.numero) }catch(e){ A.toast('Não foi possível gerar o PDF.'); this.disabled=false; return }
+      var ok=await mail(para, $('anCc').value, 'Notificación de accidente · Graphicsleader · '+fdate(a.data)+' '+(a.hora||''), 'Adjunto el parte interno de notificación de accidente ('+a.numero+').\n\nPlanta: Hinojosa Packaging Graphicsleader\nFecha: '+fdate(a.data)+' '+(a.hora||'')+'\n\n'+eu(), [{name:a.numero+' - Parte interno de notificacion.pdf', mime:'application/pdf', b64:p.b64}]);
+      if(ok){ await A.put('seg_acidentes', a.id, Object.assign({}, A.clean(a), {notificadoEm:A.nowIso(), notificadoPor:eu()})); A.closeModal(); A.toast('Notificação enviada.') } else { this.disabled=false; this.textContent='Enviar' } } });
+}
+/* sugestão de medidas: Claude (Apps Script v5) ou, sem ele, regras simples pelas palavras do relato */
+var REGRAS=[[/x-?ato|estilete|navalha|lamina/,['Substituir o x-ato por faca de segurança com lâmina retrátil','Rever a instrução de trabalho do corte manual e formar a equipa','Garantir luvas anticorte no posto']],
+  [/ental|centra|aperta|prens|esmag/,['Rever a consignação / bloqueio de energias para intervenções na máquina (LOTO)','Colocar o rearme da segurança em local visível para quem intervém','Formar os operadores na intervenção com a máquina parada e consignada']],
+  [/empilhad|porta.?palete|stacker/,['Rever a circulação e a sinalização das zonas de empilhadores','Verificar o cumprimento do cinto e da velocidade','Formação de reciclagem de condução']],
+  [/queda|escorreg|trope|escada/,['Corrigir o piso / acesso e sinalizar o desnível','Rever a arrumação e limpeza da zona','Verificar o calçado de segurança']],
+  [/quimic|tinta|solvente|verniz|olho/,['Rever a ficha de segurança do produto e o EPI obrigatório','Garantir lava-olhos e bacias de retenção na zona','Formar a equipa no manuseamento do produto']],
+  [/costas|lombar|peso|carga|levant/,['Avaliar a movimentação manual de cargas no posto','Introduzir meios mecânicos de elevação','Formação em movimentação manual de cargas']]];
+function sugerirLocal(a){ var t=A.norm([a.descricao,a.posto,(a.inv||{}).factos].join(' ')), m=[]; REGRAS.forEach(function(r){ if(r[0].test(t)) m=m.concat(r[1]) });
+  if(!m.length) m=['Analisar o posto com o supervisor e o trabalhador e rever a avaliação de riscos','Rever a instrução de trabalho da tarefa','Partilhar o acidente na reunião de turno (Safety Talk)'];
+  return {causas:[], medidas:m.slice(0,4).map(function(d,k){ return {descricao:d, prazoDias:k?30:14} })} }
+function invForm(a){
+  var i=Object.assign({factos:a.descricao||'', realizado:a.mando||eu(), medidas:[]}, a.inv||{}), so=!supervisor();
+  var linhaM=function(x,k){ return '<div class="sg-m" data-m="'+k+'"><textarea rows="2" data-mk="descricao" placeholder="Medida">'+esc(x.descricao||'')+'</textarea><input data-mk="responsavel" list="segUsers" placeholder="Responsável" value="'+esc(x.responsavel||'')+'">'+
+    '<input type="date" data-mk="prazo" value="'+esc(x.prazo||'')+'"><input data-mk="verificacao" placeholder="Verificação" value="'+esc(x.verificacao||'')+'"><button type="button" class="btn sm ghost" data-mdel="'+k+'" title="Tirar">×</button></div>' };
+  var o3=function(id,l,opts,v){ return '<label class="fld">'+esc(l)+'<select id="'+id+'"><option value="">—</option>'+opts.map(function(x){ return '<option'+(x===v?' selected':'')+'>'+esc(x)+'</option>' }).join('')+'</select></label>' };
+  var tf=function(id,l,v,rows){ return '<label class="fld'+(rows?' full':'')+'">'+esc(l)+(rows?'<textarea id="'+id+'" rows="'+rows+'">'+esc(v||'')+'</textarea>':'<input id="'+id+'" value="'+esc(v||'')+'">')+'</label>' };
+  A.showModal('<h2>Investigação · <span class="mono">'+esc(a.numero)+'</span></h2><p class="muted" style="margin:-6px 0 0">'+esc(a.nome)+' · '+fdate(a.data)+' '+esc(a.hora||'')+' · prazo '+fdate(prazoInv(a))+'. Os dados do acidente já vêm preenchidos; as medidas sugeridas revêem-se antes de guardar.</p>'+
+    '<div class="form">'+tf('iv_dni','Documento de identificação',i.dni)+tf('iv_formacao','Formação recebida associada ao posto',i.formacao)+
+      o3('iv_danos','Avaliação de danos',['Leve','Grave','Muito grave','Mortal'],i.danos)+o3('iv_potencial','Potencial lesivo',['Leve','Grave','Muito grave'],i.potencial)+
+      o3('iv_repeticao','Possibilidade de repetição',['Baixa','Média','Alta'],i.repeticao)+o3('iv_recorrencia','Recorrência da causa',['Acidente prévio','Comunicado de risco','Não recorrente'],i.recorrencia)+
+      o3('iv_revisao','Rever a avaliação de riscos?',['Sim','Não'],i.revisao)+tf('iv_corpo','Parte do corpo',i.corpo)+tf('iv_lesao','Descrição da lesão',i.lesao)+tf('iv_peca','Peça ou equipamento danificado',i.peca)+
+      tf('iv_factos','Forma como se produziu (descrição dos factos)',i.factos,5)+tf('iv_causas','Causas',i.causas,3)+
+      tf('iv_realizado','Realizado por',i.realizado)+tf('iv_revisto1','Revisto · chefe de produção',i.revisto1)+tf('iv_revisto2','Revisto · coordenador de segurança',i.revisto2)+'</div>'+
+    '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Medidas corretoras <button type="button" class="btn sm" id="ivSug">Sugerir medidas</button><button type="button" class="btn sm ghost" id="ivAdd">+ Medida</button></h3>'+
+    '<p class="small muted" id="ivSt" style="margin:0 0 4px">Cada medida com responsável entra no PDCA e a pessoa é avisada no sino.</p><div id="ivM">'+(i.medidas||[]).map(linhaM).join('')+'</div>'+
+    '<label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="ivMail" checked> Avisar os responsáveis por email</label>'+
+    '<div class="foot"><button class="btn" id="ivX">Cancelar</button>'+(so?'':'<button class="btn primary" id="ivOk">Guardar investigação</button>')+'</div>',
+  function(box){
+    var dl=document.createElement('datalist'); dl.id='segUsers'; dl.innerHTML=users().map(function(u){ return '<option value="'+esc(nomeU(u))+'">' }).join(''); box.appendChild(dl);
+    var ms=function(){ return Array.prototype.map.call(box.querySelectorAll('.sg-m'),function(d){ var o={}; d.querySelectorAll('[data-mk]').forEach(function(el){ o[el.dataset.mk]=el.value.trim() }); return o }).filter(function(m){ return m.descricao }) };
+    var desenhar=function(l){ $('ivM').innerHTML=l.map(linhaM).join(''); box.querySelectorAll('[data-mdel]').forEach(function(b){ b.onclick=function(){ var l2=ms(); l2.splice(+b.dataset.mdel,1); desenhar(l2) } }) };
+    desenhar(i.medidas||[]);
+    $('ivX').onclick=A.closeModal; $('ivAdd').onclick=function(){ desenhar(ms().concat([{prazo:somaDias(A.today(),30)}])) };
+    var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); return o };
+    $('ivSug').onclick=async function(){ var b=this; b.disabled=true; $('ivSt').textContent='A preparar sugestões…'; var cur=ler(), s=null, aviso='';
+      var caso={posto:a.posto, descricao:a.descricao, factos:cur.factos, lesao:cur.lesao, parteCorpo:cur.corpo, assistencia:a.assistencia, baixa:a.baixa,
+        anteriores:acidentes().filter(function(x){ return x.id!==a.id && x.inv }).slice(-5).map(function(x){ return {posto:x.posto, descricao:String(x.descricao||'').slice(0,300), medidas:(x.inv.medidas||[]).map(function(m){ return m.descricao })} })};
+      if(A.mail&&A.mail.ok&&A.mail.ok()){ try{ s=await A.mail.acoes(caso) }catch(e){ aviso='Claude indisponível ('+(e&&e.message||e)+'): sugestões pelas palavras do relato. ' } } else aviso='Apps Script por configurar: sugestões pelas palavras do relato. ';
+      if(!s) s=sugerirLocal(Object.assign({},a,{inv:cur}));
+      if(s.causas && s.causas.length && !$('iv_causas').value.trim()) $('iv_causas').value=s.causas.map(function(c){ return '- '+c }).join('\n');
+      desenhar(cur.medidas.concat((s.medidas||[]).map(function(m){ return {descricao:m.descricao+(m.tipo?' ('+m.tipo+')':''), prazo:somaDias(A.today(), Math.max(3, Math.min(120, m.prazoDias||30)))} })));
+      $('ivSt').textContent=aviso+'Sugestões acrescentadas: reveja, escolha o responsável de cada uma e guarde.'; b.disabled=false };
+    if($('ivOk')) $('ivOk').onclick=async function(){ var b=this, inv=ler(); b.disabled=true;
+      try{
+        var orig=a.baixa==='Com baixa'?'Acidente com baixa':'Acidente sem baixa', avisar=[];
+        await A.put('seg_acidentes', a.id, Object.assign({}, A.clean(a), {inv:inv, invEm:a.invEm||A.nowIso(), invPor:eu()}));
+        /* medidas → PDCA (uma ação por medida, id fixo: guardar de novo atualiza em vez de duplicar) */
+        for(var k=0;k<inv.medidas.length;k++){ var m=inv.medidas[k], id=A.idKey('at_'+a.id+'_'+k), ant=A.get('seg_acoes',id), uids=uidsDe(m.responsavel);
+          if(!ant || ant.responsavel!==m.responsavel) avisar=avisar.concat(uids);
+          await A.put('seg_acoes', id, Object.assign({}, ant? A.clean(ant) : {estado:'Em curso', dataInicio:A.today()}, {origem:orig, ref:a.id, refNum:a.numero, area:'', maquina:a.posto||'', colaborador:a.nome||'',
+            acao:m.descricao, responsavel:m.responsavel||'', respUids:uids, dataFim:m.prazo||'', verificacao:m.verificacao||'', prioridade:(ant&&ant.prioridade)||'Importante'})) }
+        var sobra=Seg.acoesDe(a.id).filter(function(x){ var mm=/_(\d+)$/.exec(x.id); return mm && +mm[1]>=inv.medidas.length && /^at_/.test(x.id) });
+        for(var j=0;j<sobra.length;j++) await A.del('seg_acoes', sobra[j].id);
+        if($('ivMail').checked && avisar.length){ var em=avisar.filter(function(x,n,l){ return l.indexOf(x)===n }).map(userDe).filter(function(u){ return u&&u.email }).map(function(u){ return u.email });
+          if(em.length) mail(em, '', '[FLOW] Ações de segurança atribuídas · '+a.numero, 'Olá,\n\nNa investigação do acidente '+a.numero+' ('+fdate(a.data)+') ficaram ações de segurança a seu cargo:\n\n'+inv.medidas.filter(function(m){ return m.responsavel }).map(function(m){ return '- '+m.descricao+' · '+m.responsavel+' · prazo '+fdate(m.prazo) }).join('\n')+'\n\nAcompanhe no PDCA de segurança do FLOW:\n'+link('pdca')+'\n\n'+eu(), []) }
+        A.closeModal(); A.toast('Investigação guardada: '+inv.medidas.length+' medidas no PDCA.') }
+      catch(e){ A.toast(err(e)); b.disabled=false } };
+  });
+}
+function acidDetalhe(id){
+  var a=A.get('seg_acidentes',id); if(!a){ A.toast('Acidente não encontrado.'); return }
+  var ei=estadoInv(a), acs=Seg.acoesDe(a.id), row=function(l,v){ return v==null||v===''? '' : '<div><dt>'+esc(l)+'</dt><dd>'+v+'</dd></div>' };
+  A.showModal('<h2><span class="mono">'+esc(a.numero)+'</span> '+(a.baixa==='Com baixa'?'<span class="pill bad">Com baixa</span>':'<span class="pill warn">Sem baixa</span>')+' '+pillEstado(ei==='Feita'?'Realizado':ei==='Atrasada'?'Atrasada':'Pendente').replace(/>[^<]+</,'>Investigação '+ei.toLowerCase()+'<')+'</h2>'+
+    '<dl class="detail">'+row('Acidentado',esc((a.empresa?a.empresa+' – ':'')+a.nome))+row('Data',fdate(a.data)+' '+esc(a.hora||''))+row('Posto',esc(a.posto))+row('Chefia',esc(a.mando))+row('Assistência',esc(a.assistencia))+
+      row('Dias de baixa',a.diasBaixa!=null?fmt(a.diasBaixa,0):'')+row('Notificação ao grupo',a.notificadoEm?'Enviada '+fdate(a.notificadoEm)+' por '+esc(a.notificadoPor||''):'<span style="color:var(--warn)">Por enviar (prazo: 4 horas)</span>')+
+      row('Investigação',a.invEm?'Feita '+fdate(a.invEm)+' por '+esc(a.invPor||''):'Prazo '+fdate(prazoInv(a)))+'<div class="full"><dt>Descrição</dt><dd>'+esc(a.descricao)+'</dd></div></dl>'+
+    (acs.length? '<h3 style="margin:10px 0 4px">Medidas no PDCA</h3>'+acs.map(function(x){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(x.acao)+' <span class="muted">· '+esc(x.responsavel||'')+'</span></span><span class="mono">'+semCurta(x.dataFim)+'</span>'+pillEstado(atrasada(x)?'Atrasada':x.estado)+'</div>' }).join('') : '')+
+    '<div class="foot"><button class="btn" id="adX">Fechar</button>'+(supervisor()?'<button class="btn" id="adEd">Editar</button>':'')+'<button class="btn" id="adN">PDF notificação</button>'+(supervisor()?'<button class="btn" id="adEnv">Enviar notificação ao grupo</button>':'')+
+      (a.inv?'<button class="btn" id="adIp">PDF investigação</button>':'')+(supervisor()?'<button class="btn primary" id="adInv">'+(a.inv?'Abrir investigação':'Fazer investigação')+'</button>':'')+'</div>',
+  function(){ $('adX').onclick=A.closeModal; if($('adEd')) $('adEd').onclick=function(){ acidForm(a) };
+    $('adN').onclick=function(){ Seg.gerar({titulo:a.numero+' · notificação', textos:Seg.doc.notificacaoTextos(a), rotulos:{posto:'Posto de trabalho',testemunhas:'Testemunhas',descricao:'Descrição do ocorrido'},
+      paginas:function(l,tr){ return [Seg.doc.notificacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro((a.empresa?a.empresa+' - ':'')+a.nome+' AT '+fdate(a.data).replace(/\//g,'-')+' notificacao '+l.toUpperCase()) }}) };
+    if($('adEnv')) $('adEnv').onclick=function(){ notificar(a) };
+    if($('adIp')) $('adIp').onclick=function(){ Seg.gerar({titulo:a.numero+' · investigação', textos:Seg.doc.investigacaoTextos(a), rotulos:{posto:'Setor',formacao:'Formação',corpo:'Parte do corpo',lesao:'Lesão',peca:'Peça danificada',factos:'Descrição dos factos',causas:'Causas'},
+      paginas:function(l,tr){ return [Seg.doc.investigacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro('Investigacion de accidentes - '+a.nome+' '+l.toUpperCase()) }}) };
+    if($('adInv')) $('adInv').onclick=function(){ invForm(a) } });
+}
+function indicadores(){
+  var L=acidentes(), anos=Array.from(new Set(L.map(function(a){ return String(a.data||'').slice(0,4) }).filter(Boolean))).sort().reverse(), h=cfg().horas;
+  if(!anos.length) return '<div class="panel empty">Ainda sem acidentes registados.</div>';
+  var lin=anos.map(function(y){ var x=L.filter(function(a){ return String(a.data).slice(0,4)===y }), cb=x.filter(function(a){ return a.baixa==='Com baixa' }), dias=x.reduce(function(s,a){ return s+(+a.diasBaixa||0) },0), hr=+h[y]||0;
+    return {id:y, ano:y, n:x.length, cb:cb.length, sb:x.length-cb.length, dias:dias, if_:hr? cb.length*1e6/hr : null, ig:hr? dias*1e3/hr : null, inv:x.filter(function(a){ return a.invEm }).length} });
+  var ano=A.today().slice(0,4), meses=[0,1,2,3,4,5,6,7,8,9,10,11].map(function(m){ var k=ano+'-'+('0'+(m+1)).slice(-2), x=L.filter(function(a){ return String(a.data).slice(0,7)===k }); return {id:k, mes:k, cb:x.filter(function(a){ return a.baixa==='Com baixa' }).length, sb:x.filter(function(a){ return a.baixa!=='Com baixa' }).length} });
+  var porPosto={}; L.filter(function(a){ return String(a.data).slice(0,4)===ano }).forEach(function(a){ var k=a.posto||'–'; porPosto[k]=(porPosto[k]||0)+1 });
+  return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Por ano</h2><span class="small muted">IF = acidentes com baixa × 1 000 000 ÷ horas trabalhadas · IG = dias perdidos × 1 000 ÷ horas trabalhadas'+(gestor()?' · horas em “Configurar”':'')+'</span></div>'+
+      A.table(lin,[{l:'Ano',v:function(r){ return '<b>'+r.ano+'</b>' }},{l:'Acidentes',n:1,v:function(r){ return r.n }},{l:'Com baixa',n:1,v:function(r){ return r.cb }},{l:'Sem baixa',n:1,v:function(r){ return r.sb }},{l:'Dias perdidos',n:1,v:function(r){ return fmt(r.dias,0) }},
+        {l:'IF',n:1,v:function(r){ return r.if_==null?'–':fmt(r.if_,1) }},{l:'IG',n:1,v:function(r){ return r.ig==null?'–':fmt(r.ig,2) }},{l:'Investigados',n:1,v:function(r){ return r.inv+' de '+r.n }}])+'</div>'+
+    '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+ano+' por mês</h2></div>'+A.table(meses,[{l:'Mês',v:function(r){ return '<span class="mono">'+r.mes+'</span>' }},{l:'Com baixa',n:1,v:function(r){ return r.cb||'–' }},{l:'Sem baixa',n:1,v:function(r){ return r.sb||'–' }}])+'</div>'+
+    '<div class="panel"><div class="ph"><h2>'+ano+' por posto</h2></div>'+A.table(Object.keys(porPosto).sort(function(a,b){ return porPosto[b]-porPosto[a] }).map(function(k){ return {id:k, p:k, n:porPosto[k]} }),[{l:'Posto',v:function(r){ return esc(r.p) }},{l:'Acidentes',n:1,v:function(r){ return r.n }}],{empty:'Sem acidentes este ano.'})+'</div>';
+}
+function acidHtml(){
+  var head=A.head({c:C,mod:MOD,title:'Acidentes de trabalho',p:'Reportar o acidente (parte interno do grupo, 4 horas), investigar em 5 dias com medidas sugeridas, seguir as medidas no PDCA e acompanhar os indicadores.',
+    acts:veAcidentes()? (gestor()?'<button class="btn" id="segCfg">Configurar</button>':'')+(supervisor()?'<button class="btn primary" id="atNew">+ Reportar acidente</button>':'') : ''});
+  if(!veAcidentes()) return head+'<div class="panel empty">Os acidentes têm dados de saúde: só os supervisores e a equipa de Segurança os veem. Para reportar um acidente, fale com o seu supervisor.</div>';
+  var t=A.tab('seg_a','reg'), L=acidentes(), ano=A.today().slice(0,4), x=L.filter(function(a){ return String(a.data).slice(0,4)===ano }), cb=x.filter(function(a){ return a.baixa==='Com baixa' });
+  var ult=L.filter(function(a){ return a.baixa==='Com baixa' }).map(function(a){ return a.data }).sort().pop(), dias=ult? A.days(ult) : null;
+  var porInv=L.filter(function(a){ return !a.invEm }), atr=porInv.filter(function(a){ return estadoInv(a)==='Atrasada' });
+  var acA=acoes().filter(function(a){ return /^Acidente/.test(a.origem||'') && a.estado!=='Realizado' });
+  return head+A.kpis([{v:cb.length,l:'Com baixa em '+ano,cls:cb.length?'bad':''},{v:x.length-cb.length,l:'Sem baixa em '+ano},{v:fmt(x.reduce(function(s,a){ return s+(+a.diasBaixa||0) },0),0),l:'Dias perdidos em '+ano},
+      {v:dias==null?'–':dias,l:'Dias sem acidentes com baixa'},{v:porInv.length,l:'Investigações por fazer',cls:atr.length?'bad':porInv.length?'warn':''},{v:acA.length,l:'Medidas em aberto',cls:acA.some(atrasada)?'bad':''}])+
+    A.tabs('seg_a',[['reg','Registos'],['ind','Indicadores']],t)+
+    (t==='ind'? indicadores() : A.table(L.slice().sort(A.by('data',-1)),[{l:'N.º',v:function(a){ return '<b class="mono">'+esc(a.numero)+'</b>' }},{l:'Data',v:function(a){ return '<span class="mono small">'+fdate(a.data)+' '+esc(a.hora||'')+'</span>' }},
+      {l:'Acidentado',v:function(a){ return esc((a.empresa?a.empresa+' – ':'')+a.nome) }},{l:'Posto',v:function(a){ return esc(a.posto||'–') }},
+      {l:'Baixa',v:function(a){ return a.baixa==='Com baixa'?'<span class="pill bad">Com baixa'+(a.diasBaixa?' · '+a.diasBaixa+' d':'')+'</span>':'<span class="pill mute">Sem baixa</span>' }},
+      {l:'Notificação',v:function(a){ return a.notificadoEm?'<span class="pill ok">Enviada</span>':'<span class="pill warn">Por enviar</span>' }},
+      {l:'Investigação',v:function(a){ var e=estadoInv(a); return e==='Feita'?'<span class="pill ok">Feita</span>':'<span class="pill '+(e==='Atrasada'?'bad':'warn')+'">'+e+' · '+fdate(prazoInv(a))+'</span>' }},
+      {l:'Medidas',n:1,v:function(a){ var s=Seg.acoesDe(a.id); return s.length? s.filter(function(m){ return m.estado==='Realizado' }).length+' de '+s.length : '–' }}],{click:1,empty:'Ainda sem acidentes registados.'}));
+}
+function acidBind(r){ A.bindRows(r, acidDetalhe); if($('atNew')) $('atNew').onclick=function(){ acidForm(null) }; if($('segCfg')) $('segCfg').onclick=cfgForm }
+A.register('acidentes',{html:acidHtml, bind:acidBind});
+A.registerPrefix('acidente-',{html:acidHtml, bind:function(r){ acidBind(r); var id=A.routeArg(); if(S._aAberto!==id && A.get('seg_acidentes',id)){ S._aAberto=id; setTimeout(function(){ acidDetalhe(id) },50) } }});
+
+/* ======================= configuração ======================= */
+function cfgForm(){
+  var c=cfg(), env=c.enviarA, anos=[0,1,2].map(function(k){ return String(new Date().getFullYear()-k) });
+  A.showModal('<h2>Configurar Segurança</h2><div class="form">'+
+    '<label class="fld full">Cópia (cc) dos comunicados de risco<input id="scCc" value="'+esc(c.cc)+'"><small>Ex.: João Campos e Janete. Endereços separados por vírgula.</small></label>'+
+    '<div class="sep">Notificação de acidentes · “Enviar a” (modelo do grupo)</div>'+env.map(function(e,k){ return '<label class="fld">'+esc(e[0])+'<input id="scE'+k+'" type="email" value="'+esc(e[1]||'')+'" placeholder="nome@hinojosa.es"></label>' }).join('')+
+    '<label class="fld full">Cópia (cc) da notificação<input id="scCa" value="'+esc(c.ccAcid)+'"></label>'+
+    '<div class="sep">Horas trabalhadas por ano (índices de frequência e gravidade)</div>'+anos.map(function(y){ return '<label class="fld">'+y+'<input id="scH'+y+'" inputmode="numeric" value="'+esc(c.horas[y]||'')+'"></label>' }).join('')+
+    '</div><div class="foot"><button class="btn" id="scX">Cancelar</button><button class="btn primary" id="scOk">Guardar</button></div>',
+  function(){ $('scX').onclick=A.closeModal; $('scOk').onclick=async function(){ this.disabled=true; var h=Object.assign({},c.horas); anos.forEach(function(y){ var v=A.num($('scH'+y).value); if(v) h[y]=v; else delete h[y] });
+    try{ await A.put('config','seguranca',Object.assign({},A.clean(A.cfg('seguranca')||{}),{cc:$('scCc').value.trim(), ccAcid:$('scCa').value.trim(), enviarA:env.map(function(e,k){ return [e[0], $('scE'+k).value.trim()] }), horas:h})); A.closeModal(); A.toast('Guardado.') }
+    catch(e){ A.toast(err(e)); this.disabled=false } } });
+}
+
+/* ======================= sino ======================= */
+var alx0=A.alertasExtra;
+A.alertasExtra=function(add){ if(alx0) alx0(add); if(!S.uid) return;
+  var mine=acoes().filter(function(a){ return a.estado!=='Realizado' && minha(a) }), at=mine.filter(atrasada), ok=mine.filter(function(a){ return !atrasada(a) });
+  if(at.length>5) add('bad','Segurança',at.length+' ações de segurança a seu cargo com o prazo ultrapassado','#pdca','seg|at|'+at.length);
+  else at.forEach(function(a){ add('bad','Segurança','Ação de segurança atrasada (prazo '+fdate(a.dataFim)+'): '+String(a.acao).slice(0,80),'#pdca','seg|'+a.id+'|'+a.dataFim) });
+  var brevemente=ok.filter(function(a){ return a.dataFim && A.days(A.today(), a.dataFim)<=14 });
+  if(ok.length) add('warn','Segurança',ok.length+' ações de segurança em curso a seu cargo'+(brevemente.length?' ('+brevemente.length+' com prazo nos próximos 14 dias)':''),'#pdca','seg|curso|'+ok.length+'|'+brevemente.length);
+  riscos().filter(function(r){ return estadoR(r)==='Atribuído' && souResp(r) }).forEach(function(r){ add('bad','Segurança','Comunicado de risco '+r.numero+' atribuído a si: aceite e proponha a ação, ou conteste','#risco-'+r.id,'seg|r|'+r.id+'|'+(r.resp&&r.resp.uid)) });
+  if(supervisor()){ var pv=riscos().filter(function(r){ return estadoR(r)==='Por validar' }); if(pv.length) add('warn','Segurança',pv.length+' comunicado'+(pv.length>1?'s':'')+' de risco por validar','#riscos','seg|pv|'+pv.length) }
+  if(veAcidentes()) acidentes().forEach(function(a){ var e=estadoInv(a);
+    if(!a.notificadoEm && A.days(a.data)<=2) add('bad','Segurança','Acidente '+a.numero+' ('+a.nome+'): notificação ao grupo por enviar','#acidente-'+a.id,'seg|n|'+a.id);
+    if(e!=='Feita') add(e==='Atrasada'?'bad':'warn','Segurança','Investigação do acidente '+a.numero+' ('+a.nome+') '+(e==='Atrasada'?'atrasada':'até '+fdate(prazoInv(a))),'#acidente-'+a.id,'seg|i|'+a.id+'|'+e) });
+};
+})();

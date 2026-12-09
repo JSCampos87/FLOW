@@ -45,6 +45,7 @@ A navegação usa apenas `#nome` (sem barras), por compatibilidade com o claude.
 | Qualidade (`qualidade`) | `incidencias`, `fornecedores`, `cartolina` | Auditorias PCM |
 | Manutenção (`manutencao`) | — | — |
 | Oficina Técnica (`oficina`) | — | 2 por ligar |
+| Segurança (`seguranca`) | `riscos`, `acidentes`, `pdca` (+ `#risco-<id>`, `#acidente-<id>`) | `seg_riscos`, `seg_acoes`, `seg_acidentes` (só supervisores+ e permissão `seguranca`: dados de saúde) |
 | Indicadores (`indicadores`) | `kpi`, `kpi-sap`, `kpi-horas`, `painel`, `ind-qualidade` | `kpi_horas`, `kpi_corr`, `kpi_idx`, `kpi_imp` (+ `kpi_sem`, `kpi_fac` lidos a pedido) |
 
 ## Coleções de dados
@@ -183,3 +184,12 @@ Adaptação da app "Mapa de Entregas" (HTML isolado, dados no localStorage de um
 - **Copiar para email** (tabela HTML editável, não imagem), **Imprimir** (A4 horizontal), **Exportar Excel**.
 - Importações: recebedores (Excel/CSV do SAP), códigos de transporte (Excel) e "Importar da app antiga" (o .html traz os códigos e o mapa 15*; a cópia .json traz recebedores e camiões). Nada disto vai para o Git.
 - Perfil `logistica` (Configuração › Perfis) para quem edita; sem pessoas atribuídas fica aberto a todos.
+
+## Segurança (`js/modules/segdocs.js` + `js/modules/seguranca.js`)
+
+- **Comunicados de risco** (`seg_riscos`, n.º `CR-AAAA-NNN`): Por validar → Atribuído (o supervisor valida e escolhe o responsável; email com PDF e cc de `config/seguranca.cc`) → Aceite (o responsável propõe a ação, que entra em `seg_acoes`) → Em curso / Fechado (calculado pelas ações). O responsável pode contestar e passar a outra pessoa (fica em `hist`). Leitura do papel por fotografia: `A.mail.ler` (Apps Script v5, Claude) devolve `{valor, duvida}` por campo.
+- **Acidentes** (`seg_acidentes`, n.º `AT-AAAA-NNN`): notificação no modelo do grupo (anexo 1, enviada à lista `config/seguranca.enviarA`), investigação em 5 dias (`inv`), medidas sugeridas por `A.mail.acoes` (sem nomes) ou por regras locais. Cada medida vira uma ação `seg_acoes` com id fixo `at_<acidente>_<n>`.
+- **PDCA** (`seg_acoes`): todas as origens (comunicado de risco, acidentes, EPH, comité, plano de prevenção). Importa a folha "PDA <ano>" do Excel do grupo (ids `pda_<folha>_<linha>`; as ações alteradas no FLOW têm `editado:true` e não são substituídas). Prazo = sexta-feira da semana de fim; as mudanças de prazo ficam em `datas[]` com o motivo. Uma ação é "minha" por `respUids` ou pelo nome no texto do responsável.
+- **PDF** em PT/ES/EN/FR (`Seg.gerar`: escolher a língua → rever a tradução → guardar com escolha de pasta).
+- **Sino**: ações atrasadas ou em curso de cada pessoa, comunicados atribuídos e por validar, notificações e investigações em falta.
+- Os formulários e o Excel originais ficam na pasta `Segurança/` (no `.gitignore`: têm dados pessoais e de saúde).

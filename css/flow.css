@@ -6,7 +6,7 @@
   --ok:#2c7a4b; --ok-soft:#dcefe2; --warn:#a86a12; --warn-soft:#f6e8cf; --bad:#c0392b; --bad-soft:#f8dfdb; --info:#2a6fb8; --info-soft:#e3eefa; --mute-soft:#e8ecea;
   --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#008300; --s7:#6250d6; --s8:#e34948;
   --st-good:#0ca30c; --st-warn:#fab219; --st-crit:#d03b3b;
-  --c-imp:#e0612d; --c-cv:#b07800; --c-emb:#4f7a0f; --c-col:#d4608e; --c-man:#2a6fb8; --c-log:#0e8a9a; --c-ofi:#6a4fa0; --c-qual:#176b3a; --c-ind:#1d4f8f; --c-cfg:#5a6771;
+  --c-imp:#e0612d; --c-cv:#b07800; --c-emb:#4f7a0f; --c-col:#d4608e; --c-man:#2a6fb8; --c-log:#0e8a9a; --c-ofi:#6a4fa0; --c-qual:#176b3a; --c-ind:#1d4f8f; --c-seg:#9a3412; --c-cfg:#5a6771;
   --f-display:"Barlow Condensed","Arial Narrow",sans-serif; --f-body:"Barlow","Segoe UI",system-ui,sans-serif; --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
   --kraft:#c8b18c; --kraft-2:#a8916c; --kraft-3:#dcc8a4; --rack:#8d979c; --rack-2:#b9c1c4;
   --r:12px; --shadow:0 1px 2px rgba(20,33,43,.05),0 6px 18px -8px rgba(20,33,43,.12);
@@ -662,3 +662,12 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 @keyframes abana{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 #box.abana{animation:abana .25s ease-in-out 2}
 @media (prefers-reduced-motion:reduce){ #box.abana{animation:none} }
+
+/* Segurança: campos com leitura duvidosa (fotografia do papel) e linhas de medidas da investigação */
+.fld.duv input,.fld.duv select,.fld.duv textarea{border-color:var(--warn);background:var(--warn-soft)}
+.fld.duv small{color:var(--warn);font-weight:600}
+.fld.check.duv{background:var(--warn-soft);border-radius:8px;padding:4px 6px}
+.detail .full{grid-column:1/-1}
+.sg-m{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 140px minmax(0,1fr) auto;gap:6px;align-items:start;padding:5px 0;border-top:1px solid var(--line)}
+.sg-m textarea,.sg-m input{border:1px solid var(--line);background:var(--surface-2);border-radius:8px;padding:7px 8px;font-size:14px;width:100%;min-width:0}
+@media (max-width:760px){ .sg-m{grid-template-columns:1fr 1fr} .sg-m textarea{grid-column:1/-1} }

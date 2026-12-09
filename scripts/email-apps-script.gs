@@ -8,12 +8,13 @@
    Versão 2: anexos (relatório PDF de qualidade) e tradução (folhas de rosto em ES / EN / FR).
    Versão 3: email em HTML com imagem de assinatura (PDF de indicadores de produção).
    Versão 4: análise de causas (5 porquês + Ishikawa) sugerida pelo Claude — chave ANTHROPIC_API_KEY nas Propriedades do script (ver fim do ficheiro).
+   Versão 5: Segurança — ler comunicados de risco em papel pela fotografia, sugerir medidas para acidentes e enviar para hinojosa.es.
    Atualização: colar esta versão (mantendo o seu TOKEN), Guardar › Implementar › Gerir implementações ›
    editar (lápis) › Versão: Nova versão › Implementar. O URL /exec mantém-se.
    Proteções: só envia para os domínios da lista DOMINIOS, exige o TOKEN e tem um limite diário. */
 
 const TOKEN = 'TROCAR_POR_UM_CODIGO_SECRETO';
-const DOMINIOS = ['graphicsleader.pt', 'hinojosa.com', 'hinojosagroup.com'];
+const DOMINIOS = ['graphicsleader.pt', 'hinojosa.com', 'hinojosa.es', 'hinojosagroup.com'];
 const NOME = 'FLOW Graphicsleader';
 const MAX_DIA = 90;
 
@@ -31,6 +32,9 @@ function doPost(e) {
     }
     /* versão 4: análise de causas (5 porquês + Ishikawa) sugerida pelo Claude para uma FII/FIQ: {acao:'analise', caso:{...}} */
     if (d.acao === 'analise') return out(analise(d.caso || {}));
+    /* versão 5: segurança — ler formulário em papel pela fotografia e sugerir medidas para um acidente */
+    if (d.acao === 'ler') return out(lerFormulario(d));
+    if (d.acao === 'acoes') return out(acoesAcidente(d.caso || {}));
     const to = lista(d.to), cc = lista(d.cc);
     if (!to.length) return out({ ok: false, err: 'sem destinatários' });
     const fora = to.concat(cc).filter(a => !DOMINIOS.some(x => a.toLowerCase().endsWith('@' + x)));
@@ -63,7 +67,7 @@ function doPost(e) {
     return out({ ok: false, err: String(err) });
   }
 }
-function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 4, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'analise'], analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
+function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 5, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'analise', 'ler', 'acoes'], analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
 function lista(v) { return (Array.isArray(v) ? v : String(v || '').split(/[,;]\s*/)).map(s => String(s).trim()).filter(Boolean); }
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function teste() { MailApp.sendEmail(Session.getActiveUser().getEmail(), '[FLOW] Teste do Apps Script', 'Se recebeste isto, o envio está a funcionar.'); }
@@ -116,4 +120,64 @@ function analise(caso) {
   if (j.stop_reason === 'max_tokens') return { ok: false, err: 'resposta incompleta (limite de tamanho)' };
   const txt = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   try { return { ok: true, analise: JSON.parse(txt), modelo: j.model } } catch (e) { return { ok: false, err: 'resposta sem JSON válido' } }
+}
+
+/* ---------- versão 5: Segurança ----------
+   ler: lê um formulário em papel fotografado (ex.: comunicado de risco manuscrito) e devolve cada campo com "duvida" quando a letra não é legível.
+        {acao:'ler', formulario:'Comunicado de risco', campos:[{k, l, opcoes?}], imagem:{mime, b64}}
+   acoes: sugere medidas corretoras para um acidente de trabalho. {acao:'acoes', caso:{...}} */
+function chamarClaude(sistema, conteudo, schema, maxTokens) {
+  const p = PropertiesService.getScriptProperties(), key = p.getProperty('ANTHROPIC_API_KEY');
+  if (!key) return { ok: false, err: 'sem chave da API: Apps Script › Definições do projeto › Propriedades do script › ANTHROPIC_API_KEY' };
+  const dia = Utilities.formatDate(new Date(), 'Europe/Lisbon', 'yyyy-MM-dd'), n = p.getProperty('anDia') === dia ? +p.getProperty('anN') : 0;
+  if (n >= MAX_ANALISE) return { ok: false, err: 'limite diário de ' + MAX_ANALISE + ' pedidos ao Claude atingido' };
+  const corpo = {
+    model: 'claude-opus-5-5', max_tokens: maxTokens || 8000,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: schema } },
+    fallbacks: 'default', system: sistema, messages: [{ role: 'user', content: conteudo }]
+  };
+  const r = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(corpo),
+    headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01' }
+  });
+  let j = null; try { j = JSON.parse(r.getContentText()) } catch (e) { }
+  if (r.getResponseCode() !== 200) return { ok: false, err: 'API ' + r.getResponseCode() + ': ' + ((j && j.error && j.error.message) || 'erro') };
+  p.setProperties({ anDia: dia, anN: String(n + 1) });
+  if (j.stop_reason === 'refusal') return { ok: false, err: 'o modelo recusou este pedido' };
+  if (j.stop_reason === 'max_tokens') return { ok: false, err: 'resposta incompleta (limite de tamanho)' };
+  const txt = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  try { return { ok: true, dados: JSON.parse(txt), modelo: j.model } } catch (e) { return { ok: false, err: 'resposta sem JSON válido' } }
+}
+function lerFormulario(d) {
+  const campos = (Array.isArray(d.campos) ? d.campos : []).slice(0, 40).filter(c => c && /^[A-Za-z]\w{0,30}$/.test(String(c.k)));
+  const img = d.imagem || {};
+  if (!campos.length || !img.b64) return { ok: false, err: 'faltam os campos ou a imagem' };
+  if (String(img.b64).length > 6e6) return { ok: false, err: 'imagem demasiado grande' };
+  const props = {};
+  campos.forEach(c => { props[c.k] = { type: 'object', additionalProperties: false, required: ['valor', 'duvida'], properties: { valor: { type: 'string' }, duvida: { type: 'boolean' } } } });
+  const schema = { type: 'object', additionalProperties: false, required: campos.map(c => c.k), properties: props };
+  const lista = campos.map(c => '- ' + c.k + ': ' + String(c.l || '').slice(0, 120) + (Array.isArray(c.opcoes) && c.opcoes.length ? ' (uma de: ' + c.opcoes.slice(0, 12).join(' | ') + ')' : '')).join('\n');
+  const sistema = 'Lês formulários em papel preenchidos à mão numa fábrica de embalagens em Portugal (formulário: ' + String(d.formulario || '').slice(0, 80) + '). ' +
+    'Transcreve cada campo tal como está escrito, em português, sem inventar. Caixas assinaladas: devolve a opção marcada. Datas em AAAA-MM-DD. ' +
+    'Campo vazio: valor "". Põe duvida=true sempre que a letra não é legível, a caixa marcada não é clara ou o valor é uma interpretação tua.';
+  const conteudo = [
+    { type: 'image', source: { type: 'base64', media_type: String(img.mime || 'image/jpeg'), data: String(img.b64) } },
+    { type: 'text', text: 'Campos a ler:\n' + lista }
+  ];
+  const r = chamarClaude(sistema, conteudo, schema, 6000);
+  return r.ok ? { ok: true, campos: r.dados } : r;
+}
+const SCHEMA_ACOES = {
+  type: 'object', additionalProperties: false, required: ['causas', 'medidas'],
+  properties: {
+    causas: { type: 'array', items: { type: 'string' } },
+    medidas: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['descricao', 'tipo', 'prazoDias'], properties: { descricao: { type: 'string' }, tipo: { type: 'string', enum: ['Eliminação', 'Proteção coletiva', 'Organizativa', 'Formação', 'EPI'] }, prazoDias: { type: 'integer' } } } }
+  }
+};
+function acoesAcidente(caso) {
+  const sistema = 'És técnico de segurança no trabalho numa fábrica de embalagens de cartão em Portugal (impressão offset, corte e vinco, colagem, embalamento, logística com empilhadores). ' +
+    'Recebes os dados de um acidente de trabalho. Propõe: causas (2 a 5, factos e condições, não culpas) e medidas corretoras (2 a 5), pela hierarquia de prevenção: eliminar o perigo, proteção coletiva, medidas organizativas, formação, EPI. ' +
+    'Cada medida concreta e verificável, com prazo realista em dias. Português de Portugal, frases curtas, sem nomes de pessoas. O que a ficha não diz escreve-o como hipótese a confirmar ("verificar se…").';
+  const r = chamarClaude(sistema, JSON.stringify(caso || {}).slice(0, 20000), SCHEMA_ACOES, 6000);
+  return r.ok ? { ok: true, sugestao: r.dados } : r;
 }

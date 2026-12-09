@@ -71,7 +71,8 @@ service cloud.firestore {
       allow write: if (id in ['acessos', 'perfis'] && master())
         || (id in ['relqualidade', 'qualidadeCab', 'qualidadeExport'] && cap('qualidade'))
         || (id == 'relproducao' && (cap('producao') || supKpi()))
-        || (!(id in ['acessos', 'perfis', 'relqualidade', 'qualidadeCab', 'qualidadeExport', 'relproducao']) && (master() || cap('editor')));
+        || (id == 'seguranca' && cap('seguranca'))
+        || (!(id in ['acessos', 'perfis', 'relqualidade', 'qualidadeCab', 'qualidadeExport', 'relproducao', 'seguranca']) && (master() || cap('editor')));
     }
 
     // ---------- registo de alterações: só se acrescenta ----------
@@ -89,11 +90,19 @@ service cloud.firestore {
         || (cap('qualidade') && id == 'meta' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fii', 'fiq', 'rf', 'alteradoEm']));
     }
 
+    // ---------- acidentes de trabalho: dados de saúde. Só supervisores, gestores, diretores, master e quem tem a permissão "seguranca" ----------
+    function segAcid() { return aprovado() && (nivel() in ['supervisor', 'gestor', 'diretor', 'master'] || 'seguranca' in get(eu()).data.get('caps', [])); }
+    match /flow_seg_acidentes/{id} {
+      allow read: if segAcid();
+      allow create, update: if segAcid() && nivel() != 'diretor';
+      allow delete: if master() || cap('seguranca');
+    }
+
     // ---------- restantes coleções do FLOW ----------
     match /{col}/{id} {
-      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes']) && aprovado();
-      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes']) && altera(col);
-      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes']) && elimina(col);
+      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes']) && aprovado();
+      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes']) && altera(col);
+      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes']) && elimina(col);
     }
 
     // ---------- Outras apps (PCV, Auditorias PCM, Contador de Folhas) ----------

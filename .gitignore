@@ -18,3 +18,7 @@ data/kpi_*
 
 # Exportações do Fiori (dados da empresa)
 KPIs/
+
+# Segurança: formulários, investigações de acidentes e PDCA com dados pessoais e de saúde. Nunca vão para o GitHub público.
+Segurança/
+*.docx

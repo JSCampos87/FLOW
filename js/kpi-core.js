@@ -139,6 +139,10 @@ function segmentos(evs, opc){ opc=opc||{}; var rx=opc.regraExcel!==false, seg=[]
     var real=nx? nx.s-e.s : 0, fimC=e.fim!=null && e.fim>=e.s? e.fim : null;
     var x={e:e, nx:nx, ini:e.s, dur:dur/3600, real:real/3600, aberto:!nx};
     if(fimC!=null){ x.durOrig=x.dur; x.dur=nx? Math.min(x.dur, (fimC-e.s)/3600) : (fimC-e.s)/3600; x.fimCorr=fimC; x.aberto=false }
+    /* registo que atravessa o fim de semana (apanha sábado 22:00) sem correção do supervisor: na BD passa sempre a "Fim de turno"
+       e conta 0 h. Faz-se aqui automaticamente, porque nas semanas de histórico não há ocorrências para corrigir
+       (eram 75 h a mais no acumulado da B104 em 2026: W05, W28, W38; reportado na W48). */
+    else if(nx && !(e.corr && (e.corr.motivo || e.corr.fim)) && fimDeSemana(e.s, nx.s)){ x.durOrig=x.dur; x.dur=0; x.fimCorr=e.s; x.autoFds=true }
     seg.push(x) }
   /* BD!_2026: AA = SUMIFS(Z; hora; data; máquina). Dois eventos de tempo no mesmo segundo recebem ambos a soma do grupo
      (o tempo conta duas vezes). Replica-se para bater com o PDF; a regra "evento-duplicado" avisa o supervisor. */
@@ -233,7 +237,7 @@ function cobreTurno(a, b){ for(var d=Math.floor(a/DIA)-1; d<=Math.floor(b/DIA); 
 function ultimaAtividade(evs, e, ate){ var u=null; (evs||[]).forEach(function(x){ if(x.maq===e.maq && !EV_TEMPO[x.ev] && x.ev!=='15' && x.s>e.s && (ate==null || x.s<ate) && (u==null || x.s>u)) u=x.s }); return u }
 regra({id:'fim-turno', nome:'Registo aberto (sem fim de turno)', afeta:['Horas trabalhadas','Uptime','Velocidade','Horas de paragem'],
   verificar:function(c){ var out=[];
-    c.seg.forEach(function(g){ var e=g.e; if(e.fronteira) return; var t=turnoDe(e.s), L=limitesTurno(t.dia,t.turno);
+    c.seg.forEach(function(g){ var e=g.e; if(e.fronteira || g.autoFds) return; var t=turnoDe(e.s), L=limitesTurno(t.dia,t.turno);
       if(e.ev==='02' && TIPO_MOT[e.mot]===0) return;   /* já é sem tempo */
       var fimEf=g.nx? g.nx.s : null, auto=!!(g.nx && g.nx.mot==='Z071'), longo=g.dur>c.maxSegH || (fimEf==null && L.fim+c.tol<c.maxS);
       var passa=fimEf==null? L.fim+c.tol<c.maxS : fimEf>L.fim+c.tol;

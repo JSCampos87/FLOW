@@ -262,6 +262,9 @@ A.register('kpi-sap',{
     if($('ksPasta')) $('ksPasta').onclick=function(){ importarPasta().catch(function(e){ A.toast(e&&e.message? e.message : 'Não foi possível ler a pasta.') }) };
     bindOcorrencias(r);
     r.querySelectorAll('[data-wkval]').forEach(function(b){ b.onclick=function(){ OC.wks=[b.dataset.wkval]; OC.est='pendente'; S.tabs.kpiS='oc'; MEM.val[b.dataset.wkval]=null; A.render() } });
+    if($('ksRecT')) $('ksRecT').onclick=async function(){ var b=this, L=idx().map(function(x){ return x.id }), erros=0; b.disabled=true;
+      for(var i=0;i<L.length;i++){ $('ksRecSt').textContent='A recalcular '+L[i]+' ('+(i+1)+' de '+L.length+')…'; try{ await recalcular(L[i]) }catch(e){ erros++ } }
+      CARR={a:null, ok:false, err:''}; A.toast(L.length+' semanas recalculadas'+(erros? ', '+erros+' com erro' : '')+'.'); A.render() };
     r.querySelectorAll('[data-wkrec]').forEach(function(b){ b.onclick=async function(){ b.disabled=true; try{ await recalcular(b.dataset.wkrec); A.toast('Semana recalculada.') }catch(e){ A.toast('Não foi possível recalcular.') } A.render() } });
     r.querySelectorAll('[data-canul]').forEach(function(b){ b.onclick=async function(){ var c=A.get('kpi_corr',b.dataset.canul); if(!c) return; b.disabled=true;
       await A.put('kpi_corr', c.id, Object.assign({}, A.clean(c), {estado:'anulada', anuladaPor:S.names[S.uid]||'', anuladaEm:A.nowIso()})); await recalcular(c.wk); A.toast('Correção anulada; semana recalculada.') } });
@@ -287,7 +290,7 @@ async function importarPasta(){
     A.toast('Importado e guardado como '+nome+'.'+(com.length>1? ' A seguir: '+(com.length-1)+' exportação(ões) na pasta.' : ''));
     if(com.length>1) setTimeout(function(){ importarPasta().catch(function(){}) }, 1200) });
 }
-function semanasTab(I){ return A.table(I.slice().reverse(),[{l:'Semana',v:function(x){ return '<b class="mono">'+esc(x.id)+'</b><div class="small muted">'+fdt(x.ini)+' a '+fdt(x.fim)+'</div>' }},
+function semanasTab(I){ return (podeEditar() && I.length? '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><span class="small muted" id="ksRecSt" style="margin-right:auto"></span><button class="btn" id="ksRecT" title="Volta a calcular as horas e os indicadores de todas as semanas com as regras atuais (necessário quando as regras de cálculo mudam)">Recalcular todas</button></div>' : '')+A.table(I.slice().reverse(),[{l:'Semana',v:function(x){ return '<b class="mono">'+esc(x.id)+'</b><div class="small muted">'+fdt(x.ini)+' a '+fdt(x.fim)+'</div>' }},
   {l:'Registos SAP',n:1,v:function(x){ return fmt(x.nEv,0) }},{l:'Linhas da tabela-mãe',n:1,v:function(x){ return fmt(x.nFac,0) }},
   {l:'Ocorrências',v:function(x){ return x.hist? '<span class="pill info">histórico (BD)</span>' : (x.pend?'<span class="pill warn">'+x.pend+' por corrigir</span><div class="small muted">'+esc((x.afeta||[]).join(', '))+'</div>' : '<span class="pill ok">validada</span>')+(x.avisos? ' <span class="small muted">'+x.avisos+' avisos</span>' : '') }},
   {l:'',v:function(x){ return '<button class="btn sm" data-wkval="'+esc(x.id)+'">Ver ocorrências</button>'+(podeEditar()?' <button class="btn sm ghost" data-wkrec="'+esc(x.id)+'">Recalcular</button>':'') }}],{empty:'Ainda sem dados do SAP.'}) }

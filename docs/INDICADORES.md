@@ -185,7 +185,7 @@ As credenciais do SAP nunca vão para o código nem para o FLOW, porque o site �
 ## Por confirmar
 
 - Horas disponíveis da máquina com vários operadores: hoje introduz-se à mão (normalmente 8 h por turno), não a soma dos operadores.
-- Intervalo entre eventos de mais de um dia (fim de semana): o FLOW faz como a BD (+24 h no máximo). A regra `fim-turno` assinala estes casos.
+- Intervalo entre eventos de mais de um dia: o FLOW faz como a BD (+24 h no máximo). Se o registo atravessa o fim de semana (apanha sábado 22:00) e o supervisor não o corrigiu, conta 0 h automaticamente, como o "Fim de turno" da BD (desde 09/12/2026: antes, nas semanas de histórico, estes registos davam horas a mais, p. ex. +75 h na B104). Depois de mudar regras de cálculo: Importar SAP › Semanas › "Recalcular todas".
 - Objetivos por máquina: ficam em `config/kpi.obj[ano]` (Indicadores de produção › Objetivos, só master). Não ficam no código porque o site é público.
 
 ## Histórico (semanas antes do FLOW)

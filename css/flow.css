@@ -673,3 +673,19 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 @media (max-width:760px){ .sg-m{grid-template-columns:1fr 1fr} .sg-m textarea{grid-column:1/-1} }
 .sg-bar{display:flex;height:8px;min-width:90px;border-radius:4px;overflow:hidden;background:var(--line)}
 .sg-bar i{display:block;height:100%}
+
+/* Uptime por operador (kpiop.js): fotografia na tabela, pódio e lista de destaque */
+.kop-foto{width:30px;height:30px;border-radius:50%;border:1px dashed var(--line);background:var(--surface-2);color:var(--faint);font-size:15px;padding:0;overflow:hidden;cursor:pointer;flex:none}
+.kop-foto img,.kop-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.kop-pod{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.kop-b{display:grid;gap:8px;align-content:start}
+.kop-b h3{margin:0;padding:6px;border-radius:8px;text-align:center;font-size:14px}
+.kop-b.sem h3{background:var(--info-soft);color:var(--info)} .kop-b.mes h3{background:var(--ok-soft);color:var(--ok)} .kop-b.ano h3{background:var(--warn-soft);color:var(--warn)}
+.kop-c{display:grid;grid-template-columns:72px 1fr;gap:10px;align-items:center;border:1px solid var(--line);border-radius:var(--r);padding:8px;background:var(--surface)}
+.kop-c.vazio{display:block;text-align:center;color:var(--faint)}
+.kop-ph{width:72px;height:72px;border-radius:8px;border:1px dashed var(--line);background:var(--surface-2);color:var(--faint);font:600 11px var(--f-body);padding:0;overflow:hidden;cursor:pointer}
+.kop-m{display:inline-block;font:700 12px var(--f-body);padding:1px 8px;border-radius:999px;margin-bottom:2px}
+.kop-m.m1{background:var(--warn-soft);color:var(--warn)} .kop-m.m2{background:var(--mute-soft);color:var(--muted)} .kop-m.m3{background:var(--bad-soft);color:var(--c-seg)}
+.kop-pc{font:700 24px/1.1 var(--f-display);color:var(--ok);margin-top:2px}
+.kop-dest{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px 16px}
+@media (max-width:900px){ .kop-pod{grid-template-columns:1fr} }

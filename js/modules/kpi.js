@@ -858,5 +858,5 @@ A.registerPrefix('kpi-obj=',{
   bind:function(){ if(!$('koOk')) return; $('koOk').onclick=async function(){ var d=JSON.parse(decodeURIComponent(escape(atob(A.routeArg())))), c=A.cfg('kpi'), o=Object.assign({}, c.obj||{}); o[d.ano]=d.obj; this.disabled=true;
     try{ await A.put('config','kpi',Object.assign({}, A.clean(c), {obj:o})); A.toast('Objetivos de '+d.ano+' guardados.'); location.hash='#kpi' }catch(e){ this.disabled=false; A.toast('Não foi possível guardar.') } } }
 });
-window.KPI={listaForm:listaForm, gerarPdf:gerarPdf, recalcular:recalcular, validarSemana:validarSemana, blocosPdf:blocosPdf, grupos:grupos, P:P, carr:function(){ return CARR }, MEM:MEM, prepararImport:prepararImport, gravarImport:gravarImport, juntar:juntar};
+window.KPI={listaForm:listaForm, carregarAno:carregarAno, objMap:objMap, idx:idx, anosDisp:anosDisp, gerarPdf:gerarPdf, recalcular:recalcular, validarSemana:validarSemana, blocosPdf:blocosPdf, grupos:grupos, P:P, carr:function(){ return CARR }, MEM:MEM, prepararImport:prepararImport, gravarImport:gravarImport, juntar:juntar};
 })();

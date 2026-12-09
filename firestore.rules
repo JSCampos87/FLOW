@@ -70,9 +70,9 @@ service cloud.firestore {
       allow read: if aprovado() || (empresa() && id in ['email', 'acessos']);
       allow write: if (id in ['acessos', 'perfis'] && master())
         || (id in ['relqualidade', 'qualidadeCab', 'qualidadeExport'] && cap('qualidade'))
-        || (id == 'relproducao' && (cap('producao') || supKpi()))
+        || (id in ['relproducao', 'kpiop'] && (cap('producao') || supKpi()))
         || (id == 'seguranca' && cap('seguranca'))
-        || (!(id in ['acessos', 'perfis', 'relqualidade', 'qualidadeCab', 'qualidadeExport', 'relproducao', 'seguranca']) && (master() || cap('editor')));
+        || (!(id in ['acessos', 'perfis', 'relqualidade', 'qualidadeCab', 'qualidadeExport', 'relproducao', 'kpiop', 'seguranca']) && (master() || cap('editor')));
     }
 
     // ---------- registo de alterações: só se acrescenta ----------

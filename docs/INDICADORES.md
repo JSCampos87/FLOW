@@ -232,3 +232,12 @@ Ainda sem regra (a BD corrige à mão):
 - Máquina avariada até ao fim da semana (XL105 W40): "Interrupção da ordem fabrico" logo a seguir a uma AVARIA de 7 h passou a AVARIA, a Preparação aberta de uma OF 400xxxx foi apagada e a avaria ficou até sexta 22:00 (+28,6 h). Um só caso.
 - Preparação aberta pouco mais de 8 h até ao fim do turno (B104 W35, 8 h 02): a BD manteve-a; o FLOW sugere fechá-la (conta 0 h).
 - Ordem das linhas "Remover palete origem" no mesmo segundo e nomes de clientes/cortantes: mudam na BD mas não afetam os indicadores.
+
+## Uptime por operador (`#kpi-op`, `js/modules/kpiop.js`)
+
+Substitui o "Wss_aaaa Indicadores de Operadores.pdf" e o quadro das TVs ("Operadores em destaque" / "Top operadores").
+- Usa os factos do painel (`window.KPI.carregarAno`, com as correções). UpT = tiragem ÷ horas trabalhadas; V = tiragem ÷ horas em "Iniciar". Conferido com o PDF oficial da W45 (BVISION, B104, XL105, B145: valores iguais).
+- Tabela por máquina: as últimas N semanas (por defeito 3) e o acumulado do ano até à semana escolhida. Verde no objetivo ou acima, vermelho abaixo. Só aparecem operadores com pelo menos "Horas mín. na tabela" no ano (por defeito 8 h).
+- Pódio: rácio uptime ÷ objetivo da máquina, na semana, no mês (o da última data da semana) e no ano; um lugar por operador; horas mínimas 4 / 16 / 40 h. Destaque: acumulado acima do objetivo com pelo menos as horas do ano.
+- PDF (A4 horizontal): uma página por máquina e, no fim, "Top operadores" e "Operadores em destaque". Nome: `Wss_aaaa Indicadores de Operadores.pdf`.
+- Fotografias: coleção `op_fotos` (id = nome normalizado), lida só neste ecrã. Responsáveis no rodapé: `config/kpiop` (`respDef`, `resp[maq]`), editável pela Produção e supervisores.

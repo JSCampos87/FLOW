@@ -150,6 +150,13 @@ var G={
     x:[[BAD,'Recebedor sem morada na base'],[WARN,'Localização aproximada / sem código 15*']]},
 
   /* ---------- Qualidade ---------- */
+  'kpi-op':{s:'Uptime de cada operador, para afixar nas máquinas e passar nas TVs',
+    p:[['cal','Semana','Escolha a semana: a tabela mostra essa e as anteriores, mais o acumulado do ano.'],
+       ['person','Operadores','Cada operador que trabalhou na máquina, com o uptime (UpT) e a velocidade (V). Os mesmos dados e correções do painel.'],
+       ['camera','Fotografias','Clique no círculo ou na caixa “FOTO” para pôr a fotografia do operador. Fica guardada para as semanas seguintes.'],
+       ['printer','PDF','Uma página por máquina para afixar e, no fim, o pódio e os operadores em destaque para as TVs.']],
+    x:[[OK,'No objetivo ou acima'],[BAD,'Abaixo do objetivo']],
+    d:'Horas mínimas: quem trabalhou poucas horas numa máquina não entra no pódio (ajuste em cima).'},
   riscos:{s:'Do risco identificado à ação feita',
     p:[['plus','Comunicar','“+ Novo comunicado”: os mesmos campos do papel. O nome pode ficar em branco.'],
        ['camera','Papel','“Ler formulário em papel”: tire a fotografia, os campos preenchem-se e os duvidosos ficam a amarelo para confirmar.'],

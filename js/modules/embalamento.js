@@ -271,19 +271,27 @@ function jobCard(j, multi){
     '<div class="small muted">'+(j.pal!=null?fmt(j.pal,0)+' pal · ':'')+(j.r.qtd!=null?fmt(j.r.qtd,0)+' uds · ':'')+hm(j.t1)+' (1 pessoa)'+(j.est?' · estimado':'')+'</div>'+
     (temSpec(j.s)?'<div class="small muted">'+esc(specCurta(j.s).join(' · '))+'</div>':'<div class="small"><a href="#" data-addspec="'+esc(j.r.mm)+'" style="color:var(--bad)">sem specs · preencher</a></div>')+'</div>';
 }
-/* pilha de uma equipa em píxeis: altura proporcional ao tempo, com mínimo para se ler */
-var PX=320, MINH=30;
+/* pilha de uma equipa em píxeis: todas as colunas têm a mesma altura (o plano inteiro vê-se sem descer a página).
+   Cada bloco tem sempre as 3 linhas (OF · tempo e quantidade · specs) e o resto da altura reparte-se pelo tempo das OF.
+   Escala da coluna: o turno completo (ou o trabalho, se passar do turno) = altura da coluna.
+   Só se uma equipa tiver tantos blocos que nem com o mínimo cabem é que todas as colunas crescem por igual. */
+var PX=300, MINH=56;
 function segsDe(c, byK){ var acc=0; return (c.jobs||[]).map(function(k){ var j=byK[k]; if(!j) return null; var t=tN(j,c.n)||0, x={j:j,t:t,ini:acc,fim:acc+t}; acc+=t; return x }).filter(Boolean) }
+function abertos(c, byK){ return (c.jobs||[]).filter(function(k){ return byK[k] && !byK[k].fin }).length }
+function alturaPilhas(turnos, byK){ var n=0; TURNOS.forEach(function(x){ (turnos[x[0]]||[]).forEach(function(c){ n=Math.max(n, abertos(c,byK)) }) }); return Math.max(PX, n*MINH+24) }
 function crewHtml(tid, c, byK, capT){
   /* OF finalizadas saem da pilha (o tempo da equipa fica livre) e ficam numa etiqueta por baixo, para reabrir */
   var feitas=(c.jobs||[]).filter(function(k){ return byK[k] && byK[k].fin }); c=Object.assign({}, c, {jobs:(c.jobs||[]).filter(function(k){ return feitas.indexOf(k)<0 })});
-  var cap=capC(c,capT), segs=segsDe(c,byK), ppm=PX/capT, tot=segs.length? segs[segs.length-1].fim : 0, accPx=0, capPx=null;
-  var blocks=segs.map(function(x){ var h=Math.max(MINH, x.t*ppm), late=x.fim>cap;
+  var cap=capC(c,capT), segs=segsDe(c,byK), tot=segs.length? segs[segs.length-1].fim : 0, accPx=0, capPx=null;
+  var HS=S._ebHs||PX, T=Math.max(tot,capT)||1, livre=Math.max(0, HS-segs.length*MINH), ppm=livre/T;
+  var blocks=segs.map(function(x){ var h=MINH+x.t*ppm, late=x.fim>cap;
     if(capPx==null && x.fim>=cap) capPx=accPx+(x.t? (cap-x.ini)/x.t*h : 0); accPx+=h;
-    var sp=specCurta(x.j.s), vq=x.j.feitoQ||0, tot=x.j.r.qtd||0, cheio=x.j.fin || (tot && vq>=tot), inner='<b><span class="eb-ck'+(cheio?' on':vq?' meio':'')+'" data-ck="'+esc(x.j.k)+'" role="button" title="Verificar a quantidade feita (não fecha a OF)">'+(cheio?'✓':vq?Math.round(vq/tot*100):'')+'</span>'+esc(ofDe(x.j))+(x.j.base?' (parte)':'')+'</b>'+(h<46? ' · '+hm(x.t) : '<span>'+hm(x.t)+(x.j.r.qtd?' · '+fmt(x.j.r.qtd,0)+' uds':'')+(x.j.r.cliente&&h>=96?' · '+esc(x.j.r.cliente):'')+'</span>'+
-      (h>=62?'<span class="sp">'+esc(sp.slice(0,h>=96?6:3).join(' · '))+'</span>':''));
+    var sp=specCurta(x.j.s), vq=x.j.feitoQ||0, tot=x.j.r.qtd||0, cheio=x.j.fin || (tot && vq>=tot), inner='<b><span class="eb-ck'+(cheio?' on':vq?' meio':'')+'" data-ck="'+esc(x.j.k)+'" role="button" title="Verificar a quantidade feita (não fecha a OF)">'+(cheio?'✓':vq?Math.round(vq/tot*100):'')+'</span>'+esc(ofDe(x.j))+(x.j.base?' (parte)':'')+'</b>'+'<span>'+hm(x.t)+(x.j.r.qtd?' · '+fmt(x.j.r.qtd,0)+' uds':'')+(x.j.r.cliente&&h>=96?' · '+esc(x.j.r.cliente):'')+'</span>'+
+      '<span class="sp'+(h<80?' l1':'')+'">'+esc(sp.slice(0,h>=96?6:3).join(' · '))+'</span>';
     return '<div class="eb-blk'+(x.j.est?' est':'')+(late&&!x.j.fin?' late':'')+(x.j.fin?' done':'')+(temSpec(x.j.s)?'':' nospec')+'" style="height:'+h.toFixed(1)+'px;background-color:'+x.j.cor+'" data-unjob="'+esc(x.j.k)+'" data-ini="'+x.ini+'" data-fim="'+x.fim+'">'+inner+'</div>' }).join('');
+  /* espaço livre até ao fim do turno: com a mesma escala, a coluna fica sempre com a altura HS */
   if(capPx==null) capPx=accPx+(cap-tot)*ppm;
+  accPx=Math.max(accPx, HS-12);
   var pct=tot/cap*100;
   return '<div class="eb-crew'+(c.cais?' cais':'')+'" data-crew="'+tid+'|'+esc(c.id)+'"><div class="lbl">'+
       (c.cais? '<span class="eb-n"><b>Cais</b> <button class="eb-cp" data-caisp="'+tid+'|'+esc(c.id)+'" title="Quem está no cais">'+esc(c.pessoa||'escolher pessoa')+'</button></span>' :
@@ -340,6 +348,7 @@ A.register('cargas',{
       var tot1=js.reduce(function(s,j){return s+(j.t1||0)},0), totPal=js.reduce(function(s,j){return s+(j.pal||0)},0);
       var semSp=semSpecs(js.map(function(j){return j.r})), nEst=js.filter(function(j){return j.est}).length;
       var pessoas=0, disp=0; TURNOS.forEach(function(x){ turnos[x[0]].forEach(function(c){ pessoas+=c.n }); disp+=genteDe(plano,x).length });
+      S._ebHs=alturaPilhas(turnos,byK);
       S._eb={pid:pid, plano:plano, js:js, byK:byK, cap:cap, mapa:mapa, data:data, turnos:turnos, xid:xid, X:X, FIN:FIN, GR:GR, fora:fora, herd:herd};
       if(!mapa) body='<div class="panel empty">Ainda não há mapa de entregas. Carregue o Excel do mapa de entregas para começar.</div>';
       else body=

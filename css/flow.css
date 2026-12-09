@@ -274,6 +274,13 @@ table.t{border-collapse:collapse;width:100%;font-size:14px}
 .eb-job.nospec{border-left-color:var(--bad)}
 .eb-job b{font-size:14px}
 @media (max-width:900px){.eb-shifts{grid-template-columns:1fr}}
+/* plano: bandeja "por atribuir" ao lado dos turnos, fixa e com scroll próprio (arrastar sem descer a página) */
+.eb-lay{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+.eb-lay>.panel{margin-bottom:0!important}
+.eb-lay>[data-pool]{position:sticky;top:var(--eb-top,12px);max-height:calc(100vh - var(--eb-top,12px) - 12px);overflow:auto;overscroll-behavior:contain}
+.eb-lay>[data-pool] .ph{flex-wrap:wrap;gap:6px 10px}
+.eb-lay>[data-pool] .eb-jobs{grid-template-columns:minmax(0,1fr)}
+@media (max-width:1280px){.eb-lay{grid-template-columns:minmax(0,1fr)}.eb-lay>[data-pool]{position:static;max-height:none}.eb-lay>[data-pool] .eb-jobs{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}}
 
 @media (prefers-reduced-motion:reduce){.mod{transition:none}.mod:hover{transform:none}}
 

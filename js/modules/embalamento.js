@@ -350,7 +350,7 @@ A.register('cargas',{
         A.kpis([{v:js.length,l:multi?'Entregas do período':'Entregas do dia',s:multi?fdate(data)+' a '+fdate(ate):''},{v:totPal?fmt(totPal,0):'–',l:'Paletes a preparar'},{v:hm(tot1),l:'Trabalho total (1 pessoa)',s:'≈ '+fmt(tot1/cap,1)+' turnos de 1 pessoa'},
           {v:pessoas,l:'Pessoas nas equipas',cls:pessoas>disp?'warn':'',s:disp+' disponíveis hoje'},{v:livres.length,l:'Por atribuir',cls:livres.length?'warn':''},
           {v:semSp.length,l:'MM sem specs',cls:semSp.length?'warn':'',s:semSp.length?'<a href="#" id="ebMiss">preencher agora</a>':(nEst?nEst+' com velocidade estimada':'')}])+
-        cumprimento(js,turnos,byK,cap)+
+        cumprimento(js,turnos,byK,cap)+'<div class="eb-lay">'+
         '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Equipas por turno</h2>'+(plano.validado?'<span class="small muted">Plano impresso e validado por <b>'+esc(plano.validado.por)+'</b> em '+esc(String(plano.validado.em).slice(0,16).replace('T',' '))+'</span>':'')+'<div class="acts"><button class="btn sm" id="ebPrint" title="Folha para as equipas: OF por turno e equipa, pela ordem do plano">Imprimir plano</button><button class="btn sm primary" id="ebSug">Sugerir distribuição</button><button class="btn sm ghost" id="ebClr">Limpar entregas</button><button class="btn sm ghost" id="ebClrAll">Limpar tudo</button></div></div>'+
           '<div class="eb-pal"><span class="small muted">Arraste para um turno (nova equipa) ou para uma equipa (muda o n.º de pessoas):</span>'+[1,2,4].map(function(n){ return '<span class="eb-chip" draggable="true" data-chip="'+n+'">'+n+' '+(n>1?'pessoas':'pessoa')+'</span>' }).join('')+
           '<span class="eb-chip" draggable="true" data-chip="'+(S._ebN||3)+'" id="ebChipN"><input id="ebN" type="number" min="1" max="30" value="'+(S._ebN||3)+'" aria-label="Número de pessoas"> pessoas</span>'+
@@ -365,7 +365,7 @@ A.register('cargas',{
           '<p class="small muted" style="margin:0">Cada coluna é a pilha de trabalho de uma equipa; uma cor por OF; a linha tracejada é o fim do turno ('+hm(cap)+'). Contorno vermelho = passa do turno; riscado = velocidade estimada. Passe o cursor num bloco para ver as specs; clique para finalizar, dividir ou devolver à lista. Se uma OF não couber no turno, pode dividi-la e deixar o resto por atribuir. Use − / + para mudar o n.º de pessoas de uma equipa.</p></div>'+
         '<div class="panel" data-pool="1"><div class="ph"><h2>Bandeja · por atribuir <span class="small muted">('+livres.length+')</span></h2>'+
           '<div class="eb-vista" role="group" aria-label="Planear por"><button type="button" class="'+(vistaCli()?'':'on')+'" data-ebvista="of">Por OF</button><button type="button" class="'+(vistaCli()?'on':'')+'" data-ebvista="cli">Por cliente</button></div>'+'<span class="small muted">Cada OF fica aqui até ser posta numa equipa; sai do plano só quando é finalizada.</span>'+(nFora?'<span class="small muted">'+nFora+' já planeada'+(nFora>1?'s':'')+' noutro dia ou finalizada'+(nFora>1?'s':'')+'</span>':'')+'</div>'+
-          (livres.length? '<div class="eb-jobs">'+(vistaCli()? clientesHtml(livres,multi) : livres.map(function(j){ return jobCard(j,multi) }).join(''))+'</div>' : '<p class="muted small" style="margin:0">Todas as entregas '+(multi?'do período':'do dia')+' estão atribuídas.</p>')+'</div>';
+          (livres.length? '<div class="eb-jobs">'+(vistaCli()? clientesHtml(livres,multi) : livres.map(function(j){ return jobCard(j,multi) }).join(''))+'</div>' : '<p class="muted small" style="margin:0">Todas as entregas '+(multi?'do período':'do dia')+' estão atribuídas.</p>')+'</div></div>';
     } else if(t==='ind'){ body=indicadoresEmb();
     } else if(t==='mapa'){
       var mp=MP.filter(function(m){return m.id===fv('ebMapa','')})[0]||MP[0];
@@ -394,6 +394,9 @@ A.register('cargas',{
     if($('ebDelM')) $('ebDelM').onclick=async function(){ if(this.dataset.ok!=='1'){this.dataset.ok='1';this.textContent='Confirmar';return} var id=fv('ebMapa','')||(mapas()[0]||{}).id; var ds=A.list('emb_mapas').filter(function(d){return (d.mapa||d.id)===id}); for(var i=0;i<ds.length;i++) await A.del('emb_mapas',ds[i].id); F.ebMapa=''; A.toast('Mapa apagado.') };
     bindFilters(r);
     var E=S._eb;
+    /* bandeja fixa logo abaixo da barra de topo */
+    var tp=document.querySelector('.top'); if(tp) r.style.setProperty('--eb-top',(tp.offsetHeight+12)+'px');
+    var pool=r.querySelector('.eb-lay>[data-pool]'); if(pool){ pool.scrollTop=S._ebPoolY||0; pool.addEventListener('scroll',function(){ S._ebPoolY=pool.scrollTop },{passive:true}) }
     if(E){
       if($('ebMiss')) $('ebMiss').onclick=function(e){ e.preventDefault(); S._ebMiss=semSpecs(E.js.map(function(j){return j.r})); missForm() };
       var save=function(turnos, extra){ var p={data:E.data, mapa:E.mapa?E.mapa.id:'', cap:E.cap, turnos:turnos}; if(E.plano.gente) p.gente=E.plano.gente; if(E.plano.feito) p.feito=E.plano.feito; if(E.plano.validado) p.validado=E.plano.validado; Object.assign(p,extra||{}); E.plano=p; savePlan(E.pid,p); localRender(p) };

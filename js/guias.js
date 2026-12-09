@@ -58,7 +58,7 @@ var OK='var(--st-good)', WARN='var(--st-warn)', BAD='var(--st-crit)', INFO='var(
 var G={
   cargas:{s:'Do mapa de entregas às equipas de cada turno',
     p:[['upload','Carregar o mapa','Botão “Carregar mapa de entregas”: o Excel do mapa (Cliente, OF, MM, Quantidade, Data Entrega). Um mapa novo mantém o plano: equipas, horas, cais e as OF que continuam no mapa ficam onde estavam.'],
-       ['tray','Bandeja','Todas as OF do mapa ficam na bandeja “por atribuir”, até serem finalizadas, mesmo que a data já tenha passado.'],
+       ['tray','Bandeja','Todas as OF do mapa ficam na bandeja “por atribuir”, até serem finalizadas, mesmo que a data já tenha passado. Em ecrã largo a bandeja fica à direita dos turnos, sempre visível e com scroll próprio: arraste sem descer a página.'],
        ['people','Equipas nos turnos','Arraste “1 pessoa”, “2 pessoas”… para o Turno 1, 2 ou 3. Cada equipa é uma coluna. Em “Quem?” escolha as pessoas da equipa: saem no plano impresso em cada OF. Só aparecem pessoas dos Dados mestre: se faltar alguém, em “editar” os supervisores acrescentam-no e os outros enviam um pedido.'],
        ['drag','Distribuir','Arraste cada OF da bandeja para uma equipa, ou carregue em “Sugerir distribuição” (pelos uptimes). Cada bloco mostra o tempo e a quantidade da entrega: o tempo é essa quantidade ÷ (uds/h por pessoa × pessoas). Uma OF com várias entregas no mapa aparece em vários cartões, um por entrega (etiqueta “1 de N entregas”, com o total da OF).'],
        ['check','Finalizar','Quando a OF está embalada, clique no bloco e finalize. O FLOW pede o tempo real: fica como medição do cortante e a velocidade fica mais certa.'],

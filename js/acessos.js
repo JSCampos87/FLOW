@@ -14,11 +14,13 @@ var ROUTECAP={incidencias:'qualidade',fornecedores:'qualidade',laboratorio:'qual
 var LEITURA=/exportar|imprimir|fechar|voltar|pesquisar|limpar$|ecr[ãa] inteiro|mapa e rota|ver /i;
 
 A.master=(function(old){ return function(){ return S.nivel? S.nivel==='master' : old() } })(A.master||function(){ return false });
-function lerSo(r){ if(!S.nivel || S.nivel==='master') return false; if(S.nivel==='diretor') return true; var c=ROUTECAP[r]; return !!c && !A.can(c) }
+/* supervisor (ou acima): altera specs, fichas, velocidades e medições do embalamento sem a permissão do módulo (SUPCAP em core.js, velSup nas regras) */
+function sup(){ return ((A.NIVEL_R||{})[S.nivel]||0)>=2 }
+function lerSo(r){ if(!S.nivel || S.nivel==='master') return false; if(S.nivel==='diretor') return true; if(r==='specs' && sup()) return false; var c=ROUTECAP[r]; return !!c && !A.can(c) }
 
-/* formulários: em modo consulta não abrem */
+/* formulários: em modo consulta não abrem (o.sup = formulário que o supervisor pode usar; sugestão Valério Pinto, 02/12/2026) */
 var openForm0=A.openForm;
-A.openForm=function(o){ if(lerSo(S.route) && !(o&&o.leitura)){ A.toast(S.nivel==='diretor'?'Perfil de consulta: não altera registos.':'Modo consulta: sem permissão para alterar ('+A.ROLES[ROUTECAP[S.route]]+').'); return } return openForm0(o) };
+A.openForm=function(o){ if(lerSo(S.route) && !(o&&(o.leitura || (o.sup && S.nivel!=='diretor' && sup())))){ A.toast(S.nivel==='diretor'?'Perfil de consulta: não altera registos.':'Modo consulta: sem permissão para alterar ('+A.ROLES[ROUTECAP[S.route]]+').'); return } return openForm0(o) };
 
 A.permUI=function(main, r){
   if(!S.nivel) return;

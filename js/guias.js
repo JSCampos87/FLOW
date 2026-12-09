@@ -60,7 +60,7 @@ var G={
     p:[['upload','Carregar o mapa','Botão “Carregar mapa de entregas”: o Excel do mapa (Cliente, OF, MM, Quantidade, Data Entrega). Um mapa novo mantém o plano: equipas, horas, cais e as OF que continuam no mapa ficam onde estavam.'],
        ['tray','Bandeja','Todas as OF do mapa ficam na bandeja “por atribuir”, até serem finalizadas, mesmo que a data já tenha passado.'],
        ['people','Equipas nos turnos','Arraste “1 pessoa”, “2 pessoas”… para o Turno 1, 2 ou 3. Cada equipa é uma coluna. Em “Quem?” escolha as pessoas da equipa: saem no plano impresso em cada OF.'],
-       ['drag','Distribuir','Arraste cada OF da bandeja para uma equipa, ou carregue em “Sugerir distribuição” (pelos uptimes). Cada bloco mostra o tempo e a quantidade da entrega: o tempo é essa quantidade ÷ (uds/h por pessoa × pessoas).'],
+       ['drag','Distribuir','Arraste cada OF da bandeja para uma equipa, ou carregue em “Sugerir distribuição” (pelos uptimes). Cada bloco mostra o tempo e a quantidade da entrega: o tempo é essa quantidade ÷ (uds/h por pessoa × pessoas). Uma OF com várias entregas no mapa aparece em vários cartões, um por entrega (etiqueta “1 de N entregas”, com o total da OF).'],
        ['check','Finalizar','Quando a OF está embalada, clique no bloco e finalize. O FLOW pede o tempo real: fica como medição do cortante e a velocidade fica mais certa.'],
        ['tray','Dividir e devolver','Se não acabar, divida-a. Ao devolver uma parte à bandeja, as partes livres voltam a juntar-se numa só OF.'],
        ['list','Por OF ou por cliente','No topo da bandeja: “Por cliente” junta as OF de cada cliente num cartão que se arrasta inteiro para uma equipa; “Ver as OF” mostra cada uma com a quantidade.'],

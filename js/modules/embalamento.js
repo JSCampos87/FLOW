@@ -63,7 +63,7 @@ function specs(){ var sap=S.hist.sap||[], k=sap.length+'|'+S.hist.mm.length+'|'+
   var m={}; sap.forEach(function(r){ m[String(r.mm)]=r }); S.hist.mm.forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) }); A.chunked('emb_mm','emb_mmx','mm').forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) });
   /* "Separação" e "Unidades por maço" são o mesmo (sugestão Mónica, 03/12/2026): "MAÇO 280" passa a 280 unidades por maço */
   Object.keys(m).forEach(function(k){ var s=m[k], n=sepNum(s.separacao); if(!s.unMaco && n) m[k]=Object.assign({},s,{unMaco:n}) }); _sp={k:k,v:m}; return m }
-function sepNum(v){ var x=String(v||'').match(/d+/); return x? +x[0] : null }
+function sepNum(v){ var x=String(v||'').match(/\d+/); return x? +x[0] : null }
 /* texto de separação que não é um n.º de unidades (ex.: "Folha de cartão"): continua a aparecer */
 function sepTxt(s){ return s && s.separacao && !sepNum(s.separacao)? s.separacao : '' }
 function cortantes(){ var base=(S.hist.cort&&S.hist.cort.cortantes)||[], k=base.length+'|'+A.list('emb_cort').length+'|'+A.list('emb_cortx').map(function(d){return d.id+(d.alteradoEm||'')}).join()+'|'+A.list('emb_cortreg').length; if(_ct&&_ct.k===k) return _ct.v;
@@ -148,7 +148,7 @@ function specForm(s, o){
   var fields=[]; SPEC_GRUPOS.forEach(function(g){ fields.push({t:'sep',l:g[0]}); g[1].forEach(function(k){ var c=byK[k];
     fields.push({k:k,l:c.l,t:c.t==='num'?'number':c.t==='bool'?'check':k==='obs'?'textarea':k==='pdf'?'url':'text',req:c.req||(o.novo&&k==='udsH'),
       help:k==='udsH'?'Unidades por hora com 1 pessoa. É o que o plano de cargas usa para calcular o tempo.':k==='alturaPalete'?'Em milímetros (ex.: 1500)':k==='pdf'?'Link para o PDF (mais tarde no SharePoint)':null}) }) });
-  A.openForm({title:o.title||(edit?'Specs · MM '+s.mm:'Nova spec de MM'), intro:o.intro, values:s||{}, fields:fields, noFocus:!!o.novo,
+  A.openForm({sup:1, title:o.title||(edit?'Specs · MM '+s.mm:'Nova spec de MM'), intro:o.intro, values:s||{}, fields:fields, noFocus:!!o.novo,
     del: edit&&S.admin? function(){ return A.put('emb_mmx',A.idKey(s.mm),{_del:true}) } : null,
     after:function(box){ if(!o.queue) return;
       var skip=document.createElement('button'); skip.type='button'; skip.className='btn'; skip.textContent='Saltar este MM'; skip.onclick=A.closeModal; $('fcancel').before(skip);
@@ -165,7 +165,7 @@ function missForm(){
 function cortForm(c){
   if(!podeVel()){ A.toast('Só supervisores (ou acima) e quem tem a permissão Embalamento alteram as velocidades.'); return }
   var edit=!!c, regs=edit? A.list('emb_cortreg').filter(function(x){ return x.cortante===c.cortante }).sort(function(a,b){ return (b.data||'')<(a.data||'')?-1:1 }) : [];
-  A.openForm({title:edit?'Cortante':'Novo cortante', values:c||{}, intro:'Velocidade de paletização (unidades por hora e por pessoa). '+(edit&&c.registos?'Calculada a partir de '+c.registos+' registos ('+fmt(c.horas,0)+' h·pessoa)'+(c.medApp?', '+c.medApp+' medidos na app':'')+'. Se escrever um valor à mão, fica fixo e as medições deixam de o mudar.':''),
+  A.openForm({sup:1, title:edit?'Cortante':'Novo cortante', values:c||{}, intro:'Velocidade de paletização (unidades por hora e por pessoa). '+(edit&&c.registos?'Calculada a partir de '+c.registos+' registos ('+fmt(c.horas,0)+' h·pessoa)'+(c.medApp?', '+c.medApp+' medidos na app':'')+'. Se escrever um valor à mão, fica fixo e as medições deixam de o mudar.':''),
     fields:[{k:'cortante',l:'Cortante',req:1,full:1},{k:'udsHPs',l:'Uds/h por pessoa',t:'number',req:1,help:'É o que o plano usa: tempo = quantidade ÷ (uds/h por pessoa × pessoas).'}].concat(regs.length? [{k:'_r',t:'html',html:'<b class="small">Medições na app</b>'+
       A.table(regs.slice(0,30),[{l:'Data',v:function(x){ return '<span class="small mono">'+esc(fdate(x.data))+'</span>' }},{l:'OF',v:function(x){ return esc(x.of||'–') }},{l:'Qtd',n:1,v:function(x){ return fmt(x.qtd,0) }},{l:'Pessoas',n:1,v:function(x){ return x.pessoas }},
         {l:'Horas',n:1,v:function(x){ return fmt(x.horas,2) }},{l:'Uds/h/pessoa',n:1,v:function(x){ return fmt(x.qtd/(x.horas*x.pessoas),0) }},{l:'Quem',v:function(x){ return '<span class="small">'+esc(x.porNome||'')+'</span>' }}])}] : []),
@@ -179,7 +179,7 @@ function cortForm(c){
 function medicaoForm(v, depois){
   if(!podeVel()){ A.toast('Sem permissão para registar medições.'); return }
   var lista=Object.keys(cortantes()).sort();
-  A.openForm({title:'Registar medição de um cortante', intro:'Quanto demorou a paletizar uma OF. Cada medição entra na velocidade do cortante (unidades ÷ horas·pessoa). Cortantes novos ficam criados com esta medição.',
+  A.openForm({sup:1, title:'Registar medição de um cortante', intro:'Quanto demorou a paletizar uma OF. Cada medição entra na velocidade do cortante (unidades ÷ horas·pessoa). Cortantes novos ficam criados com esta medição.',
     values:Object.assign({data:A.today(), pessoas:1}, v||{}),
     fields:[{k:'cortante',l:'Cortante',req:1,full:1,ph:'Escreva ou escolha da lista'},{k:'of',l:'OF'},{k:'data',l:'Data',t:'date',req:1},{k:'qtd',l:'Quantidade (unidades)',t:'number',req:1},{k:'pessoas',l:'Pessoas',t:'number',req:1},
       {k:'tempo',l:'Tempo (h:mm ou horas)',req:1,help:'Ex.: 2:30 ou 2,5'},{k:'obs',l:'Observações',t:'textarea',rows:2,full:1}],
@@ -189,7 +189,7 @@ function medicaoForm(v, depois){
     ok:'Guardar medição', done:'Medição guardada. A velocidade do cortante já a inclui.',
     submit:function(x){ return A.add('emb_cortreg',{cortante:String(x.cortante).trim(), of:x.of||'', data:x.data, qtd:+x.qtd, pessoas:Math.round(+x.pessoas), horas:horasDe(x.tempo), obs:x.obs||'', porNome:S.names[S.uid]||''}).then(function(){ if(depois) depois() }) }});
 }
-function horasDe(t){ t=String(t||'').trim().replace(',','.'); var m=t.match(/^(d+):(d{1,2})$/); if(m) return +m[1]+ +m[2]/60; var n=parseFloat(t); return isFinite(n)? n : null }
+function horasDe(t){ t=String(t||'').trim().replace(',','.'); var m=t.match(/^(\d+):(\d{1,2})$/); if(m) return +m[1]+ +m[2]/60; var n=parseFloat(t); return isFinite(n)? n : null }
 function hmTxt(h){ var m=Math.round(h*60); return Math.floor(m/60)+':'+('0'+(m%60)).slice(-2) }
 function pdfsDe(mm){ mm=String(mm); var s=specs()[mm], l=A.list('emb_pdfs').filter(function(p){ return (p.mm||'').split(/[\s,;]+/).indexOf(mm)>=0 }); if(s&&s.pdf) l.unshift({titulo:'PDF da spec',url:s.pdf});
   A.list('emb_fichas').filter(function(f){ return String(f.mm)===mm }).forEach(function(f){ l.unshift({titulo:'Ficha de paletização'+(f.critico?' (crítico)':''), ficha:f.id}) }); return l }
@@ -257,6 +257,7 @@ function tipHtml(j, n, ini, fim, cap){
       L('Altura da palete',s.alturaPalete?fmt(s.alturaPalete,0)+' mm':null)+L('Tipo de palete',s.palete?esc(s.palete):null)+L('Proteção',s.protecao?esc(s.protecao):null)+L('Separação',sepTxt(s)?esc(sepTxt(s)):null)+L('Fiadas trabadas',s.trabadas==null?null:s.trabadas?'Sim':'Não')+L('Bandeiras',s.bandeiras?esc(s.bandeiras):null)+
       L('Cantoneiras',s.cantoneiras?'Sim':'Não')+L('Tampo de madeira',s.tampo?'Sim':'Não')+L('Retratilizado',s.retratil==null?null:s.retratil?'Sim':'Não')+L('Filme',s.filme?esc(s.filme):null)+
       L('Cintas long. / transv.',s.cintaL!=null||s.cintaT!=null?(s.cintaL!=null?s.cintaL:'–')+' / '+(s.cintaT!=null?s.cintaT:'–'):null)+'</div>' : '<p class="bad">MM sem specs de embalamento.</p>')+
+    (j.ofN?'<p class="muted">Esta OF tem '+j.ofN+' entregas no mapa ('+fmt(j.ofQ,0)+' uds no total). O tempo acima é só desta entrega ('+fmt(j.r.qtd,0)+' uds).</p>':'')+
     (j.base?'<p class="muted">Parte de uma OF dividida: '+fmt(j.r.qtd,0)+' de '+fmt(j.tot,0)+' uds.</p>':'')+
     (j.warn.length?'<p class="muted">'+esc(j.warn.join(' · '))+'</p>':'')+'<p class="muted">'+(j.fin?'Finalizada. Clique para reabrir.':'Clique para finalizar, dividir ou devolver à lista.')+'</p>';
 }
@@ -264,6 +265,7 @@ function jobCard(j, multi){
   return '<div class="eb-job'+(temSpec(j.s)?'':' nospec')+'" draggable="true" data-job="'+esc(j.k)+'" style="'+(temSpec(j.s)?'border-left-color:'+j.cor:'')+'" title="Arraste para uma equipa, ou clique e depois clique na equipa">'+
     '<b>'+esc(j.r.of?'OF '+j.r.of:'MM '+j.r.mm)+'</b> <span class="small">'+esc(j.r.cliente||'–')+'</span>'+(multi?' <span class="pill mute">'+esc(fdate(j.r.data))+'</span>':'')+(j.r.hora?' <span class="small muted">'+esc(j.r.hora)+'</span>':'')+
     (j.grupoN>1?' <span class="pill info" title="OF na mesma palete: movem-se juntas">grupo · '+j.grupoN+' OF</span>':'')+
+    (j.ofN?' <span class="pill warn" title="Esta OF tem várias entregas no mapa: este cartão é só uma delas">1 de '+j.ofN+' entregas · OF '+fmt(j.ofQ,0)+' uds</span>':'')+
     (j.base?' <span class="pill info">parte · '+fmt(j.r.qtd,0)+' de '+fmt(j.tot,0)+'</span>':'')+
     '<div class="small"><a href="#" data-spec="'+esc(j.r.mm)+'" class="mono">MM '+esc(j.r.mm)+'</a> · '+esc((j.desc||'').slice(0,48))+' '+(temFicha(j.r.mm)? '<a href="#" class="pill info" data-verficha="'+esc(j.r.mm)+'" title="Ficha de paletização">PDF</a>' : '<a href="#" class="small" data-novaficha="'+esc(j.k)+'" title="Não há ficha de paletização para este MM">+ ficha</a>')+'</div>'+
     '<div class="small muted">'+(j.pal!=null?fmt(j.pal,0)+' pal · ':'')+(j.r.qtd!=null?fmt(j.r.qtd,0)+' uds · ':'')+hm(j.t1)+' (1 pessoa)'+(j.est?' · estimado':'')+'</div>'+
@@ -331,6 +333,8 @@ A.register('cargas',{
       var fora={}; A.list('emb_planos').forEach(function(p){ if(p.id===pid||!p.turnos||!mapa||p.mapa!==mapa.id) return; TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ fora[k]=p.data }) }) }) });
       var js=todos.filter(function(j){ j.fin=!!FIN[j.k]; return usados[j.k] || (!fora[j.k] && !j.fin) }), nFora=todos.length-js.length;
       var byK={}; js.forEach(function(j){ byK[j.k]=j; var v=(plano.feito||{})[j.k]; j.feitoQ=v? v.q : 0 }); corOFs(js);
+      /* a mesma OF em várias linhas do mapa (várias entregas): cada bloco é só a sua linha; mostra-se o total da OF (sugestão Mónica, 03/12/2026) */
+      var OFT={}; if(mapa) mapa.linhas.forEach(function(r){ if(!r.of) return; var o=OFT[r.of]=OFT[r.of]||{n:0,q:0}; o.n++; o.q+=r.qtd||0 }); js.forEach(function(j){ var o=j.r.of&&OFT[j.r.of]; if(o&&o.n>1){ j.ofN=o.n; j.ofQ=o.q } });
       var GR={}; js.forEach(function(j){ if(j.r.grupo && !j.base) (GR[j.r.grupo]=GR[j.r.grupo]||[]).push(j.k) }); js.forEach(function(j){ if(j.r.grupo && !j.base) j.grupoN=GR[j.r.grupo].length });
       var livres=js.filter(function(j){ return !usados[j.k] });
       var tot1=js.reduce(function(s,j){return s+(j.t1||0)},0), totPal=js.reduce(function(s,j){return s+(j.pal||0)},0);
@@ -570,7 +574,7 @@ function fichaForm(j, ed){
     macosBase:s.macosBase||'', camadas:s.camadas||'', unMaco:s.unMaco||'', unPalete:unPal(s)||'', alturaPalete:s.alturaPalete||'', palete:s.palete||'', protecao:s.protecao||'', 
     cantoneiras:!!s.cantoneiras, tampo:!!s.tampo, trabadas:!!s.trabadas, bandeiras:s.bandeiras!=null?s.bandeiras:'', retratil:!!s.retratil, filme:s.filme||'', cintaL:s.cintaL!=null?s.cintaL:'', cintaT:s.cintaT!=null?s.cintaT:'', obs:s.obs||''};
   var foto=function(n){ var f=fotos[n-1]; return '<div class="fld"><span>Foto '+n+(f?' (escolha outra para substituir)':'')+'</span><input type="file" accept="image/*" capture="environment" data-foto="'+(n-1)+'"><img data-prev="'+(n-1)+'" alt="" src="'+(f?f.url:'')+'" style="display:'+(f?'block':'none')+';max-width:100%;max-height:160px;margin-top:6px;border-radius:6px"></div>' };
-  A.openForm({title:(ed?'Editar ficha · MM ':'Ficha de paletização · MM ')+j.r.mm, intro:ed? 'Altere o que for preciso: o FLOW volta a criar o PDF com os dados novos.'+(ed.dados?'':' Esta ficha foi criada antes de ser possível editar: os campos vêm das specs do MM e as fotos têm de ser juntas outra vez.') : 'Não existe ficha para este produto. Preencha o essencial e junte até 2 fotos: o FLOW cria o PDF e passa a mostrá-lo nesta OF e em todas as do mesmo MM.', values:v,
+  A.openForm({sup:1, title:(ed?'Editar ficha · MM ':'Ficha de paletização · MM ')+j.r.mm, intro:ed? 'Altere o que for preciso: o FLOW volta a criar o PDF com os dados novos.'+(ed.dados?'':' Esta ficha foi criada antes de ser possível editar: os campos vêm das specs do MM e as fotos têm de ser juntas outra vez.') : 'Não existe ficha para este produto. Preencha o essencial e junte até 2 fotos: o FLOW cria o PDF e passa a mostrá-lo nesta OF e em todas as do mesmo MM.', values:v,
     fields:[{t:'sep',l:'Produto'},{k:'of',l:'OF'},{k:'mm',l:'MM',req:1},{k:'cliente',l:'Cliente',req:1},{k:'descricao',l:'Descrição',full:1},{k:'critico',l:'Produto crítico',t:'check'},
       {t:'sep',l:'Paletização'},{k:'macosBase',l:'Maços por base',t:'number'},{k:'camadas',l:'Maços por altura',t:'number'},{k:'unMaco',l:'Unidades por maço (separação)',t:'number'},{k:'unPalete',l:'Unidades por palete',t:'number'},
       {k:'alturaPalete',l:'Altura da palete (mm)',t:'number'},{k:'palete',l:'Tipo de palete'},{k:'protecao',l:'Proteção sup./inf.'},
@@ -891,7 +895,7 @@ A.register('specs',{
           {click:1,max:200,empty:q?'Nenhum MM encontrado.':'Ainda não foram criadas specs na app.'});
     } else {
       var pq=fv('pdq','').toLowerCase().trim(), L=A.list('emb_pdfs').concat(A.list('emb_fichas').map(function(f){ return {id:'f:'+f.id, ficha:f.id, titulo:'Ficha de paletização'+(f.critico?' (crítico)':''), mm:f.mm, cliente:f.cliente, obs:'Criada no FLOW'+(f.por?' por '+f.por:'')} })).filter(function(p){ return !pq||[p.titulo,p.mm,p.cliente,p.obs].join(' ').toLowerCase().indexOf(pq)>=0 }).sort(A.by('titulo'));
-      acts='<button class="btn primary" id="pdNew">+ PDF</button>';
+      acts=(S.admin||A.can('embalamento'))? '<button class="btn primary" id="pdNew">+ PDF</button>' : '';
       body='<div class="filters"><input type="search" id="pdq" data-f="pdq" placeholder="Procurar título, MM, cliente…" value="'+esc(fv('pdq',''))+'" style="font-size:16px;padding:10px 12px"></div>'+
         '<p class="small muted" style="margin:-4px 0 10px">Especificações de paletização detalhadas. Para já são links; a ligação direta à biblioteca do SharePoint vem depois.</p>'+
         A.table(L,[{l:'Título',v:function(p){return '<b>'+esc(p.titulo)+'</b>'+(p.obs?'<div class="small muted">'+esc(p.obs)+'</div>':'')}},{l:'MM',v:function(p){return '<span class="mono small">'+esc(p.mm||'–')+'</span>'}},{l:'Cliente',v:function(p){return esc(p.cliente||'–')}},

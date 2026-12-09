@@ -149,10 +149,15 @@ function openForm(o){
   $('fok').onclick=go;
   $('frm').addEventListener('submit',function(e){ e.preventDefault(); go() });
 }
-function showModal(html, after){ $('box').innerHTML=html; $('modal').hidden=false; if(after) after($('box')) }
-function closeModal(){ $('modal').hidden=true; $('box').innerHTML=''; render() }
-$('modal').addEventListener('click',function(e){ if(e.target===this) closeModal() });
-document.addEventListener('keydown',function(e){ if(e.key==='Escape' && !$('modal').hidden) closeModal() });
+var modalSujo=false;
+function showModal(html, after){ $('box').innerHTML=html; $('modal').hidden=false; modalSujo=false; if(after) after($('box')) }
+function closeModal(){ $('modal').hidden=true; $('box').innerHTML=''; modalSujo=false; render() }
+/* clique fora ou Esc só fecham se não houver nada escrito; um clique que começa dentro (ex.: selecionar texto) e acaba fora não fecha */
+$('box').addEventListener('input',function(){ modalSujo=true });
+var modalDown=null; $('modal').addEventListener('mousedown',function(e){ modalDown=e.target });
+function foraModal(){ if(modalSujo){ toast('Tem texto escrito: use Cancelar para sair sem guardar.'); var b=$('box'); b.classList.remove('abana'); void b.offsetWidth; b.classList.add('abana'); return } closeModal() }
+$('modal').addEventListener('click',function(e){ var d=modalDown; modalDown=null; if(e.target===this && d===this) foraModal() });
+document.addEventListener('keydown',function(e){ if(e.key==='Escape' && !$('modal').hidden) foraModal() });
 function uerr(m){ var e=new Error(m); e.user=true; return e }
 
 /* ---------- tabela ---------- */

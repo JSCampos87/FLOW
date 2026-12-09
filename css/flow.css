@@ -650,3 +650,7 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 .eb-feitas{display:flex;flex-wrap:wrap;gap:4px}
 .eb-feita{border:1px solid var(--line);background:var(--ok-soft);color:var(--ok);border-radius:6px;padding:1px 6px;font:600 11px var(--f-mono);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .eb-quem.falta{border-style:dashed;color:var(--warn)}
+/* modal com texto escrito: clique fora ou Esc não fecham, a caixa abana para lembrar o "Cancelar" */
+@keyframes abana{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+#box.abana{animation:abana .25s ease-in-out 2}
+@media (prefers-reduced-motion:reduce){ #box.abana{animation:none} }

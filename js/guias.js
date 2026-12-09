@@ -67,7 +67,7 @@ var G={
        ['check','Verificar o que foi feito','Caixa ✓ em cada bloco: indique a quantidade já feita (25%, 50%, 75%, tudo ou o número). Os Indicadores contam essa quantidade (ex.: 100 000 de 120 000). Se for a quantidade toda, a OF fica concluída e sai da pilha; fica numa etiqueta ✓ por baixo da equipa, para reabrir.'],
        ['chart','Indicadores','Produtividade de cada turno: horas teóricas das OF feitas (pela tabela de velocidades) ÷ horas·pessoa disponíveis. 100% = ao ritmo da tabela.'],
        ['printer','Imprimir plano','“Imprimir plano”: escolha os dias e os turnos. Uma folha por turno, com as OF de cada equipa pela ordem, hora prevista, quantidades, specs e caixa para marcar.'],
-       ['people','Cais e grupos','“+ Cais” em cada turno: a pessoa que dá entrada às paletes, com trabalhos dados à mão. OF pintadas com a mesma cor no mapa (mesma palete) movem-se juntas.']],
+       ['people','Cais','“+ Cais” em cada turno: a pessoa que dá entrada às paletes, com trabalhos dados à mão. Na vista “Por OF” cada OF arrasta-se sozinha; para mover várias de uma vez use “Por cliente”.']],
     x:[[OK,'Verde: cabe no turno'],[BAD,'Vermelho: passa do fim do turno (linha tracejada)'],[WARN,'Amarelo: ainda por atribuir'],[MUTE,'Riscado: velocidade estimada (MM sem specs)']],
     d:'<b>Tempo de cada OF</b> = quantidade ÷ (uds/h por pessoa do cortante × pessoas). <b>MM sem specs?</b> O tempo é estimado. Clique em “preencher agora” e indique paletização e uds/h — o plano passa a ser exato.'},
 

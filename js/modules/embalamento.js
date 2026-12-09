@@ -119,7 +119,7 @@ function distribuir(js, turnos, cap, fix){
   var T={}, crews=[], byK={}; fix=fix||{}; js.forEach(function(j){ byK[j.k]=j });
   TURNOS.forEach(function(t){ T[t[0]]=(turnos[t[0]]||[]).map(function(c){ var x={id:c.id,n:c.n,min:c.min,cais:c.cais,pessoas:c.pessoas,jobs:(c.jobs||[]).filter(function(k){return fix[k]}),t:t[0]}; crews.push(x); return x }) });
   var load=function(c){ return carga(c,byK) };
-  var postos={}, grupo={}; js.forEach(function(j){ if(j.r.grupo && !j.base) (grupo[j.r.grupo]=grupo[j.r.grupo]||[]).push(j) });
+  var postos={}, grupo={};   /* grupos por cor do Excel desligados: cada OF é distribuída sozinha */
   crews=crews.filter(function(c){ return !c.cais }); TURNOS.forEach(function(t){ T[t[0]]=T[t[0]].filter(function(c){ return !c.cais }) });
   if(!crews.length) return null;
   js.filter(function(j){return j.t1!=null && !fix[j.k]}).sort(function(a,b){ var ha=(a.r.data||'')+(a.r.hora||'99'), hb=(b.r.data||'')+(b.r.hora||'99'); return ha<hb?-1:ha>hb?1:b.t1-a.t1 }).forEach(function(j){
@@ -228,7 +228,7 @@ function importMapa(){
       for(var i=0;i<parts;i++) await S.db.doc('emb_mapas/'+id+'_p'+i).set({mapa:id, nome:nome, importadoEm:A.nowIso(), importadoPor:S.uid||'', parte:i, linhas:rows.slice(i*500,(i+1)*500)});
       F.ebMapa=id; F.ebAte='';   /* o dia escolhido mantém-se, se existir no mapa novo */
       var miss=semSpecs(rows); S._ebMiss=miss.length? miss : null; S.tabs.emb='plano';
-      return rows.length+' entregas carregadas.'+(ng?' '+ng+' grupos de OF na mesma palete.':'')+(miss.length?' '+miss.length+' MM sem specs: vamos preenchê-los.':'');
+      return rows.length+' entregas carregadas.'+(miss.length?' '+miss.length+' MM sem specs: vamos preenchê-los.':'');
     }});
 }
 
@@ -343,7 +343,8 @@ A.register('cargas',{
       var byK={}; js.forEach(function(j){ byK[j.k]=j; var v=(plano.feito||{})[j.k]; j.feitoQ=v? v.q : 0 }); corOFs(js);
       /* a mesma OF em várias linhas do mapa (várias entregas): cada bloco é só a sua linha; mostra-se o total da OF (sugestão Mónica, 03/12/2026) */
       var OFT={}; if(mapa) mapa.linhas.forEach(function(r){ if(!r.of) return; var o=OFT[r.of]=OFT[r.of]||{n:0,q:0}; o.n++; o.q+=r.qtd||0 }); js.forEach(function(j){ var o=j.r.of&&OFT[j.r.of]; if(o&&o.n>1){ j.ofN=o.n; j.ofQ=o.q } });
-      var GR={}; js.forEach(function(j){ if(j.r.grupo && !j.base) (GR[j.r.grupo]=GR[j.r.grupo]||[]).push(j.k) }); js.forEach(function(j){ if(j.r.grupo && !j.base) j.grupoN=GR[j.r.grupo].length });
+      /* sem grupos por cor do Excel: na vista por OF cada OF move-se sozinha; para mover um conjunto, use a vista por cliente (pedido do João, 09/12/2026) */
+      var GR={};
       var livres=js.filter(function(j){ return !usados[j.k] });
       var tot1=js.reduce(function(s,j){return s+(j.t1||0)},0), totPal=js.reduce(function(s,j){return s+(j.pal||0)},0);
       var semSp=semSpecs(js.map(function(j){return j.r})), nEst=js.filter(function(j){return j.est}).length;

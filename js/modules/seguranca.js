@@ -83,6 +83,59 @@ function acaoForm(a, base){
       if(v.estado!=='Realizado') delete o.realizadoEm;
       return edit? A.put('seg_acoes', x.id, o) : A.add('seg_acoes', o) } });
 }
+/* ---------- indicadores do PDCA (sobre as ações filtradas, sem o filtro de estado) ---------- */
+function pct(a,b){ return b? Math.round(a*100/b)+'%' : '–' }
+function kpiBox(l){ return '<div class="kpis">'+l.map(function(k){ return '<div class="kpi'+(k[2]?' '+k[2]:'')+'"><b>'+k[0]+'</b><span>'+k[1]+'</span></div>' }).join('')+'</div>' }
+function barra(c){ var t=c.n||1, seg=[['ok',c.r],['info',c.c],['warn',c.p],['bad',c.at]];
+  return '<div class="sg-bar" title="Realizadas '+c.r+' · em curso '+c.c+' · pendentes '+c.p+' · atrasadas '+c.at+'">'+seg.map(function(x){ return x[1]? '<i style="width:'+(x[1]*100/t)+'%;background:var(--'+x[0]+')"></i>' : '' }).join('')+'</div>' }
+function conta(l){ var c={n:l.length, r:0, c:0, p:0, at:0, alt:0};
+  l.forEach(function(a){ if(a.estado==='Realizado') c.r++; else if(atrasada(a)) c.at++; else if(a.estado==='Pendente') c.p++; else c.c++; if((a.datas||[]).length) c.alt++ }); return c }
+function grupo(l, chave, max){ var g={}; l.forEach(function(a){ (chave(a)||['(sem)']).forEach(function(k){ (g[k]=g[k]||[]).push(a) }) });
+  return Object.keys(g).map(function(k){ return Object.assign({id:k, k:k}, conta(g[k])) }).sort(function(a,b){ return (b.at-a.at) || ((b.n-b.r)-(a.n-a.r)) || (b.n-a.n) }).slice(0, max||50) }
+var COLS_IND=[{l:'Total',n:1,v:function(c){ return c.n }},{l:'Realizadas',n:1,v:function(c){ return c.r }},{l:'Em curso',n:1,v:function(c){ return c.c||'–' }},{l:'Pendentes',n:1,v:function(c){ return c.p||'–' }},
+  {l:'Atrasadas',n:1,v:function(c){ return c.at? '<b style="color:var(--bad)">'+c.at+'</b>' : '–' }},{l:'% realizadas',n:1,v:function(c){ return pct(c.r,c.n) }},{l:'',v:barra}];
+function tabelaInd(titulo, l, chave, rot, max, nota){ return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+titulo+'</h2>'+(nota?'<span class="small muted">'+nota+'</span>':'')+'</div>'+
+  A.table(grupo(l, chave, max), [{l:rot, v:function(c){ return esc(c.k) }}].concat(COLS_IND), {empty:'Sem ações.'})+'</div>' }
+function indPdca(l, ano){
+  if(!l.length) return '<div class="panel empty">Sem ações com estes filtros.</div>';
+  var c=conta(l), ab=c.n-c.r, hoje=A.today();
+  var fech=l.filter(function(a){ return a.estado==='Realizado' && a.realizadoEm && a.dataInicio }), dFecho=fech.map(function(a){ return A.days(a.dataInicio, a.realizadoEm) }).filter(function(d){ return d>=0 });
+  var noPrazo=fech.filter(function(a){ return a.dataFim }), ok=noPrazo.filter(function(a){ return a.realizadoEm<=a.dataFim }).length;
+  var semPrazo=l.filter(function(a){ return a.estado!=='Realizado' && !a.dataFim }).length, semResp=l.filter(function(a){ return a.estado!=='Realizado' && !a.responsavel }).length;
+  var idade=l.filter(function(a){ return a.estado!=='Realizado' && a.dataInicio }).map(function(a){ return A.days(a.dataInicio) });
+  var atrDias=l.filter(atrasada).map(function(a){ return A.days(a.dataFim) });
+  var h=kpiBox([[c.n,'Ações'],[c.r+' <small>('+pct(c.r,c.n)+')</small>','Realizadas','ok'],[c.c,'Em curso'],[c.p,'Pendentes',c.p?'warn':''],[c.at+' <small>('+pct(c.at,ab)+' das abertas)</small>','Atrasadas',c.at?'bad':''],
+      [noPrazo.length? pct(ok,noPrazo.length) : '–','Realizadas dentro do prazo'],[dFecho.length? fmt(A.mean(dFecho),0)+' d' : '–','Tempo médio até fechar'],
+      [idade.length? fmt(A.mean(idade),0)+' d' : '–','Idade média das abertas'],[atrDias.length? fmt(A.mean(atrDias),0)+' d' : '–','Atraso médio'],[c.alt,'Com o prazo alterado'],
+      [semPrazo+' / '+semResp,'Abertas sem prazo / sem responsável',(semPrazo||semResp)?'warn':'']])+
+    '<p class="small muted" style="margin:4px 0 14px">Os indicadores seguem os filtros acima (máquina, origem, prioridade, ano…). "Dentro do prazo" e "tempo até fechar" só contam as ações fechadas no FLOW (o Excel não traz a data de fecho).</p>';
+  /* evolução mensal do ano */
+  var y=ano||hoje.slice(0,4), meses=[], mesHoje=hoje.slice(0,7);
+  for(var m=1;m<=12;m++){ (function(k){ var fim=k+'-31', ref=k===mesHoje? hoje : fim, futuro=k>mesHoje;
+    var abertoEm=function(a){ return a.dataInicio && a.dataInicio<=fim && !(a.estado==='Realizado' && (!a.realizadoEm || a.realizadoEm<=fim)) };
+    meses.push({id:k, mes:k, novas:l.filter(function(a){ return String(a.dataInicio||'').slice(0,7)===k }).length,
+      fechadas:l.filter(function(a){ return a.estado==='Realizado' && String(a.realizadoEm||'').slice(0,7)===k }).length,
+      prazo:l.filter(function(a){ return String(a.dataFim||'').slice(0,7)===k }).length,
+      abertas:futuro? null : l.filter(abertoEm).length,
+      atr:futuro? null : l.filter(function(a){ return abertoEm(a) && a.dataFim && a.dataFim<ref }).length}) })(y+'-'+('0'+m).slice(-2)) }
+  h+='<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+y+' mês a mês</h2><span class="small muted">Abertas e atrasadas: como estavam no fim de cada mês</span></div>'+
+    A.table(meses,[{l:'Mês',v:function(r){ return '<span class="mono">'+r.mes+'</span>' }},{l:'Novas',n:1,v:function(r){ return r.novas||'–' }},{l:'Fechadas no FLOW',n:1,v:function(r){ return r.fechadas||'–' }},
+      {l:'Com prazo no mês',n:1,v:function(r){ return r.prazo||'–' }},{l:'Abertas no fim do mês',n:1,v:function(r){ return r.abertas==null?'':r.abertas }},{l:'Atrasadas no fim do mês',n:1,v:function(r){ return r.atr==null?'': r.atr? '<b style="color:var(--bad)">'+r.atr+'</b>' : '0' }}])+'</div>';
+  /* carga das próximas semanas */
+  var abertas=l.filter(function(a){ return a.estado!=='Realizado' }), sems=[{id:'atr', w:'Atrasadas', n:abertas.filter(atrasada).length, bad:1}];
+  for(var i=0;i<8;i++){ (function(w){ sems.push({id:w, w:'S'+w.slice(-2)+' · até '+fdate(dataDaSemana(w)), n:abertas.filter(function(a){ return a.dataFim && !atrasada(a) && semanaDe(a.dataFim)===w }).length}) })(semanaDe(somaDias(hoje,i*7))) }
+  var lim=dataDaSemana(semanaDe(somaDias(hoje,49)));
+  sems.push({id:'dep', w:'Depois', n:abertas.filter(function(a){ return a.dataFim && a.dataFim>lim }).length},{id:'sem', w:'Sem prazo', n:semPrazo});
+  h+='<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Ações em aberto por semana de fim</h2></div>'+
+    A.table(sems,[{l:'Semana',v:function(r){ return r.bad? '<b style="color:var(--bad)">'+r.w+'</b>' : esc(r.w) }},{l:'Ações',n:1,v:function(r){ return r.n||'–' }}])+'</div>';
+  var pessoas=function(a){ var p=String(a.responsavel||'').split(/s*[/,;+]s*|s+es+/).map(function(x){ return x.trim() }).filter(Boolean); return p.length? p : null };
+  h+=tabelaInd('Por origem', l, function(a){ return a.origem? [a.origem] : null }, 'Origem')+
+    tabelaInd('Por prioridade', l, function(a){ return a.prioridade? [a.prioridade] : null }, 'Prioridade')+
+    tabelaInd('Por responsável', l, pessoas, 'Responsável', 40, 'Ações partilhadas contam para cada pessoa')+
+    tabelaInd('Por máquina', l, function(a){ return a.maquina? [String(a.maquina).trim()] : null }, 'Máquina', 40)+
+    tabelaInd('Por área', l, function(a){ return a.area? [a.area] : null }, 'Área', 40);
+  return h;
+}
 A.register('pdca',{
   html:function(){
     var todas=acoes(), ano=F('pAno', String(new Date().getFullYear())), q=A.norm(F('pQ','')), org=F('pOrg',''), est=F('pEst','abertas'), so=F('pMin',false),
@@ -94,15 +147,16 @@ A.register('pdca',{
       sems=uniq(function(a){ return a.dataFim? semanaDe(a.dataFim) : '' }).reverse().map(function(w){ return [w, 'S'+w.slice(-2)+' · '+w.slice(0,4)+' (até '+fdate(dataDaSemana(w))+')'] });
     var nFil=[maq,F('pAc',''),pri,sem,F('pResp',''),org,F('pQ','')].filter(Boolean).length;
     var anos=Array.from(new Set(todas.map(function(a){ return String(a.dataInicio||'').slice(0,4) }).filter(Boolean))).sort().reverse();
-    var rows=todas.filter(function(a){
+    var base=todas.filter(function(a){
       if(ano && String(a.dataInicio||'').slice(0,4)!==ano && !(a.estado!=='Realizado' && String(a.dataInicio||'').slice(0,4)<ano)) return false;
       if(org && a.origem!==org) return false; if(so && !minha(a)) return false;
       if(maq && String(a.maquina||'').trim()!==maq) return false; if(pri && a.prioridade!==pri) return false;
       if(sem && (!a.dataFim || semanaDe(a.dataFim)!==sem)) return false;
       if(qa && A.norm(a.acao).indexOf(qa)<0) return false; if(resp && A.norm(a.responsavel).indexOf(resp)<0) return false;
-      if(est==='abertas' && a.estado==='Realizado') return false; if(est==='atrasadas' && !atrasada(a)) return false; if(ESTADOS_AC.indexOf(est)>=0 && a.estado!==est) return false;
       return !q || A.norm([a.acao,a.responsavel,a.maquina,a.area,a.colaborador,a.numSup,a.refNum,a.obs].join(' ')).indexOf(q)>=0 })
       .sort(function(a,b){ return (atrasada(b)?1:0)-(atrasada(a)?1:0) || String(a.dataFim||'9').localeCompare(String(b.dataFim||'9')) });
+    var rows=base.filter(function(a){ return !(est==='abertas' && a.estado==='Realizado') && !(est==='atrasadas' && !atrasada(a)) && !(ESTADOS_AC.indexOf(est)>=0 && a.estado!==est) });
+    var tp=A.tab('seg_p','lista');
     var ab=todas.filter(function(a){ return a.estado!=='Realizado' }), at=ab.filter(atrasada), mine=ab.filter(minha), feitas=todas.filter(function(a){ return a.estado==='Realizado' && String(a.realizadoEm||a.dataFim||'').slice(0,4)===String(new Date().getFullYear()) });
     return A.head({c:C,mod:MOD,title:'PDCA de segurança',p:'Todas as ações de segurança, de todas as origens: comunicados de risco, acidentes, EPH, comité de segurança e plano de prevenção. A vermelho as que passaram o prazo.',
         acts:(gestor()?'<button class="btn" id="pImp">Importar Excel do PDCA</button>':'')+(supervisor()?'<button class="btn primary" id="pNew">+ Ação</button>':'')})+
@@ -112,15 +166,16 @@ A.register('pdca',{
         '<input type="search" data-sf="pResp" placeholder="Responsável…" value="'+esc(F('pResp',''))+'">'+
         sel('pMaq', maqs, 'Todas as máquinas')+sel('pOrg', orgs, 'Todas as origens')+sel('pPri', pris, 'Todas as prioridades')+sel('pSem', sems, 'Todas as semanas de fim')+
         sel('pAno', anos, 'Todos os anos')+
-        '<select data-sf="pEst">'+[['abertas','Em aberto'],['atrasadas','Atrasadas'],['Pendente','Pendentes'],['Em curso','Em curso'],['Realizado','Realizadas'],['','Todas']].map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===est?' selected':'')+'>'+o[1]+'</option>' }).join('')+'</select>'+
-        '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-sf="pMin"'+(so?' checked':'')+'> Só as minhas</label>'+(nFil?'<button class="btn sm ghost" id="pLimpa">Limpar filtros ('+nFil+')</button>':'')+'<span class="small muted" style="align-self:center">'+rows.length+' ações</span></div>'+
-      A.table(rows,[{l:'Origem',v:function(a){ return '<span class="small">'+esc(a.origem||'–')+'</span>'+(a.refNum?'<br><span class="small mono muted">'+esc(a.refNum)+'</span>':'') }},
+        (tp==='ind'?'':'<select data-sf="pEst">'+[['abertas','Em aberto'],['atrasadas','Atrasadas'],['Pendente','Pendentes'],['Em curso','Em curso'],['Realizado','Realizadas'],['','Todas']].map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===est?' selected':'')+'>'+o[1]+'</option>' }).join('')+'</select>')+
+        '<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-sf="pMin"'+(so?' checked':'')+'> Só as minhas</label>'+(nFil?'<button class="btn sm ghost" id="pLimpa">Limpar filtros ('+nFil+')</button>':'')+'<span class="small muted" style="align-self:center">'+(tp==='ind'?base:rows).length+' ações</span></div>'+
+      A.tabs('seg_p',[['lista','Ações'],['ind','Indicadores']],tp)+
+      (tp==='ind'? indPdca(base, ano) : A.table(rows,[{l:'Origem',v:function(a){ return '<span class="small">'+esc(a.origem||'–')+'</span>'+(a.refNum?'<br><span class="small mono muted">'+esc(a.refNum)+'</span>':'') }},
         {l:'Máquina',v:function(a){ return esc(a.maquina||'–')+(a.area?'<br><span class="small muted">'+esc(a.area)+'</span>':'') }},
         {l:'Ação',v:function(a){ return esc(a.acao||'')+(a.obs?'<br><span class="small muted">'+esc(String(a.obs).slice(0,90))+'</span>':'') }},
         {l:'Prioridade',v:function(a){ return pillPrio(a.prioridade) }},{l:'Responsável',v:function(a){ return esc(a.responsavel||'–') }},
         {l:'Início',v:function(a){ return '<span class="mono small">'+(a.dataInicio?fdate(a.dataInicio):'–')+'</span>' }},
         {l:'Semana de fim',v:function(a){ return '<span class="mono small"'+(atrasada(a)?' style="color:var(--bad);font-weight:600"':'')+'>'+semCurta(a.dataFim)+'</span>'+((a.datas||[]).length?' <span class="pill mute" title="Prazo alterado">'+a.datas.length+'×</span>':'') }},
-        {l:'Estado',v:function(a){ return pillEstado(atrasada(a)?'Atrasada':a.estado) }}],{click:1,max:600,empty:'Sem ações com estes filtros.'+(todas.length?'':' Importe o Excel do PDCA ou acrescente uma ação.')});
+        {l:'Estado',v:function(a){ return pillEstado(atrasada(a)?'Atrasada':a.estado) }}],{click:1,max:600,empty:'Sem ações com estes filtros.'+(todas.length?'':' Importe o Excel do PDCA ou acrescente uma ação.')}));
   },
   bind:function(r){ bindF(r);
     A.bindRows(r,function(id){ var a=A.get('seg_acoes',id); if(a) acaoForm(a) });
@@ -417,13 +472,28 @@ function indicadores(){
   if(!anos.length) return '<div class="panel empty">Ainda sem acidentes registados.</div>';
   var lin=anos.map(function(y){ var x=L.filter(function(a){ return String(a.data).slice(0,4)===y }), cb=x.filter(function(a){ return a.baixa==='Com baixa' }), dias=x.reduce(function(s,a){ return s+(+a.diasBaixa||0) },0), hr=+h[y]||0;
     return {id:y, ano:y, n:x.length, cb:cb.length, sb:x.length-cb.length, dias:dias, if_:hr? cb.length*1e6/hr : null, ig:hr? dias*1e3/hr : null, inv:x.filter(function(a){ return a.invEm }).length} });
-  var ano=A.today().slice(0,4), meses=[0,1,2,3,4,5,6,7,8,9,10,11].map(function(m){ var k=ano+'-'+('0'+(m+1)).slice(-2), x=L.filter(function(a){ return String(a.data).slice(0,7)===k }); return {id:k, mes:k, cb:x.filter(function(a){ return a.baixa==='Com baixa' }).length, sb:x.filter(function(a){ return a.baixa!=='Com baixa' }).length} });
+  var ano=A.today().slice(0,4), meses=[0,1,2,3,4,5,6,7,8,9,10,11].map(function(m){ var k=ano+'-'+('0'+(m+1)).slice(-2), x=L.filter(function(a){ return String(a.data).slice(0,7)===k }); return {id:k, mes:k, cb:x.filter(function(a){ return a.baixa==='Com baixa' }).length, sb:x.filter(function(a){ return a.baixa!=='Com baixa' }).length, dias:x.reduce(function(s,a){ return s+(+a.diasBaixa||0) },0)} });
   var porPosto={}; L.filter(function(a){ return String(a.data).slice(0,4)===ano }).forEach(function(a){ var k=a.posto||'–'; porPosto[k]=(porPosto[k]||0)+1 });
-  return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Por ano</h2><span class="small muted">IF = acidentes com baixa × 1 000 000 ÷ horas trabalhadas · IG = dias perdidos × 1 000 ÷ horas trabalhadas'+(gestor()?' · horas em “Configurar”':'')+'</span></div>'+
+  var LA=L.filter(function(a){ return String(a.data).slice(0,4)===ano }), invOk=L.filter(function(a){ return a.invEm }), invPrazo=invOk.filter(function(a){ return String(a.invEm).slice(0,10)<=prazoInv(a) }).length;
+  var cm=conta(acoes().filter(function(a){ return /^Acidente/.test(a.origem||'') }));
+  var por=function(t,f,rot){ var g={}; LA.forEach(function(a){ var k=f(a)||'(não indicado)'; g[k]=(g[k]||0)+1 }); return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+ano+' '+t+'</h2></div>'+
+    A.table(Object.keys(g).sort(function(a,b){ return g[b]-g[a] }).map(function(k){ return {id:k, k:k, n:g[k]} }),[{l:rot,v:function(r){ return esc(r.k) }},{l:'Acidentes',n:1,v:function(r){ return r.n }},{l:'%',n:1,v:function(r){ return pct(r.n,LA.length) }}],{empty:'Sem acidentes este ano.'})+'</div>' };
+  var DS=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+  var turno=function(a){ var m=/(d{1,2})s*[h:]/.exec(a.hora||''); if(!m) return ''; var x=+m[1]; return x>=6&&x<14? 'Manhã (6–14h)' : x>=14&&x<22? 'Tarde (14–22h)' : 'Noite (22–6h)' };
+  var segue='<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Seguimento</h2></div>'+
+      kpiBox([[invOk.length+' de '+L.length,'Acidentes investigados'],[pct(invPrazo,invOk.length),'Investigações dentro dos 5 dias'],[pct(L.filter(function(a){ return a.notificadoEm }).length,L.length),'Notificados ao grupo'],
+       [cm.n,'Medidas de acidentes'],[cm.r+' ('+pct(cm.r,cm.n)+')','Medidas realizadas','ok'],[cm.c+cm.p,'Medidas em curso / pendentes'],[cm.at,'Medidas atrasadas',cm.at?'bad':'']])+'</div>';
+  var detalhe=por('por tipo de assistência', function(a){ return a.assistencia }, 'Assistência')+
+    por('por parte do corpo', function(a){ return a.inv&&a.inv.corpo }, 'Parte do corpo')+
+    por('por gravidade (investigação)', function(a){ return a.inv&&a.inv.danos }, 'Gravidade')+
+    por('por turno', turno, 'Turno')+
+    por('por dia da semana', function(a){ return a.data? DS[new Date(a.data+'T12:00:00').getDay()] : '' }, 'Dia')+
+    por('por empresa', function(a){ return a.empresa || 'Graphicsleader' }, 'Empresa');
+  return segue+'<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Por ano</h2><span class="small muted">IF = acidentes com baixa × 1 000 000 ÷ horas trabalhadas · IG = dias perdidos × 1 000 ÷ horas trabalhadas'+(gestor()?' · horas em “Configurar”':'')+'</span></div>'+
       A.table(lin,[{l:'Ano',v:function(r){ return '<b>'+r.ano+'</b>' }},{l:'Acidentes',n:1,v:function(r){ return r.n }},{l:'Com baixa',n:1,v:function(r){ return r.cb }},{l:'Sem baixa',n:1,v:function(r){ return r.sb }},{l:'Dias perdidos',n:1,v:function(r){ return fmt(r.dias,0) }},
         {l:'IF',n:1,v:function(r){ return r.if_==null?'–':fmt(r.if_,1) }},{l:'IG',n:1,v:function(r){ return r.ig==null?'–':fmt(r.ig,2) }},{l:'Investigados',n:1,v:function(r){ return r.inv+' de '+r.n }}])+'</div>'+
-    '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+ano+' por mês</h2></div>'+A.table(meses,[{l:'Mês',v:function(r){ return '<span class="mono">'+r.mes+'</span>' }},{l:'Com baixa',n:1,v:function(r){ return r.cb||'–' }},{l:'Sem baixa',n:1,v:function(r){ return r.sb||'–' }}])+'</div>'+
-    '<div class="panel"><div class="ph"><h2>'+ano+' por posto</h2></div>'+A.table(Object.keys(porPosto).sort(function(a,b){ return porPosto[b]-porPosto[a] }).map(function(k){ return {id:k, p:k, n:porPosto[k]} }),[{l:'Posto',v:function(r){ return esc(r.p) }},{l:'Acidentes',n:1,v:function(r){ return r.n }}],{empty:'Sem acidentes este ano.'})+'</div>';
+    '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+ano+' por mês</h2></div>'+A.table(meses,[{l:'Mês',v:function(r){ return '<span class="mono">'+r.mes+'</span>' }},{l:'Com baixa',n:1,v:function(r){ return r.cb||'–' }},{l:'Sem baixa',n:1,v:function(r){ return r.sb||'–' }},{l:'Dias perdidos',n:1,v:function(r){ return r.dias||'–' }}])+'</div>'+
+    '<div class="panel"><div class="ph"><h2>'+ano+' por posto</h2></div>'+A.table(Object.keys(porPosto).sort(function(a,b){ return porPosto[b]-porPosto[a] }).map(function(k){ return {id:k, p:k, n:porPosto[k]} }),[{l:'Posto',v:function(r){ return esc(r.p) }},{l:'Acidentes',n:1,v:function(r){ return r.n }}],{empty:'Sem acidentes este ano.'})+'</div>'+detalhe;
 }
 function acidHtml(){
   var head=A.head({c:C,mod:MOD,title:'Acidentes de trabalho',p:'Reportar o acidente (parte interno do grupo, 4 horas), investigar em 5 dias com medidas sugeridas, seguir as medidas no PDCA e acompanhar os indicadores.',

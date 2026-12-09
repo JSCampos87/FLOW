@@ -671,3 +671,5 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 .sg-m{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 140px minmax(0,1fr) auto;gap:6px;align-items:start;padding:5px 0;border-top:1px solid var(--line)}
 .sg-m textarea,.sg-m input{border:1px solid var(--line);background:var(--surface-2);border-radius:8px;padding:7px 8px;font-size:14px;width:100%;min-width:0}
 @media (max-width:760px){ .sg-m{grid-template-columns:1fr 1fr} .sg-m textarea{grid-column:1/-1} }
+.sg-bar{display:flex;height:8px;min-width:90px;border-radius:4px;overflow:hidden;background:var(--line)}
+.sg-bar i{display:block;height:100%}

@@ -11,9 +11,13 @@ var cache=null;
 function canonKey(){ return A.list('aliases').length+'/'+A.list('maquinas').length+'/'+A.list('operadores').length+'/'+(S._aliasStamp||0) }
 function maps(){
   var k=canonKey(); if(cache&&cache.k===k) return cache;
-  var c={k:k, maquina:{}, operador:{}, cliente:{}, alias:{maquina:{},operador:{},cliente:{}}};
+  var c={k:k, maquina:{}, operador:{}, cliente:{}, alias:{maquina:{},operador:{},cliente:{}}, opNum:{}, opPorNome:{}};
   A.list('maquinas').forEach(function(m){ c.maquina[norm(m.nome)]=m.nome; if(m.modelo) c.maquina[norm(m.modelo)]=c.maquina[norm(m.modelo)]||m.nome; (m.aliases||[]).forEach(function(a){ c.maquina[norm(a)]=m.nome }) });
-  A.list('operadores').forEach(function(o){ c.operador[norm(o.nome)]=o.nome; if(o.numero) c.operador[norm(o.numero)]=o.nome });
+  /* operadores: o n.º de colaborador (= n.º do SAP) identifica a pessoa; o nome abreviado (nome) é o que aparece em todo o FLOW.
+     O nome completo do SAP e os outros nomes usados (aliases) levam ao mesmo operador. O nome abreviado de um manda sobre os outros nomes de outro. */
+  var OPS=A.list('operadores');
+  OPS.forEach(function(o){ if(!o.nome) return; c.operador[norm(o.nome)]=o.nome; if(!c.opPorNome[norm(o.nome)]) c.opPorNome[norm(o.nome)]=o; var n=numN(o.numero); if(n){ c.operador[n]=o.nome; if(!c.opNum[n]) c.opNum[n]=o } });
+  OPS.forEach(function(o){ if(!o.nome) return; [o.nomeCompleto].concat(o.aliases||[]).forEach(function(x){ var kx=norm(x); if(kx && !c.operador[kx]) c.operador[kx]=o.nome }) });
   c.ign={maquina:{},operador:{},cliente:{}};
   A.list('aliases').forEach(function(a){ if(!c.alias[a.tipo]) return; if(a.ignorar) c.ign[a.tipo][norm(a.de)]=1; else c.alias[a.tipo][norm(a.de)]=a.para });
   cache=c; return c;
@@ -21,6 +25,8 @@ function maps(){
 /* devolve o nome canónico (ou o próprio valor se não houver correspondência) */
 function canon(tipo, v){
   if(v==null||v==='') return v; var c=maps(), n=norm(v);
+  /* operador do SAP "Nome Completo (00000673)": manda o n.º */
+  if(tipo==='operador'){ var m=String(v).match(/\((\d+)\)\s*$/); if(m){ if(c.opNum[numN(m[1])]) return c.opNum[numN(m[1])].nome; n=norm(String(v).replace(/\s*\(\d+\)\s*$/,'')) } }
   return c.alias[tipo][n] || (c[tipo]&&c[tipo][n]) || v;
 }
 function known(tipo, v){ var c=maps(), n=norm(v); return !!(c.alias[tipo][n] || (c[tipo]&&c[tipo][n])) }
@@ -30,6 +36,31 @@ function canonInc(r){
   if(r.opOrigem){ var ops=String(r.opOrigem).split(',').map(function(x){ return canon('operador',x.trim()) }).join(', '); if(ops!==r.opOrigem){ o=o||Object.assign({},r); o._opOrigem=r.opOrigem; o.opOrigem=ops } }
   return o||r;
 }
+function numN(x){ return String(x==null?'':x).replace(/D/g,'').replace(/^0+/,'') }
+/* ficha do operador nos dados mestre: pelo n.º (se houver) ou por qualquer nome dele */
+function opPorNum(n){ n=numN(n); return n? maps().opNum[n]||null : null }
+function opRec(v, num){ var r=num? opPorNum(num) : null; if(r) return r; if(v==null||v==='') return null; return maps().opPorNome[norm(canon('operador', v))]||null }
+/* nome a mostrar em todo o FLOW (nome abreviado dos dados mestre) */
+function opNome(v, num){ var r=opRec(v, num); return r? r.nome : (v? canon('operador', v) : '') }
+
+/* ---------- fotografias dos operadores (coleção op_fotos, lidas a pedido; nunca no código nem no Git) ----------
+   Documento "o-<id do operador>"; as antigas, gravadas pelo nome, continuam a ser encontradas. */
+var FOTO={}, FOTO_LIDA={}, FOTO_CURTO={};
+function fotoIds(v){ var r=opRec(v), L=[]; if(r) L.push('o-'+A.idKey(r.id)); [v, r&&r.nome, r&&r.nomeCompleto].concat(r&&r.aliases||[]).forEach(function(x){ if(x){ var k=A.idKey(norm(x)); if(L.indexOf(k)<0) L.push(k) } }); return L }
+function fotoOp(v){ return v? FOTO[fotoIds(v)[0]]||'' : '' }
+function curtoFotoOp(v){ return v? FOTO_CURTO[fotoIds(v)[0]]||'' : '' }
+async function lerFotosOp(vs){ if(!S.db) return false; var novas=false;
+  await Promise.all((vs||[]).filter(Boolean).map(async function(v){ var ids=fotoIds(v), key=ids[0]; if(FOTO_LIDA[key]) return; FOTO_LIDA[key]=1;
+    for(var i=0;i<ids.length;i++){ var d=await S.db.doc('op_fotos/'+ids[i]).get().catch(function(){ return null });
+      if(d && d.foto){ FOTO[key]=d.foto; if(d.curto) FOTO_CURTO[key]=d.curto; novas=true; return } } }));
+  return novas }
+async function gravarFotoOp(v, dataUrl, extra){ var key=fotoIds(v)[0], r=opRec(v), ant=S.db? await S.db.doc('op_fotos/'+key).get().catch(function(){ return null }) : null;
+  await A.put('op_fotos', key, Object.assign({}, ant? A.clean(ant) : {}, {nome:r? r.nome : v, opId:r? r.id : '', numero:r? r.numero||'' : '', foto:dataUrl}, extra||{}));
+  FOTO[key]=dataUrl; FOTO_LIDA[key]=1; if(extra && extra.curto) FOTO_CURTO[key]=extra.curto }
+/* reduz a fotografia a um quadrado de 360 px (corte ao centro, um pouco acima, onde costuma estar a cara) */
+function reduzirFoto(file){ return new Promise(function(res, rej){ var rd=new FileReader(); rd.onload=function(){ var im=new Image(); im.onload=function(){ var s=Math.min(im.width, im.height), k=Math.min(1, 360/s), cv=document.createElement('canvas');
+  cv.width=cv.height=Math.round(s*k); cv.getContext('2d').drawImage(im, (im.width-s)/2, Math.max(0,(im.height-s)/3), s, s, 0, 0, cv.width, cv.height); res(cv.toDataURL('image/jpeg',0.8)) }; im.onerror=rej; im.src=rd.result }; rd.onerror=rej; rd.readAsDataURL(file) }) }
+A.numN=numN; A.opPorNum=opPorNum; A.opRec=opRec; A.opNome=opNome; A.fotoOp=fotoOp; A.curtoFotoOp=curtoFotoOp; A.lerFotosOp=lerFotosOp; A.gravarFotoOp=gravarFotoOp; A.reduzirFoto=reduzirFoto;
 A.norm=norm; A.canon=canon; A.canonKey=canonKey; A.canonInc=canonInc; A.known=known;
 
 /* ---------- sugestão de correspondência ---------- */

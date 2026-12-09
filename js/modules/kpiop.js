@@ -10,11 +10,12 @@
 var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, K=window.KPICore, C='var(--c-ind)';
 var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 var O={ano:null, sem:null, n:3, hT:8, hS:4, hM:16, hA:40};
-var FOTOS={}, CURTO={}, FOTOS_LIDAS={}, A_CARREGAR=null, REC=5;
+var A_CARREGAR=null, REC=5;
 function KP(){ return window.KPI }
 function pad(n){ return ('0'+n).slice(-2) }
 function fdt(d){ return d? d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4) : '' }
-function nomeOp(v){ return v? (A.canon? A.canon('operador', v) : v) : '' }
+/* operador: o n.º do SAP liga-o à ficha dos dados mestre (nome abreviado); sem ficha, o nome canónico */
+function nomeOp(v, num){ return A.opNome? A.opNome(v, num) : v||'' }
 function milhar(v){ return v==null||!isFinite(v)? '' : String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g,' ') }
 function pct(v){ return v==null? '' : fmt(v*100,1)+'%' }
 function cfgOp(){ return A.cfg('kpiop')||{} }
@@ -35,7 +36,7 @@ function calcular(F){
   var ws=todas.filter(function(w){ return w<=sem }).slice(-O.n), ws5=todas.filter(function(w){ return w<=sem }).slice(-REC);
   var ate=function(f){ return f.anoSem<ano || (f.anoSem===ano && f.sem<=sem) };
   var fimSem=F.filter(function(f){ return f.anoSem===ano && f.sem===sem }).reduce(function(m,f){ return f.diaCal>m? f.diaCal : m },''), mes=+fimSem.slice(5,7)||1;
-  var G={}; F.forEach(function(f){ var op=nomeOp(f.op); if(!op || !(f.ht>0 || f.qOut>0)) return; var k=f.maq+'|'+op; (G[k]=G[k]||{maq:f.maq, op:op, L:[]}).L.push(f) });
+  var G={}; F.forEach(function(f){ var op=nomeOp(f.op, f.opNum); if(!op || !(f.ht>0 || f.qOut>0)) return; var k=f.maq+'|'+op; (G[k]=G[k]||{maq:f.maq, op:op, L:[]}).L.push(f) });
   var maqs={}, pares=[];
   Object.keys(G).forEach(function(k){ var g=G[k], ac=soma(g.L.filter(function(f){ return f.ano===ano && ate(f) })); if(!(ac.ht>0)) return;
     var obj=+ob[g.maq]||0, p={maq:g.maq, op:g.op, obj:obj, ac:ac, w:{},
@@ -52,19 +53,14 @@ function calcular(F){
   return {ano:ano, sem:sem, ws:ws, mes:mes, maqs:lista, top:{sem:rank('sem',O.hS).slice(0,3), mes:rank('mes',O.hM).slice(0,3), ano:rank('ac',O.hA).slice(0,3)}, dest:dest, atualizado:atualizado||fimSem};
 }
 
-/* ---------- fotografias (op_fotos, lidas a pedido) ---------- */
-function fotoId(op){ return A.idKey(A.norm(op)) }
-async function lerFotos(ops){ var falta=ops.filter(function(o){ return !FOTOS_LIDAS[fotoId(o)] }); if(!falta.length || !S.db) return false;
-  await Promise.all(falta.map(function(o){ var id=fotoId(o); FOTOS_LIDAS[id]=1; return S.db.doc('op_fotos/'+id).get().then(function(d){ if(d && d.foto) FOTOS[id]=d.foto; if(d && d.curto) CURTO[id]=d.curto }).catch(function(){}) }));
-  return true }
-function fotoDe(op){ return FOTOS[fotoId(op)]||'' }
-/* nome a mostrar: o nome curto da fotografia (ex.: "Jose Modesto") ou o nome do SAP */
-function nv(op){ return CURTO[fotoId(op)]||op }
-function reduzir(file){ return new Promise(function(res, rej){ var r=new FileReader(); r.onload=function(){ var im=new Image(); im.onload=function(){ var s=Math.min(im.width, im.height), k=Math.min(1, 360/s), c=document.createElement('canvas');
-  /* corte quadrado ao centro (um pouco acima, onde costuma estar a cara) */
-  c.width=c.height=Math.round(s*k); c.getContext('2d').drawImage(im, (im.width-s)/2, Math.max(0,(im.height-s)/3), s, s, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg',0.8)) }; im.onerror=rej; im.src=r.result }; r.onerror=rej; r.readAsDataURL(file) }) }
+/* ---------- fotografias: ficam na ficha do operador (dados mestre, coleção op_fotos; ver mestre.js) ---------- */
+function lerFotos(ops){ return A.lerFotosOp(ops) }
+function fotoDe(op){ return A.fotoOp(op) }
+/* nome a mostrar: o nome abreviado da ficha do operador; sem ficha, o nome curto da fotografia ou o do SAP */
+function nv(op){ var r=A.opRec(op); return r? r.nome : (A.curtoFotoOp(op)||op) }
+function reduzir(file){ return A.reduzirFoto(file) }
 function escolherFoto(op){ var i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.onchange=async function(){ var f=i.files[0]; if(!f) return;
-  try{ var d=await reduzir(f), id=fotoId(op); var ant=await S.db.doc('op_fotos/'+id).get().catch(function(){ return null }); await A.put('op_fotos', id, Object.assign({}, ant? A.clean(ant) : {}, {nome:op, foto:d})); FOTOS[id]=d; FOTOS_LIDAS[id]=1; A.toast('Fotografia de '+op+' guardada.'); A.render() }
+  try{ await A.gravarFotoOp(op, await reduzir(f)); A.toast('Fotografia de '+nv(op)+' guardada.'); A.render() }
   catch(e){ A.toast(e&&e.user? e.message : 'Não foi possível guardar a fotografia.') } }; i.click() }
 
 /* ---------- importar a pasta "Fotos Operadores": o nome do ficheiro (ex.: "Jose Modesto.png") liga-se ao nome do SAP
@@ -76,7 +72,7 @@ function casa(f, o){ var ft=tok(f), ot=tok(o), i=1; if(!ft.length || !ot.length 
   for(var j=1;j<ft.length;j++){ var k=-1; for(var x=i;x<ot.length;x++) if(igual(ft[j],ot[x])){ k=x; break } if(k<0) return 0; i=k+1 }
   return 1+(igual(ft[ft.length-1],ot[ot.length-1])?1:0) }
 function curtoDe(nome){ return nome.replace(/\.[a-z0-9]+$/i,'').replace(/[_]+/g,' ').replace(/\s+/g,' ').trim() }
-function importarFotos(){ var F=factos()||[], set={}; F.forEach(function(f){ var o=nomeOp(f.op); if(o) set[o]=1 }); A.operadores().forEach(function(o){ if(o.nome) set[o.nome]=1 });
+function importarFotos(){ var F=factos()||[], set={}; F.forEach(function(f){ var o=nomeOp(f.op, f.opNum); if(o) set[o]=1 }); A.operadores().forEach(function(o){ if(o.nome) set[o.nome]=1 });
   var nomes=Object.keys(set).sort(function(a,b){ return a.localeCompare(b,'pt') });
   var i=document.createElement('input'); i.type='file'; i.multiple=true; i.accept='image/*';
   i.onchange=async function(){ var fs=[].slice.call(i.files||[]); if(!fs.length) return;
@@ -91,7 +87,7 @@ function importarFotos(){ var F=factos()||[], set={}; F.forEach(function(f){ var
       '<p class="small muted" id="fxSt"></p><div class="foot"><button class="btn" id="fxX">Cancelar</button><button class="btn primary" id="fxOk">Gravar fotografias</button></div>',
     function(box){ $('fxX').onclick=function(){ L.forEach(function(x){ URL.revokeObjectURL(x.url) }); A.closeModal() };
       $('fxOk').onclick=async function(){ var b=this, sel=L.map(function(x,k){ return {x:x, op:box.querySelector('[data-fx="'+k+'"]').value} }).filter(function(y){ return y.op }), feitos=0, erros=0; b.disabled=true;
-        for(var j=0;j<sel.length;j+=4){ await Promise.all(sel.slice(j,j+4).map(async function(y){ try{ var d=await reduzir(y.x.f), id=fotoId(y.op); await A.put('op_fotos', id, {nome:y.op, curto:y.x.curto, foto:d}); FOTOS[id]=d; CURTO[id]=y.x.curto; FOTOS_LIDAS[id]=1; feitos++ }catch(e){ erros++ } }));
+        for(var j=0;j<sel.length;j+=4){ await Promise.all(sel.slice(j,j+4).map(async function(y){ try{ await A.gravarFotoOp(y.op, await reduzir(y.x.f), {curto:y.x.curto}); feitos++ }catch(e){ erros++ } }));
           $('fxSt').textContent='A gravar… '+(feitos+erros)+' de '+sel.length }
         L.forEach(function(x){ URL.revokeObjectURL(x.url) }); A.closeModal(); A.toast(feitos+' fotografias gravadas'+(erros?', '+erros+' com erro (permissão?)':'')+'.') } });
   }; i.click() }

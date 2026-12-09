@@ -118,18 +118,76 @@ function opForm(o){
   var tem=String((o&&o.maquina)||'').split(',').map(function(x){ return A.norm(A.canon('maquina',x.trim())) }).filter(Boolean);
   var maqs=A.list('maquinas').filter(function(m){ return maqEstado(m)!=='obsoleta' }).sort(function(a,b){ return String(a.setor).localeCompare(String(b.setor)) || String(a.nome).localeCompare(String(b.nome)) });
   var turnos={}; A.list('operadores').forEach(function(x){ if(x.turno) turnos[x.turno]=1 }); ['06–14h','14–22h','22–06h','Normal (08–17h)'].forEach(function(t){ turnos[t]=1 });
-  A.openForm({title:edit?'Editar operador':'Novo operador', values:Object.assign({}, o||{setor:'Impressão'}, {estado:opEstado(o)}),
-    fields:[{k:'nome',l:'Nome',req:1},{k:'numero',l:'N.º de colaborador'},{k:'setor',l:'Setor',t:'select',o:A.SETORES},{k:'funcao',l:'Função',ph:'ex. Operador, Ajudante, Supervisor'},
+  var fotoNova=null;
+  /* ficha do operador: a mesma identificação em todo o FLOW (n.º de colaborador = n.º do SAP, nome abreviado, nome completo, fotografia) */
+  A.openForm({title:edit?'Ficha do operador':'Novo operador', values:Object.assign({}, o||{setor:'Impressão'}, {estado:opEstado(o), aliasesTxt:((o&&o.aliases)||[]).join(', ')}),
+    fields:[{t:'html',html:'<div style="display:flex;gap:14px;align-items:center;grid-column:1/-1"><button type="button" class="kop-foto" id="opFotoB" style="width:72px;height:72px;font-size:13px" title="Pôr ou mudar a fotografia">Foto</button><span class="small muted">Fotografia usada no Uptime por operador, nos PDFs e nos quadros das TV. Fica na base de dados do FLOW, não no site.</span></div>'},
+      {k:'nome',l:'Nome abreviado',req:1,help:'Como aparece em todo o FLOW, ex.: Jose Modesto.'},{k:'numero',l:'N.º de colaborador',help:'É o n.º do SAP: liga os registos da produção a esta pessoa.'},
+      {k:'nomeCompleto',l:'Nome completo',full:1,ph:'como no SAP, ex.: Jose Modesto Pais de Oliveira'},
+      {k:'aliasesTxt',l:'Outros nomes usados',full:1,help:'Separados por vírgulas. Os registos com estes nomes passam a contar como esta pessoa.'},{k:'setor',l:'Setor',t:'select',o:A.SETORES},{k:'funcao',l:'Função',ph:'ex. Operador, Ajudante, Supervisor'},
       {k:'turno',l:'Turno',list:'dlTurno',ph:'ex. 06–14h'},
       {k:'estado',l:'Estado',t:'select',req:1,o:OP_EST,help:'Inativo ou já não disponível: deixa de aparecer nas listas de escolha (turnos, registos); o histórico mantém-se.'},
       {k:'obs',l:'Observações',ph:'ex. baixa até 15/12, formação na XL105',full:1},
       {t:'html',html:'<datalist id="dlTurno">'+Object.keys(turnos).map(function(t){ return '<option value="'+esc(t)+'">' }).join('')+'</datalist>'+
         '<div class="sep" style="margin-top:4px">Máquinas a que está alocado</div><div class="chips" id="opMaq">'+(maqs.length? maqs.map(function(m){ var on=tem.indexOf(A.norm(m.nome))>=0;
           return '<label class="chip'+(on?' on':'')+'"><input type="checkbox" value="'+esc(m.nome)+'"'+(on?' checked':'')+'>'+esc(m.nome)+'<small>'+esc(m.setor||'')+'</small></label>' }).join('') : '<span class="small muted">Ainda sem máquinas nos dados mestre.</span>')+'</div>'}],
-    after:function(box){ box.querySelectorAll('#opMaq input').forEach(function(i){ i.onchange=function(){ i.parentNode.classList.toggle('on',i.checked) } }) },
+    after:function(box){ box.querySelectorAll('#opMaq input').forEach(function(i){ i.onchange=function(){ i.parentNode.classList.toggle('on',i.checked) } });
+      var fb=$('opFotoB'), mostra=function(f){ if(f) fb.innerHTML='<img src="'+f+'" alt="">' };
+      if(edit && A.lerFotosOp) A.lerFotosOp([o.nome]).then(function(){ if(!fotoNova) mostra(A.fotoOp(o.nome)) });
+      fb.onclick=function(){ var i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.onchange=async function(){ var f=i.files[0]; if(!f) return; try{ fotoNova=await A.reduzirFoto(f); mostra(fotoNova) }catch(e){ A.toast('Não foi possível ler a fotografia.') } }; i.click() } },
+    validate:function(x){ var n=A.numN(x.numero), d=n && A.list('operadores').filter(function(y){ return (!o || y.id!==o.id) && A.numN(y.numero)===n })[0];
+      return d? 'O n.º '+x.numero+' já é de «'+d.nome+'». Cada pessoa tem um só n.º.' : '' },
     del: edit? function(){ return A.del('operadores',o.id) } : null,
-    submit:function(x){ x.maquina=[].slice.call(document.querySelectorAll('#opMaq input:checked')).map(function(i){ return i.value }).join(', '); x.ativo=x.estado==='ativo';
-      if(edit) return A.put('operadores',o.id,Object.assign({},A.clean(o),x)); return A.add('operadores',x) }});
+    submit:async function(x){ x.maquina=[].slice.call(document.querySelectorAll('#opMaq input:checked')).map(function(i){ return i.value }).join(', '); x.ativo=x.estado==='ativo';
+      var al=String(x.aliasesTxt||'').split(',').map(function(t){ return t.trim() }).filter(Boolean); delete x.aliasesTxt;
+      /* mudou o nome abreviado: o antigo fica nos outros nomes, para os registos antigos continuarem a contar nesta pessoa */
+      if(edit && o.nome && A.norm(o.nome)!==A.norm(x.nome) && !al.some(function(t){ return A.norm(t)===A.norm(o.nome) })) al.push(o.nome);
+      x.aliases=al;
+      if(edit) await A.put('operadores',o.id,Object.assign({},A.clean(o),x)); else await A.add('operadores',x);
+      if(fotoNova) await A.gravarFotoOp(x.nome, fotoNova) }});
+}
+/* ---------- Ligar ao SAP: cada pessoa dos registos da produção ("Nome Completo (00000673)") fica com uma ficha única nos dados mestre ----------
+   1) já há ficha com o n.º: guarda o nome completo; 2) há uma ficha sem n.º com o mesmo nome (primeiro nome igual e o último nome dela no nome
+   do SAP, ou um alias): junta-lhe o n.º e o nome completo; 3) não há: cria a ficha com o nome abreviado (primeiro + último nome).
+   Nada é apagado; tudo se revê antes de gravar. */
+var STOPN=['de','da','do','dos','das','e'];
+function palavras(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().split(/[^a-z0-9]+/).filter(function(w){ return w && STOPN.indexOf(w)<0 }) }
+function abreviar(t){ var w=String(t||'').trim().split(/\s+/).filter(function(x){ return STOPN.indexOf(x.toLowerCase())<0 }); return w.length>1? w[0]+' '+w[w.length-1] : w.join(' ') }
+async function ligarSap(){
+  var K=window.KPI; if(!K){ A.toast('Os indicadores de produção não estão disponíveis.'); return }
+  A.toast('A ler os registos do SAP…'); var P={};
+  /* só nomes de pessoas (o SAP também traz códigos de utilizador, ex.: "E00639") */
+  var anos=K.anosDisp(); for(var i=0;i<anos.length;i++){ await K.carregarAno(anos[i]); (K.carr().F||[]).forEach(function(f){ var n=A.numN(f.opNum); if(!n || !/[a-zà-ú]{2,}\s+[a-zà-ú]/i.test(f.op||'')) return; P[n]={num:n, nome:String(f.op).trim()} }) }
+  var ops=A.list('operadores'), usados={}, L=[], alvo={};
+  Object.keys(P).forEach(function(n){ var s=P[n], r=ops.filter(function(o){ return A.numN(o.numero)===n })[0];
+    if(r){ usados[r.id]=1; alvo[n]=r; if(A.norm(r.nomeCompleto)!==A.norm(s.nome)) L.push({tipo:'completo', r:r, s:s, txt:'«'+r.nome+'» (n.º '+r.numero+'): nome completo «'+s.nome+'»'}); return }
+    var a=palavras(s.nome), via=A.canon('operador', s.nome), c=ops.filter(function(o){ return !A.numN(o.numero) && A.norm(o.nome)===A.norm(via) });
+    if(!c.length) c=ops.filter(function(o){ var b=palavras(o.nome); return !A.numN(o.numero) && b.length && a.length && a[0]===b[0] && (b.length===1 || a.indexOf(b[b.length-1])>0) });
+    if(c.length===1 && !usados[c[0].id]){ usados[c[0].id]=1; alvo[n]=c[0]; L.push({tipo:'juntar', r:c[0], s:s, txt:'«'+c[0].nome+'» fica com o n.º '+n+' e o nome completo «'+s.nome+'»'+(palavras(c[0].nome).length===1?' (só tem um nome: confirme que é a mesma pessoa)':'')}); return }
+    L.push({tipo:'novo', s:s, duv:c.length>1, txt:'Nova ficha «'+abreviar(s.nome)+'» (n.º '+n+', '+s.nome+')'+(c.length>1? ' — atenção: pode ser '+c.map(function(o){ return '«'+o.nome+'»' }).join(' ou ') : '')}) });
+  /* nome abreviado = nome do ficheiro da fotografia (pasta Fotos Operadores), quando é diferente do da ficha */
+  var nomes=[]; Object.keys(P).forEach(function(n){ nomes.push(P[n].nome); if(alvo[n]) nomes.push(alvo[n].nome) }); await A.lerFotosOp(nomes);
+  Object.keys(P).forEach(function(n){ var s=P[n], r=alvo[n], cu=A.curtoFotoOp(s.nome) || (r && A.curtoFotoOp(r.nome)); if(!cu) return;
+    if(r && A.norm(cu)!==A.norm(r.nome)) L.push({tipo:'abrev', r:r, s:s, curto:cu, txt:'«'+r.nome+'» passa a «'+cu+'» (nome da fotografia; o antigo fica nos outros nomes)'});
+    L.forEach(function(x){ if(x.tipo==='novo' && x.s===s){ x.curto=cu; x.txt=x.txt.replace('«'+abreviar(s.nome)+'»','«'+cu+'»') } }) });
+  if(!L.length){ A.toast('Todos os operadores do SAP já estão ligados aos dados mestre.'); return }
+  var ord={juntar:0, novo:1, abrev:2, completo:3}; L.sort(function(a,b){ return ord[a.tipo]-ord[b.tipo] || a.txt.localeCompare(b.txt,'pt') });
+  var tit={juntar:'Juntar a uma ficha que já existe', novo:'Criar ficha nova', abrev:'Nome abreviado igual ao da fotografia', completo:'Acrescentar o nome completo'};
+  A.showModal('<h2>Ligar os operadores do SAP aos dados mestre</h2><p class="muted" style="margin:-6px 0 0">O n.º do SAP passa a identificar cada pessoa: os indicadores, o Uptime por operador, as fotografias e as outras ferramentas mostram o mesmo nome abreviado. Desmarque o que não estiver certo; nada é apagado.</p>'+
+    '<div style="max-height:56vh;overflow:auto;margin-top:10px">'+['juntar','novo','abrev','completo'].map(function(t){ var g=L.filter(function(x){ return x.tipo===t }); if(!g.length) return '';
+      return '<div class="sep">'+tit[t]+' ('+g.length+')</div>'+g.map(function(x){ var k=L.indexOf(x); return '<label style="display:flex;gap:8px;align-items:flex-start;padding:3px 0"><input type="checkbox" data-ls="'+k+'"'+(x.duv?'':' checked')+'><span class="small">'+esc(x.txt)+'</span></label>' }).join('') }).join('')+'</div>'+
+    '<p class="small muted" id="lsSt"></p><div class="foot"><button class="btn" id="lsX">Cancelar</button><button class="btn primary" id="lsOk">Gravar</button></div>',
+  function(box){ $('lsX').onclick=A.closeModal;
+    $('lsOk').onclick=async function(){ var b=this, sel=L.filter(function(x,k){ return box.querySelector('[data-ls="'+k+'"]').checked }), feitos=0, ch={}, novos=[]; b.disabled=true;
+      /* uma escrita por ficha, com todas as mudanças dela juntas */
+      sel.forEach(function(x){ if(x.tipo==='novo'){ novos.push({nome:x.curto||abreviar(x.s.nome), nomeCompleto:x.s.nome, numero:x.s.num, estado:'ativo', ativo:true, fonte:'SAP'}); return }
+        var c=ch[x.r.id]=ch[x.r.id]||{r:x.r, v:{}}; if(x.tipo==='completo' || x.tipo==='juntar') c.v.nomeCompleto=x.s.nome; if(x.tipo==='juntar') c.v.numero=x.s.num;
+        if(x.tipo==='abrev'){ c.v.nome=x.curto; var al=(x.r.aliases||[]).slice(); if(!al.some(function(t){ return A.norm(t)===A.norm(x.r.nome) })) al.push(x.r.nome); c.v.aliases=al } });
+      var ids=Object.keys(ch), tot=ids.length+novos.length;
+      try{ for(var i=0;i<ids.length;i++){ $('lsSt').textContent='A gravar '+(feitos+1)+' de '+tot+'…'; var c=ch[ids[i]]; await A.put('operadores', c.r.id, Object.assign({}, A.clean(c.r), c.v)); feitos++ }
+        for(i=0;i<novos.length;i++){ $('lsSt').textContent='A gravar '+(feitos+1)+' de '+tot+'…'; await A.add('operadores', novos[i]); feitos++ }
+        A.closeModal(); A.toast(feitos+' fichas de operadores atualizadas.') }
+      catch(e){ $('lsSt').textContent='Parou com erro ('+feitos+' gravadas): '+esc(e&&e.message||e); b.disabled=false } } });
 }
 function opImport(){
   if(!S.admin){ A.toast('Só um editor altera os dados mestre.'); return }
@@ -289,9 +347,9 @@ A.register('dados',{
   html:function(){
     var t=A.tab('dm','maq');
     var body = t==='maq'? A.table(A.list('maquinas').slice().sort(function(a,b){ return ORD[maqEstado(a)]-ORD[maqEstado(b)] || String(a.nome).localeCompare(String(b.nome)) }),[{l:'Máquina',v:function(m){return '<b>'+esc(m.nome)+'</b>'}},{l:'Modelo',v:function(m){return '<span class="small">'+esc(m.modelo||'–')+'</span>'}},{l:'Setor',v:function(m){return esc(m.setor||'–')}},{l:'Ano',n:1,v:function(m){return m.ano||'–'}},{l:'Formato máx.',v:function(m){return '<span class="mono small">'+esc(m.formatoMax||'–')+'</span>'}},{l:'Velocidade',n:1,v:function(m){return m.velocidade?fmt(m.velocidade,0)+'/h':'–'}},{l:'Corpos',n:1,v:function(m){return m.corpos||'–'}},{l:'Verniz',v:function(m){return m.verniz===false?'Não':'Sim'}},{l:'Estado',v:function(m){return estPill(maqEstado(m))}}],{click:1,max:2000,empty:'Ainda sem máquinas.'})
-      : A.table(A.list('operadores').slice().sort(function(a,b){ return ORD[opEstado(a)]-ORD[opEstado(b)] || String(a.nome).localeCompare(String(b.nome)) }),[{l:'Nome',v:function(o){return '<b>'+esc(o.nome)+'</b>'}},{l:'N.º',v:function(o){return esc(o.numero||'–')}},{l:'Setor',v:function(o){return esc(o.setor||'–')}},{l:'Máquina',v:function(o){return esc(o.maquina||'–')}},{l:'Turno',v:function(o){return '<span class="mono small">'+esc(o.turno||'–')+'</span>'}},{l:'Função',v:function(o){return esc(o.funcao||'–')+(o.formacao?' <span class="pill info">formação</span>':'')+(o.obs?' <span class="pill mute">'+esc(o.obs)+'</span>':'')}},{l:'Estado',v:function(o){return estPill(opEstado(o))}}],{click:1,max:2000,empty:'Ainda sem operadores. Use “Carregar lista”.'});
+      : A.table(A.list('operadores').slice().sort(function(a,b){ return ORD[opEstado(a)]-ORD[opEstado(b)] || String(a.nome).localeCompare(String(b.nome)) }),[{l:'Nome',v:function(o){return '<b>'+esc(o.nome)+'</b>'+(o.nomeCompleto&&A.norm(o.nomeCompleto)!==A.norm(o.nome)?'<div class="small muted">'+esc(o.nomeCompleto)+'</div>':'')}},{l:'N.º',v:function(o){return esc(o.numero||'–')}},{l:'Setor',v:function(o){return esc(o.setor||'–')}},{l:'Máquina',v:function(o){return esc(o.maquina||'–')}},{l:'Turno',v:function(o){return '<span class="mono small">'+esc(o.turno||'–')+'</span>'}},{l:'Função',v:function(o){return esc(o.funcao||'–')+(o.formacao?' <span class="pill info">formação</span>':'')+(o.obs?' <span class="pill mute">'+esc(o.obs)+'</span>':'')}},{l:'Estado',v:function(o){return estPill(opEstado(o))}}],{click:1,max:2000,empty:'Ainda sem operadores. Use “Carregar lista”.'});
     return A.head({c:C,mod:'Configuração',title:'Dados mestre',p:'Máquinas e operadores partilhados por todas as ferramentas desta app.'+(S.admin?'':' Só os editores podem alterar.'),
-        acts:(A.master()?'<button class="btn" id="dmExp">Exportar dados mestre</button><button class="btn" id="dmImp">Carregar dados mestre</button>':'')+(A.master()&&t==='op'?'<button class="btn" id="dRh">Carregar colaboradores</button>':'')+(S.admin?(t==='maq'?'<button class="btn primary" id="dNew">+ Máquina</button>':'<button class="btn" id="dImp">Carregar lista</button><button class="btn primary" id="dNew">+ Operador</button>'):'')})+
+        acts:(A.master()?'<button class="btn" id="dmExp">Exportar dados mestre</button><button class="btn" id="dmImp">Carregar dados mestre</button>':'')+(A.master()&&t==='op'?'<button class="btn" id="dRh">Carregar colaboradores</button><button class="btn" id="dSap" title="Junta os operadores dos registos do SAP (indicadores de produção) aos dados mestre pelo n.º de colaborador">Ligar ao SAP</button>':'')+(S.admin?(t==='maq'?'<button class="btn primary" id="dNew">+ Máquina</button>':'<button class="btn" id="dImp">Carregar lista</button><button class="btn primary" id="dNew">+ Operador</button>'):'')})+
       (S.mode==='local'?'<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">Modo local: os dados vivem só neste browser. <button class="btn sm" id="bkExp">Exportar cópia</button><label class="btn sm">Repor cópia<input type="file" id="bkImp" accept=".json" hidden></label></div>':'')+
       A.tabs('dm',[['maq','Máquinas ('+A.list('maquinas').length+')'],['op','Operadores ('+A.list('operadores').length+')']],t)+
       '<div class="filters"><input type="search" id="dmQ" placeholder="'+(t==='maq'?'Procurar máquina, modelo, setor…':'Procurar nome, n.º, setor, máquina, turno…')+'" value="'+esc(S._dmQ||'')+'" style="font-size:16px"><span class="small muted" id="dmN"></span></div>'+body;
@@ -301,6 +359,7 @@ A.register('dados',{
     if($('dNew')) $('dNew').onclick=function(){ t==='maq'?maqForm():opForm() };
     if($('dImp')) $('dImp').onclick=opImport;
     if($('dRh')) $('dRh').onclick=rhImport;
+    if($('dSap')) $('dSap').onclick=function(){ ligarSap().catch(function(e){ A.toast('Não foi possível ler os registos do SAP.') }) };
     if($('dmExp')) $('dmExp').onclick=function(){ dmExport().catch(function(){ A.toast('Não foi possível exportar.') }) };
     if($('dmImp')) $('dmImp').onclick=dmImport;
     if($('bkExp')) $('bkExp').onclick=function(){ var b=new Blob([S.store.exportar()],{type:'application/json'}), a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='flow-backup-'+A.today()+'.json'; a.click() };

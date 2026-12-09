@@ -21,7 +21,8 @@ function wkDe(ymd){ var p=K.periodo(K.segDe(ymd,0)); return WK(p.anoSem, p.sem) 
 function podeEditar(){ return A.can('producao') || (S.nivel!=='diretor' && (A.NIVEL_R[S.nivel]||0)>=2) }
 function opc(wk){ var c=A.cfg('kpi'); return {tolFimMin:c.tolFimMin!=null? +c.tolFimMin : 30, maxSegH:+c.maxSegH||8, regras:c.regras||{}, wk:wk} }
 function objMap(ano){ var c=A.cfg('kpi'), o={}; K.MAQ.forEach(function(m){ o[m.id]=m.obj }); var x=(c.obj||{})[ano]||{}; Object.keys(x).forEach(function(k){ if(+x[k]>0) o[k]=+x[k] }); return o }
-function nomeOp(v){ return v? (A.canon? A.canon('operador', v) : v) : '' }
+/* operador: o n.º do SAP liga-o à ficha dos dados mestre (nome abreviado); sem ficha, o nome canónico */
+function nomeOp(v, num){ return A.opNome? A.opNome(v, num) : v||'' }
 function nomeCli(v){ return v? (A.canon? A.canon('cliente', v) : v) : '' }
 
 /* ---------- compressão e cache local (IndexedDB) ---------- */
@@ -105,7 +106,7 @@ function turnoAgora(){ var h=new Date().getHours(); return h>=6&&h<14? 'M' : h>=
 function opsDaMaq(m){ var n=A.norm? A.norm : function(s){ return String(s||'').toLowerCase() };
   return A.operadores().filter(function(o){ return String(o.maquina||'').split(',').some(function(x){ x=n(x.trim()); return x && (x===n(m.nome) || x===n(m.id) || x.indexOf(n(m.id))>=0) }) }) }
 function sapTurno(data, turno){ var wk=wkDe(data), F=MEM.fac[wk]? MEM.fac[wk].f : null; if(!F) return null; var o={};
-  F.filter(function(f){ return f.dia===data && f.turno===turno }).forEach(function(f){ var m=o[f.maq]=o[f.maq]||{ht:0,dur:0,ops:{}}; m.ht+=f.ht; m.dur+=f.dur; var k=nomeOp(f.op)||'(sem operador)'; m.ops[k]=(m.ops[k]||0)+f.ht }); return o }
+  F.filter(function(f){ return f.dia===data && f.turno===turno }).forEach(function(f){ var m=o[f.maq]=o[f.maq]||{ht:0,dur:0,ops:{}}; m.ht+=f.ht; m.dur+=f.dur; var k=nomeOp(f.op, f.opNum)||'(sem operador)'; m.ops[k]=(m.ops[k]||0)+f.ht }); return o }
 A.register('kpi-horas',{
   html:function(){
     if(!H.data){ var ti=turnoInicial(); H.data=ti[0]; H.turno=ti[1] }
@@ -393,7 +394,7 @@ async function corrigir(o){
       validate:function(v){ if(!(+v.h>0 && +v.h<=12)) return 'Entre 0,5 e 12 horas.' },
       submit:async function(v){ await gravarDisp(o, +v.h); var wk=K.semanaDaChave(o.k)||wkDe(o.dia); await new Promise(function(r){ setTimeout(r,80) }); await recalcular(wk); MEM.val[wk]=null; await validarSemana(wk) }, done:'Horas disponíveis guardadas.'}); return }
   var viz=evs.slice(Math.max(0,i-3), i+5).filter(function(x){ return x.maq===e.maq });
-  var ctx='<div class="tw"><table class="t"><thead><tr><th>Hora</th><th>Evento</th><th>Motivo</th><th>Operador</th><th>OF</th><th class="n">Qtd saída</th></tr></thead><tbody>'+viz.map(function(x){ return '<tr'+(x.k===e.k?' class="kv-sel"':'')+'><td class="mono small">'+fdt(K.ymd(x.s))+' '+K.hm(x.s)+'</td><td>'+esc(x.evNome)+'</td><td class="small">'+esc(x.motNome||'')+'</td><td class="small">'+esc(nomeOp(x.op))+'</td><td class="mono small">'+esc(x.of)+'</td><td class="n">'+fmt(x.qOut,0)+'</td></tr>' }).join('')+'</tbody></table></div>';
+  var ctx='<div class="tw"><table class="t"><thead><tr><th>Hora</th><th>Evento</th><th>Motivo</th><th>Operador</th><th>OF</th><th class="n">Qtd saída</th></tr></thead><tbody>'+viz.map(function(x){ return '<tr'+(x.k===e.k?' class="kv-sel"':'')+'><td class="mono small">'+fdt(K.ymd(x.s))+' '+K.hm(x.s)+'</td><td>'+esc(x.evNome)+'</td><td class="small">'+esc(x.motNome||'')+'</td><td class="small">'+esc(nomeOp(x.op, x.opNum))+'</td><td class="mono small">'+esc(x.of)+'</td><td class="n">'+fmt(x.qOut,0)+'</td></tr>' }).join('')+'</tbody></table></div>';
   var f=[{k:'_c',t:'html',html:'<div class="small"><b>'+esc(o.regraNome)+'.</b> '+esc(o.motivo)+'</div><div class="small kv-a"><b>O que fazer:</b> '+esc(o.acao)+'</div>'+ctx}], vals={};
   if(o.campo==='fim'){ var sg=o.sugestao||K.limitesTurno(o.dia,o.turno).fim; f.push({k:'data',l:'Data de fim',t:'date',req:1},{k:'hora',l:'Hora de fim',t:'time',req:1,help:'Sugerido: '+(o.sugestaoTxt||'')+'. Confirme com o operador ou o registo de turno.'});
     vals={data:K.ymd(sg), hora:K.hm(sg)} }
@@ -435,7 +436,7 @@ async function guardarCorr(o, e, x){ var wk=K.semanaDaChave(o.k)||wkDe(o.dia);
 var DIM={
   maq:{l:'Máquina', v:function(f){ return f.maq }, n:function(v){ return K.maqInfo(v).nome }, prox:'op'},
   setor:{l:'Setor', v:function(f){ return K.maqInfo(f.maq).setor }, prox:'maq'},
-  op:{l:'Operador', v:function(f){ return nomeOp(f.op)||'(sem operador)' }, prox:'maq'},
+  op:{l:'Operador', v:function(f){ return nomeOp(f.op, f.opNum)||'(sem operador)' }, prox:'maq'},
   cli:{l:'Cliente', v:function(f){ return nomeCli(f.cli)||'(sem cliente)' }, prox:'cort'},
   cort:{l:'Cortante', v:function(f){ return f.cort||'(sem cortante)' }, prox:'op'},
   mat:{l:'Material', v:function(f){ return f.matNome||f.mat||'–' }, prox:'of'},
@@ -623,7 +624,7 @@ function linhaPV(id){ return ((S._kpPV||{}).rows||[]).filter(function(x){ return
 function registos(id){ var x=linhaPV(id); if(!x) return; var L=S._kpPV.F.filter(function(f){ return x.path.every(function(v,i){ return DIM[P.rows[i]].v(f)===v }) }).sort(function(a,b){ return a.dia<b.dia?-1 : a.dia>b.dia?1 : a.turno<b.turno?-1:1 });
   A.showModal('<h2>'+esc(nomePath(x.path))+'</h2><p class="muted" style="margin:0">'+L.length+' linhas da tabela-mãe (máquina × dia × turno × operador × OF). "corrigido" = inclui valores alterados na FLOW.</p>'+
     A.table(L.map(function(f,i){ return Object.assign({id:String(i)}, f) }),[{l:'Dia',v:function(f){ return '<span class="mono small">'+fdt(f.dia)+'</span><div class="small muted">'+esc((TN[f.turno]||'').split(' ')[0])+'</div>' }},
-      {l:'Máquina',v:function(f){ return esc(K.maqInfo(f.maq).nome) }},{l:'Operador',v:function(f){ return '<span class="small">'+esc(nomeOp(f.op)||'–')+'</span>' }},
+      {l:'Máquina',v:function(f){ return esc(K.maqInfo(f.maq).nome) }},{l:'Operador',v:function(f){ return '<span class="small">'+esc(nomeOp(f.op, f.opNum)||'–')+'</span>' }},
       {l:'OF',v:function(f){ return '<span class="mono small">'+esc(f.of)+'</span><div class="small muted">'+esc(nomeCli(f.cli))+'</div>' }},{l:'Cortante',v:function(f){ return '<span class="small">'+esc(f.cort||'–')+'</span>' }},
       {l:'Horas trab.',n:1,v:function(f){ return fmt(f.ht,2) }},{l:'Setup',n:1,v:function(f){ return fmt(f.setup,2) }},{l:'Paragens',n:1,v:function(f){ return fmt(f.avaria+f.falta+f.probTroc+f.parNProd+f.parProd+f.manut,2) }},
       {l:'Qtd saída',n:1,v:function(f){ return fmt(f.qOut,0) }},{l:'',v:function(f){ return f.nCorr? '<span class="pill info">corrigido</span>' : '' }}],{max:600})+

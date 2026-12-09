@@ -53,7 +53,7 @@ A navegação usa apenas `#nome` (sem barras), por compatibilidade com o claude.
 | Coleção | Usada por | Notas |
 |---|---|---|
 | `maquinas` | todos | `{nome, setor, corpos, verniz, ativo}` — só editores |
-| `operadores` | todos | `{nome, numero, setor, funcao, ativo}` — só editores |
+| `operadores` | todos | `{nome (abreviado), numero (= n.º do SAP), nomeCompleto, aliases, setor, funcao, ativo}` — só editores. Ficha única da pessoa (base para um futuro módulo de RH). Fotografia em `op_fotos/o-<id>` (lida a pedido). |
 | `config` | vários | `perfis` (papéis por utilizador), `limites` (águas), `tiposInt` (tipos de intervenção por setor), `embalamento` |
 | `ferramentas` | navegação | ferramentas externas por setor |
 | `verniz` | Reservas de verniz | movimentos dentro do documento (`movs`) |
@@ -120,7 +120,7 @@ A migração dos dados atuais faz-se exportando cada coleção (no claude.ai ou 
 | Página da OF | `js/modules/of.js` | `#of-<OF>`, `#mm-<MM>` | Linha do tempo com produção, paragens, cauchos, águas do dia, verniz, intervenções, FII/FIQ, entregas e specs. Botão 🔍 no cabeçalho ou `Ctrl+K`. |
 | Produção e OEE | `js/modules/producao.js` | `#producao-imp`, `#producao-cv`, `#producao-col` | Coleção `producao`: `{setor, maquina, of, mm, operador, turno, inicio, fim, qtdBoa, qtdDesperdicio, velNominal, paragens:[{motivo, ini, fim, min}], estado:'aberta'|'fechada'}`. Motivos de paragem por setor em `config/motivosParagem`. |
 | Modo posto | `js/modules/posto.js` | `#posto`, `#posto-<id máquina>` | Ecrã de tablet junto à máquina; operador entra com o n.º de colaborador (válido 12 h no dispositivo). Esconde a navegação (`body.kiosk`). |
-| Dados mestre únicos | `js/modules/mestre.js` | `#qualidade-dados` | `A.canon(tipo, valor)` devolve o nome oficial (máquinas e operadores dos dados mestre, aliases em `aliases`, e `maquinas.aliases`). As incidências passam por `A.canonInc`. |
+| Dados mestre únicos | `js/modules/mestre.js` | `#qualidade-dados` | `A.canon(tipo, valor)` devolve o nome oficial (máquinas e operadores dos dados mestre, aliases em `aliases`, e `maquinas.aliases`). Operadores: `"Nome (00000673)"` do SAP resolve pelo n.º; `A.opNome(nome, n.º)`, `A.opRec`, `A.opPorNum`; fotografias `A.fotoOp`, `A.lerFotosOp`, `A.gravarFotoOp`. "Ligar ao SAP" (Dados mestre › Operadores) cria/acerta as fichas. As incidências passam por `A.canonInc`. |
 | Etiquetas QR | `js/modules/mestre.js` | `#etiquetas` | QR das máquinas (abre o modo posto), cauchos (`#caucho-<código>`) e OF. Biblioteca `js/vendor/qrcode.js` (MIT). |
 | Registo de alterações | `js/core.js` (`audit`) + `mestre.js` | `#auditoria` | `add/put/del` escrevem em `auditoria` quem/quando/o quê. Nas regras do Firestore é só de acrescentar. |
 | Alertas | `js/modules/alertas.js` | `#alertas` + sino | Limites em `config/alertas`. Envio para Teams: `docs/ALERTAS.md`. |

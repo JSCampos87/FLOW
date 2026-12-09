@@ -10,7 +10,7 @@
 var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, K=window.KPICore, C='var(--c-ind)';
 var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 var O={ano:null, sem:null, n:3, hT:8, hS:4, hM:16, hA:40};
-var FOTOS={}, FOTOS_LIDAS={}, A_CARREGAR=null;
+var FOTOS={}, CURTO={}, FOTOS_LIDAS={}, A_CARREGAR=null, REC=5;
 function KP(){ return window.KPI }
 function pad(n){ return ('0'+n).slice(-2) }
 function fdt(d){ return d? d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4) : '' }
@@ -32,7 +32,7 @@ function soma(L){ var t={ht:0, q:0, ini:0}; L.forEach(function(f){ t.ht+=f.ht||0
 /* calcula tudo para o ano, a semana escolhida e as N semanas anteriores */
 function calcular(F){
   var ano=O.ano, sem=O.sem, ob=KP().objMap(ano), todas=semanasDe(F);
-  var ws=todas.filter(function(w){ return w<=sem }).slice(-O.n);
+  var ws=todas.filter(function(w){ return w<=sem }).slice(-O.n), ws5=todas.filter(function(w){ return w<=sem }).slice(-REC);
   var ate=function(f){ return f.anoSem<ano || (f.anoSem===ano && f.sem<=sem) };
   var fimSem=F.filter(function(f){ return f.anoSem===ano && f.sem===sem }).reduce(function(m,f){ return f.diaCal>m? f.diaCal : m },''), mes=+fimSem.slice(5,7)||1;
   var G={}; F.forEach(function(f){ var op=nomeOp(f.op); if(!op || !(f.ht>0 || f.qOut>0)) return; var k=f.maq+'|'+op; (G[k]=G[k]||{maq:f.maq, op:op, L:[]}).L.push(f) });
@@ -41,6 +41,8 @@ function calcular(F){
     var obj=+ob[g.maq]||0, p={maq:g.maq, op:g.op, obj:obj, ac:ac, w:{},
       mes:soma(g.L.filter(function(f){ return f.ano===ano && f.mes===mes && ate(f) })), sem:soma(g.L.filter(function(f){ return f.anoSem===ano && f.sem===sem }))};
     ws.forEach(function(w){ p.w[w]=soma(g.L.filter(function(f){ return f.anoSem===ano && f.sem===w })) });
+    /* no PDF só entra quem teve uptime numa das últimas 5 semanas (João, 09/12/2026): evita linhas em branco */
+    p.rec=soma(g.L.filter(function(f){ return f.anoSem===ano && ws5.indexOf(f.sem)>=0 })).up!=null;
     pares.push(p); if(ac.ht>=O.hT) (maqs[g.maq]=maqs[g.maq]||[]).push(p) });
   var lista=K.MAQ.filter(function(m){ return maqs[m.id] }).map(function(m){ return {id:m.id, obj:+ob[m.id]||0, ops:maqs[m.id].sort(function(a,b){ return b.ac.ht-a.ac.ht })} });
   var rank=function(per, hMin){ var vis={}; return pares.filter(function(p){ return p.obj>0 && p[per].up!=null && p[per].ht>=hMin }).map(function(p){ return {p:p, r:p[per].up/p.obj, up:p[per].up} })
@@ -53,15 +55,46 @@ function calcular(F){
 /* ---------- fotografias (op_fotos, lidas a pedido) ---------- */
 function fotoId(op){ return A.idKey(A.norm(op)) }
 async function lerFotos(ops){ var falta=ops.filter(function(o){ return !FOTOS_LIDAS[fotoId(o)] }); if(!falta.length || !S.db) return false;
-  await Promise.all(falta.map(function(o){ var id=fotoId(o); FOTOS_LIDAS[id]=1; return S.db.doc('op_fotos/'+id).get().then(function(d){ if(d && d.foto) FOTOS[id]=d.foto }).catch(function(){}) }));
+  await Promise.all(falta.map(function(o){ var id=fotoId(o); FOTOS_LIDAS[id]=1; return S.db.doc('op_fotos/'+id).get().then(function(d){ if(d && d.foto) FOTOS[id]=d.foto; if(d && d.curto) CURTO[id]=d.curto }).catch(function(){}) }));
   return true }
 function fotoDe(op){ return FOTOS[fotoId(op)]||'' }
+/* nome a mostrar: o nome curto da fotografia (ex.: "Jose Modesto") ou o nome do SAP */
+function nv(op){ return CURTO[fotoId(op)]||op }
 function reduzir(file){ return new Promise(function(res, rej){ var r=new FileReader(); r.onload=function(){ var im=new Image(); im.onload=function(){ var s=Math.min(im.width, im.height), k=Math.min(1, 360/s), c=document.createElement('canvas');
   /* corte quadrado ao centro (um pouco acima, onde costuma estar a cara) */
   c.width=c.height=Math.round(s*k); c.getContext('2d').drawImage(im, (im.width-s)/2, Math.max(0,(im.height-s)/3), s, s, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg',0.8)) }; im.onerror=rej; im.src=r.result }; r.onerror=rej; r.readAsDataURL(file) }) }
 function escolherFoto(op){ var i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.onchange=async function(){ var f=i.files[0]; if(!f) return;
-  try{ var d=await reduzir(f), id=fotoId(op); await A.put('op_fotos', id, {nome:op, foto:d}); FOTOS[id]=d; FOTOS_LIDAS[id]=1; A.toast('Fotografia de '+op+' guardada.'); A.render() }
+  try{ var d=await reduzir(f), id=fotoId(op); var ant=await S.db.doc('op_fotos/'+id).get().catch(function(){ return null }); await A.put('op_fotos', id, Object.assign({}, ant? A.clean(ant) : {}, {nome:op, foto:d})); FOTOS[id]=d; FOTOS_LIDAS[id]=1; A.toast('Fotografia de '+op+' guardada.'); A.render() }
   catch(e){ A.toast(e&&e.user? e.message : 'Não foi possível guardar a fotografia.') } }; i.click() }
+
+/* ---------- importar a pasta "Fotos Operadores": o nome do ficheiro (ex.: "Jose Modesto.png") liga-se ao nome do SAP
+   (todas as palavras do ficheiro no nome completo, pela ordem; a primeira igual; "M.Carmo" = Maria do Carmo). Revê-se antes de gravar. ---------- */
+var STOP={da:1,de:1,'do':1,dos:1,das:1,e:1};
+function tok(x){ return String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\.(png|jpe?g|webp|gif|bmp|heic)$/,'').split(/[^a-z0-9]+/).filter(function(t){ return t && !STOP[t] }) }
+function igual(a,b){ return a===b || (a.length===1 && b[0]===a) || (b.length===1 && a[0]===b) }
+function casa(f, o){ var ft=tok(f), ot=tok(o), i=1; if(!ft.length || !ot.length || !igual(ft[0],ot[0])) return 0;
+  for(var j=1;j<ft.length;j++){ var k=-1; for(var x=i;x<ot.length;x++) if(igual(ft[j],ot[x])){ k=x; break } if(k<0) return 0; i=k+1 }
+  return 1+(igual(ft[ft.length-1],ot[ot.length-1])?1:0) }
+function curtoDe(nome){ return nome.replace(/\.[a-z0-9]+$/i,'').replace(/[_]+/g,' ').replace(/\s+/g,' ').trim() }
+function importarFotos(){ var F=factos()||[], set={}; F.forEach(function(f){ var o=nomeOp(f.op); if(o) set[o]=1 }); A.operadores().forEach(function(o){ if(o.nome) set[o.nome]=1 });
+  var nomes=Object.keys(set).sort(function(a,b){ return a.localeCompare(b,'pt') });
+  var i=document.createElement('input'); i.type='file'; i.multiple=true; i.accept='image/*';
+  i.onchange=async function(){ var fs=[].slice.call(i.files||[]); if(!fs.length) return;
+    var L=fs.map(function(f){ var m=nomes.map(function(o){ return [o, casa(f.name, o)] }).filter(function(x){ return x[1] }).sort(function(a,b){ return b[1]-a[1] }), top=m.filter(function(x){ return x[1]===(m[0]||[])[1] });
+      return {f:f, curto:curtoDe(f.name), url:URL.createObjectURL(f), opcoes:m.map(function(x){ return x[0] }), esc:top.length===1? top[0][0] : ''} });
+    var ok=L.filter(function(x){ return x.esc }).length;
+    A.showModal('<h2>Fotografias dos operadores</h2><p class="muted" style="margin:-6px 0 0">'+ok+' de '+L.length+' ficheiros ligados sozinhos ao nome do SAP. Confirme ou escolha o operador nos restantes; “— não importar —” deixa a fotografia de fora. O nome do ficheiro passa a ser o nome curto no ecrã e no PDF.</p>'+
+      '<div style="max-height:56vh;overflow:auto;margin-top:10px">'+L.map(function(x,k){ return '<div style="display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1.4fr);gap:10px;align-items:center;padding:4px 0;border-top:1px solid var(--line)">'+
+        '<img src="'+x.url+'" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:50%"><span class="small"><b>'+esc(x.curto)+'</b>'+(x.esc?'':' <span class="pill '+(x.opcoes.length?'warn':'bad')+'">'+(x.opcoes.length?'escolher':'sem par')+'</span>')+'</span>'+
+        '<select data-fx="'+k+'"><option value="">— não importar —</option>'+(x.opcoes.length? '<optgroup label="Sugestões">'+x.opcoes.map(function(o){ return '<option'+(o===x.esc?' selected':'')+'>'+esc(o)+'</option>' }).join('')+'</optgroup>' : '')+
+        '<optgroup label="Todos">'+nomes.map(function(o){ return '<option>'+esc(o)+'</option>' }).join('')+'</optgroup></select></div>' }).join('')+'</div>'+
+      '<p class="small muted" id="fxSt"></p><div class="foot"><button class="btn" id="fxX">Cancelar</button><button class="btn primary" id="fxOk">Gravar fotografias</button></div>',
+    function(box){ $('fxX').onclick=function(){ L.forEach(function(x){ URL.revokeObjectURL(x.url) }); A.closeModal() };
+      $('fxOk').onclick=async function(){ var b=this, sel=L.map(function(x,k){ return {x:x, op:box.querySelector('[data-fx="'+k+'"]').value} }).filter(function(y){ return y.op }), feitos=0, erros=0; b.disabled=true;
+        for(var j=0;j<sel.length;j+=4){ await Promise.all(sel.slice(j,j+4).map(async function(y){ try{ var d=await reduzir(y.x.f), id=fotoId(y.op); await A.put('op_fotos', id, {nome:y.op, curto:y.x.curto, foto:d}); FOTOS[id]=d; CURTO[id]=y.x.curto; FOTOS_LIDAS[id]=1; feitos++ }catch(e){ erros++ } }));
+          $('fxSt').textContent='A gravar… '+(feitos+erros)+' de '+sel.length }
+        L.forEach(function(x){ URL.revokeObjectURL(x.url) }); A.closeModal(); A.toast(feitos+' fotografias gravadas'+(erros?', '+erros+' com erro (permissão?)':'')+'.') } });
+  }; i.click() }
 
 /* ---------- ecrã ---------- */
 function celUp(x, obj){ if(!x || x.up==null) return '<td class="n"></td>'; var ok=obj&&x.up>=obj; return '<td class="n" title="'+fmt(x.ht,1)+' h trabalhadas"><b style="color:var(--'+(obj? (ok?'ok':'bad') : 'fg')+')">'+milhar(x.up)+'</b></td>' }
@@ -71,11 +104,11 @@ function tabelaMaq(R, m){
     '<div class="tw"><table class="t"><thead><tr><th rowspan="2">Operador</th>'+R.ws.map(function(w){ return '<th colspan="2" class="n" style="text-align:center">S'+w+'</th>' }).join('')+'<th colspan="2" style="text-align:center">Acumulado '+R.ano+'</th></tr>'+
     '<tr>'+R.ws.concat(['a']).map(function(){ return '<th class="n">UpT</th><th class="n">V</th>' }).join('')+'</tr></thead><tbody>'+
     m.ops.map(function(p){ var f=fotoDe(p.op);
-      return '<tr><td><span style="display:inline-flex;gap:8px;align-items:center"><button class="kop-foto" data-foto="'+esc(p.op)+'" title="'+(f?'Mudar':'Pôr')+' a fotografia">'+(f?'<img src="'+f+'" alt="">':'+')+'</button>'+esc(p.op)+'</span></td>'+
+      return '<tr><td><span style="display:inline-flex;gap:8px;align-items:center"><button class="kop-foto" data-foto="'+esc(p.op)+'" title="'+(f?'Mudar':'Pôr')+' a fotografia">'+(f?'<img src="'+f+'" alt="">':'+')+'</button><span title="'+esc(p.op)+'"'+(p.rec?'':' class="muted"')+'>'+esc(nv(p.op))+(p.rec?'':' <small>(sem uptime nas últimas '+REC+' semanas: fica fora do PDF)</small>')+'</span></span></td>'+
         R.ws.map(function(w){ return celUp(p.w[w], m.obj)+celV(p.w[w]) }).join('')+celUp(p.ac, m.obj)+celV(p.ac)+'</tr>' }).join('')+
     '</tbody></table></div></div>' }
 function cartao(x, i){ if(!x) return '<div class="kop-c vazio">—</div>'; var p=x.p, f=fotoDe(p.op);
-  return '<div class="kop-c"><button class="kop-ph" data-foto="'+esc(p.op)+'" title="'+(f?'Mudar':'Pôr')+' a fotografia">'+(f?'<img src="'+f+'" alt="">':'FOTO')+'</button><div><div class="kop-m m'+(i+1)+'">'+(i+1)+'º</div><b>'+esc(p.op)+'</b><div class="small" style="color:var(--info)">'+esc(descMaq(p.maq))+'</div>'+
+  return '<div class="kop-c"><button class="kop-ph" data-foto="'+esc(p.op)+'" title="'+(f?'Mudar':'Pôr')+' a fotografia">'+(f?'<img src="'+f+'" alt="">':'FOTO')+'</button><div><div class="kop-m m'+(i+1)+'">'+(i+1)+'º</div><b title="'+esc(p.op)+'">'+esc(nv(p.op))+'</b><div class="small" style="color:var(--info)">'+esc(descMaq(p.maq))+'</div>'+
     '<div class="kop-pc">'+pct(x.r)+'</div><div class="small muted">UpT '+milhar(x.up)+' Fl/h · Obj '+milhar(p.obj)+'</div></div></div>' }
 function podio(R){ var bloco=function(t, L, cls){ return '<div class="kop-b '+cls+'"><h3>'+t+'</h3>'+[0,1,2].map(function(i){ return cartao(L[i], i) }).join('')+'</div>' };
   return '<div class="kop-pod">'+bloco('Semana '+R.sem, R.top.sem, 'sem')+bloco('Mês '+MESES[R.mes-1], R.top.mes, 'mes')+bloco('Ano '+R.ano, R.top.ano, 'ano')+'</div>' }
@@ -83,7 +116,7 @@ function html(){
   var anos=(KP()&&KP().anosDisp())||[];
   if(!O.ano) O.ano=anos.length? anos[anos.length-1] : new Date().getFullYear();
   var head=A.head({c:C, mod:'Indicadores · Produção', title:'Uptime por operador', p:'O uptime de cada operador em cada máquina, semana a semana e no acumulado do ano, com o pódio para as TVs. Os mesmos dados e correções do painel de produção.',
-    acts:'<button class="btn" id="koResp">Responsáveis</button><button class="btn primary" id="koPdf">PDF</button>'});
+    acts:'<button class="btn" id="koFotos" title="Escolha as fotografias da pasta Fotos Operadores (Ctrl+A): o nome do ficheiro liga-se ao operador">Fotografias da pasta</button><button class="btn" id="koResp">Responsáveis</button><button class="btn primary" id="koPdf">PDF</button>'});
   if(!anos.length) return head+'<div class="panel empty">Ainda sem semanas importadas do SAP. Use “Importar SAP e validar”.</div>';
   var F=factos(); if(!F){ carregar(); return head+'<div class="panel empty">A carregar os indicadores de '+O.ano+'…</div>' }
   var ws=semanasDe(F); if(!ws.length) return head+'<div class="panel empty">Sem dados em '+O.ano+'.</div>';
@@ -100,7 +133,7 @@ function html(){
       num('koHT','Horas mín. na tabela',O.hT,'Horas trabalhadas no ano, na máquina, para o operador aparecer na tabela e na página da máquina')+num('koHS','Pódio: horas mín. semana',O.hS,'Horas trabalhadas mínimas na máquina para entrar no pódio da semana')+num('koHM','mês',O.hM,'… do mês')+num('koHA','ano',O.hA,'… do ano e da lista de destaque')+'</div>'+
     '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Top operadores</h2><span class="small muted">Melhor rácio uptime ÷ objetivo da máquina · atualizado a '+fdt(R.atualizado)+' · clique na fotografia para a pôr ou mudar</span></div>'+podio(R)+'</div>'+
     '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Em destaque: '+R.dest.length+' operador'+(R.dest.length===1?'':'es')+' a verde</h2><span class="small muted">Uptime acumulado de '+R.ano+' acima do objetivo (mín. '+O.hA+' h)</span></div>'+
-      (R.dest.length? '<div class="kop-dest">'+R.dest.map(function(x,i){ return '<div><span class="mono muted">'+(i+1)+'</span> <b>'+esc(x.p.op)+'</b> <span class="small muted">'+esc(nomeMaq(x.p.maq))+'</span> <b style="color:var(--ok)">+'+fmt((x.r-1)*100,1)+'%</b></div>' }).join('')+'</div>' : '<div class="empty">Ninguém acima do objetivo com estas horas mínimas.</div>')+'</div>'+
+      (R.dest.length? '<div class="kop-dest">'+R.dest.map(function(x,i){ return '<div><span class="mono muted">'+(i+1)+'</span> <b>'+esc(nv(x.p.op))+'</b> <span class="small muted">'+esc(nomeMaq(x.p.maq))+'</span> <b style="color:var(--ok)">+'+fmt((x.r-1)*100,1)+'%</b></div>' }).join('')+'</div>' : '<div class="empty">Ninguém acima do objetivo com estas horas mínimas.</div>')+'</div>'+
     R.maqs.map(function(m){ return tabelaMaq(R, m) }).join('');
 }
 function bind(r){
@@ -109,6 +142,7 @@ function bind(r){
   r.querySelectorAll('[data-foto]').forEach(function(b){ b.onclick=function(){ escolherFoto(b.dataset.foto) } });
   if($('koPdf')) $('koPdf').onclick=janelaPdf;
   if($('koResp')) $('koResp').onclick=respForm;
+  if($('koFotos')) $('koFotos').onclick=importarFotos;
 }
 A.register('kpi-op',{html:html, bind:bind});
 
@@ -150,7 +184,7 @@ async function gerarPdf(R, o){
   var cabe=function(t, w){ while(doc.getTextWidth(t)>w && t.length>3) t=t.slice(0,-2)+'…'; return t };
   var atual=fdt(R.atualizado);
   /* 1) uma página por máquina, como o "Indicadores de Operadores" */
-  R.maqs.filter(function(m){ return o.maqs.indexOf(m.id)>=0 }).forEach(function(m){ nova();
+  R.maqs.filter(function(m){ return o.maqs.indexOf(m.id)>=0 }).map(function(m){ return Object.assign({}, m, {ops:m.ops.filter(function(p){ return p.rec })}) }).filter(function(m){ return m.ops.length }).forEach(function(m){ nova();
     var n=m.ops.length, LN=60, rh=Math.max(8, Math.min(14, 110/Math.max(1,n))), hT=3*7+n*rh, y0=Math.max(18, (210-(10+4+10+6+hT+12))/2), x0=14, xL=60, W=283-xL;
     if(logo){ var lh=18, lw=logo.w*lh/logo.h; doc.addImage(logo.d,'PNG', x0, y0+2, Math.min(lw,40), Math.min(lw,40)*logo.h/logo.w) }
     doc.setLineWidth(0.3); caixa(xL, y0, W, 10, null, T.fg); txt('UPTIME '+nomeMaq(m.id), xL+W/2, y0+7.5, 20, 'bold', T.fg, 'center');
@@ -166,7 +200,7 @@ async function gerarPdf(R, o){
     for(var i=0;i<nP;i++){ caixa(xN+i*2*cw, y+2*h1, cw, h1, null, T.fg); txt('UpT - Fl/h', xN+i*2*cw+cw/2, y+2*h1+5, 9, 'normal', T.fg, 'center');
       caixa(xN+i*2*cw+cw, y+2*h1, cw, h1, claro(T.warn,0.8), T.fg); txt('V - Fl/h', xN+i*2*cw+1.5*cw, y+2*h1+5, 9, 'normal', T.fg, 'center') }
     var yr=y+3*h1; doc.setLineWidth(0.5); doc.setDrawColor.apply(doc, T.fg); doc.line(x0, yr, x0+269, yr); doc.line(xN, y, xN, y+3*h1+n*rh); doc.line(xs, y, xs, y+3*h1+n*rh); doc.setLineWidth(0.2);
-    m.ops.forEach(function(p, j){ var yy=yr+j*rh; caixa(x0, yy, LN, rh, null, T.fg); doc.setFont('helvetica','normal'); doc.setFontSize(10.5); txt(cabe(p.op, LN-3), x0+1.5, yy+rh/2+1.6, 10.5, 'normal', T.fg);
+    m.ops.forEach(function(p, j){ var yy=yr+j*rh; caixa(x0, yy, LN, rh, null, T.fg); doc.setFont('helvetica','normal'); doc.setFontSize(10.5); txt(cabe(nv(p.op), LN-3), x0+1.5, yy+rh/2+1.6, 10.5, 'normal', T.fg);
       R.ws.map(function(w){ return p.w[w] }).concat([p.ac]).forEach(function(x, i){ var xc=xN+i*2*cw;
         caixa(xc, yy, cw, rh, null, T.fg); caixa(xc+cw, yy, cw, rh, claro(T.warn,0.8), T.fg);
         if(x && x.up!=null){ txt(milhar(x.up), xc+cw/2, yy+rh/2+1.8, 12, 'bold', m.obj? (x.up>=m.obj? T.ok : T.bad) : T.fg, 'center') }
@@ -184,7 +218,7 @@ async function gerarPdf(R, o){
         if(f){ try{ doc.addImage(f, 'JPEG', x+1, y+(h-ph+2)/2, ph-2, ph-2) }catch(e){} } else txt('FOTO', x+ph/2, y+h/2+1, 8, 'bold', T.faint, 'center');
         caixa(x+ph, y, w-ph, 6, claro(med[i],0.85)); txt((i+1)+'º', x+ph+(w-ph)/2, y+4.3, 9, 'bold', med[i], 'center');
         if(!c){ txt('—', x+ph+(w-ph)/2, y+26, 12, 'normal', T.faint, 'center'); return }
-        var cx=x+ph+(w-ph)/2; doc.setFont('helvetica','bold'); doc.setFontSize(10); txt(cabe(c.p.op, w-ph-4), cx, y+12, 10, 'bold', T.fg, 'center');
+        var cx=x+ph+(w-ph)/2; doc.setFont('helvetica','bold'); doc.setFontSize(10); txt(cabe(nv(c.p.op), w-ph-4), cx, y+12, 10, 'bold', T.fg, 'center');
         doc.setFontSize(8.5); txt(cabe(descMaq(c.p.maq), w-ph-4), cx, y+18, 8.5, 'bold', T.info, 'center');
         txt(pct(c.r), cx, y+31, 20, 'bold', T.ok, 'center'); txt('UpT '+milhar(c.up)+' Fl/h  •  Obj '+milhar(c.p.obj), cx, y+40, 7, 'normal', T.faint, 'center') });
       y+=46+5 }) }
@@ -197,7 +231,7 @@ async function gerarPdf(R, o){
     L.forEach(function(x, i){ var cx=14+(i%cols)*(cw2+gx), cy=34+Math.floor(i/cols)*(ch+4), f=fotoDe(x.p.op), top=i<3;
       caixa(cx, cy, cw2, ch, top? claro(T.ok,0.88) : [255,255,255], top? T.ok : T.line);
       if(f){ try{ doc.addImage(f, 'JPEG', cx+2, cy+4, 30, 30) }catch(e){} } else { caixa(cx+2, cy+4, 30, 30, T.s2); txt('FOTO', cx+17, cy+20, 7, 'bold', T.faint, 'center') }
-      var tx=cx+35, tw=cw2-37; txt(pad(i+1), tx, cy+9, 10, 'bold', T.faint); doc.setFontSize(10); txt(cabe(x.p.op, tw), tx, cy+17, 10, 'bold', T.fg);
+      var tx=cx+35, tw=cw2-37; txt(pad(i+1), tx, cy+9, 10, 'bold', T.faint); doc.setFontSize(10); txt(cabe(nv(x.p.op), tw), tx, cy+17, 10, 'bold', T.fg);
       txt(nomeMaq(x.p.maq), tx, cy+23, 8, 'bold', T.info); txt('+'+fmt((x.r-1)*100,1)+'%', tx, cy+33, 16, 'bold', T.ok) });
     if(R.dest.length>L.length) txt('… e mais '+(R.dest.length-L.length)+'.', 283, 204, 8, 'normal', T.muted, 'right');
     txt('Indicadores de Operadores · Atualizado '+atual+' · Uptime acumulado vs objetivo', 14, 204, 8, 'normal', T.faint) }

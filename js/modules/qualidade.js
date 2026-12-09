@@ -169,11 +169,11 @@ function incDetalhe(id){
    - sem quantidade da encomenda: conta. A coluna do Excel ou a escolha no formulário (Sim/Não) prevalecem. */
 function tolEnc(q){ return q<=1000? 0.10 : q<=5000? 0.04 : q<=10000? 0.03 : 0.02 }
 /* conta para indicadores: manda a coluna AZ do Excel ("Conta para indicadores" Sim/Não) ou o campo da FII (pedido do Ricardo, 09/12/2026).
-   Linhas do Excel sem valor: 2024 conta (ainda não havia o critério); de 2025 em diante não conta.
-   FII criadas no FLOW sem decisão: regra automática (reprocessamento / tolerância da encomenda). */
+   Sem valor (linhas do Excel com a AZ em branco e FII do FLOW sem decisão): regra automática (reprocessamento / tolerância da encomenda).
+   Antes, as linhas do Excel em branco de 2025 em diante não contavam: como a AZ só começou a ser preenchida em novembro de 2026,
+   os indicadores ficavam só com esse mês (João, 09/12/2026). Só "Não" na AZ (ou no formulário) tira a FII dos indicadores. */
 function contaInd(i){ if(!i || i.tipo!=='FII') return true; var c=i.contaInd;
   if(c===true || c==='sim') return true; if(c===false || c==='nao') return false;
-  if(i.historico) return String(incDate(i)).slice(0,4)<'2025';
   if(i.tempoReproc>0) return true;
   if(i.qtdPedido>0 && i.qtdRejeitada!=null) return i.qtdRejeitada > tolEnc(i.qtdPedido)*i.qtdPedido;
   return true }

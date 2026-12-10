@@ -15,7 +15,7 @@
 (function(){
 var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, C='var(--c-ind)';
 var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-var DEF={horasMin:16, tolFII:0.5, penFIIpp:5, penFIImax:30, penFIIsem:5, penFIQ:30, exposicao:true, pesoHoras:50, maxExp:5, excluir:['Vitor Moreira'],
+var DEF={horasMin:16, tolFII:0.5, penFIIpp:5, penFIImax:30, penFIIsem:5, penFIQ:30, exposicao:true, pesoHoras:50, maxExp:5, volBonus:25, volMin:50, volMax:125, excluir:['Vitor Moreira'],
   niveis:[{nome:'Raro', min:0}, {nome:'Super-raro', min:80}, {nome:'Épico', min:95}, {nome:'Mítico', min:105}, {nome:'Lendário', min:115}]};
 var P={ano:null, tipo:'ano', mes:null, sem:null};
 var A_CARREGAR=null;
@@ -32,7 +32,7 @@ function fora(op, c){ var r=A.opRec(op), n=A.norm? A.norm(op) : String(op).toLow
   return (c.excluir||[]).some(function(x){ var k=A.opNome(x); return k===op || (A.norm? A.norm(k)===n : String(k).toLowerCase()===n) }) }
 
 function cfg(){ var c=A.cfg('perfOp')||{}, o=Object.assign({}, DEF);
-  ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ','pesoHoras','maxExp'].forEach(function(k){ if(c[k]!=null && c[k]!=='' && isFinite(+c[k])) o[k]=+c[k] });
+  ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ','pesoHoras','maxExp','volBonus','volMin','volMax'].forEach(function(k){ if(c[k]!=null && c[k]!=='' && isFinite(+c[k])) o[k]=+c[k] });
   if(c.exposicao!=null) o.exposicao=c.exposicao===true || c.exposicao==='sim';
   o.excluir=Array.isArray(c.excluir)? c.excluir : DEF.excluir.slice();
   o.niveis=(Array.isArray(c.niveis) && c.niveis.length? c.niveis : DEF.niveis).filter(function(n){ return n && n.nome }).slice().sort(function(a,b){ return a.min-b.min });
@@ -67,6 +67,9 @@ fator({id:'uptime', nome:'Uptime vs objetivo', base:1,
     Object.keys(o).forEach(function(k){ var x=o[k]; x.v=x.htObj>0.01? x.eq/x.htObj : null; x.up=x.ht>0.01? x.q/x.ht : null });
     return o }});
 
+fator({id:'volume', nome:'Volume de trabalho', base:1,
+  calc:function(ctx){ var o={}; Object.keys(ctx.raw||{}).forEach(function(op){ o[op]={v:volumeDe(ctx.raw[op], ctx.c), e:ctx.raw[op]} }); return o }});
+
 /* penalização de uma incidência (em %), segundo os critérios */
 function penInc(i, c){
   if(i.tipo==='FIQ') return {pen:c.penFIQ, r:null, motivo:'Reclamação de cliente'};
@@ -90,13 +93,16 @@ fator({id:'qualidade', nome:'Qualidade (FII / FIQ)', base:1,
 /* exposição de cada operador avaliado: E = pesoHoras × (horas em tiragem ÷ mediana) + (1 − pesoHoras) × (folhas ÷ mediana),
    entre 1 e maxExp. As medianas são as dos operadores avaliados no mesmo período (ano, mês ou semana), por isso a escala acompanha o período. */
 function mediana(L){ L=L.filter(function(v){ return v>0 }).sort(function(a,b){ return a-b }); if(!L.length) return 0; var m=L.length>>1; return L.length%2? L[m] : (L[m-1]+L[m])/2 }
-function exposicao(up, ops, c){ var ref={ini:mediana(ops.map(function(o){ return up[o].ini })), q:mediana(ops.map(function(o){ return up[o].q }))}, E={};
-  if(!c.exposicao) return {ref:ref, E:E};
+function exposicao(up, ops, c){ var ref={ini:mediana(ops.map(function(o){ return up[o].ini })), q:mediana(ops.map(function(o){ return up[o].q }))}, E={}, raw={};
   var ph=Math.max(0, Math.min(100, c.pesoHoras))/100;
   ops.forEach(function(o){ var u=up[o], h=ref.ini>0? u.ini/ref.ini : null, q=ref.q>0? u.q/ref.q : null;
     var e=h!=null && q!=null? ph*h+(1-ph)*q : (h!=null? h : q!=null? q : 1);
-    E[o]=Math.max(1, Math.min(Math.max(1, c.maxExp), e)) });
-  return {ref:ref, E:E} }
+    raw[o]=e; if(c.exposicao) E[o]=Math.max(1, Math.min(Math.max(1, c.maxExp), e)) });
+  return {ref:ref, E:E, raw:raw} }
+/* fator de volume: quem trabalha mais e tira mais vale mais (João, 10/12/2026). Cada vez que a exposição duplica face ao operador típico
+   ganha volBonus %; metade perde volBonus %. V = 1 + volBonus × log2(exposição), entre volMin e volMax. Ex. (25%, 50–125%):
+   ¼ do típico → 50% · metade → 75% · típico → 100% · o dobro → 125%. Assim poucas horas, mesmo com uptime alto, não chegam aos níveis de topo. */
+function volumeDe(raw, c){ if(!(c.volBonus>0) || !(raw>0)) return 1; return Math.max(c.volMin/100, Math.min(c.volMax/100, 1+c.volBonus/100*Math.log2(raw))) }
 
 /* ---------- avaliação ---------- */
 function nivelDe(pts, c){ var N=c.niveis, i=0; N.forEach(function(n, k){ if(pts>=n.min) i=k });
@@ -108,7 +114,7 @@ function avaliar(p){
   var ctx={p:p, c:c, F:F.filter(function(f){ return noPer(p, f) }), inc:Q? Q.incList().filter(function(i){ return dataNoPer(p, Q.incDate(i)) }) : []};
   var R={}; FATORES.forEach(function(f){ R[f.id]=f.calc(ctx)||{};
     /* logo a seguir ao uptime: quem entra na avaliação e a exposição de cada um (usada pela qualidade e por fatores futuros) */
-    if(f.id==='uptime'){ var u=R.uptime, ops=Object.keys(u).filter(function(op){ return u[op].v!=null && u[op].ht>=c.horasMin && !fora(op, c) }), x=exposicao(u, ops, c); ctx.exp=x.E; ctx.ref=x.ref } });
+    if(f.id==='uptime'){ var u=R.uptime, ops=Object.keys(u).filter(function(op){ return u[op].v!=null && u[op].ht>=c.horasMin && !fora(op, c) }), x=exposicao(u, ops, c); ctx.exp=x.E; ctx.ref=x.ref; ctx.raw=x.raw } });
   var up=R.uptime, linhas=[], semHoras=[];
   Object.keys(up).forEach(function(op){ var u=up[op]; if(u.v==null || fora(op, c)) return; if(u.ht<c.horasMin){ semHoras.push(op); return }
     var fs={}, prod=1; FATORES.forEach(function(f){ var x=R[f.id][op] || (f.vazio? f.vazio(c) : null); if(!x) return; fs[f.id]=x; if(x.v!=null) prod*=x.v });
@@ -116,36 +122,47 @@ function avaliar(p){
   linhas.sort(function(a,b){ return b.pts-a.pts });
   /* com incidência mas sem horas suficientes: aparecem à parte para não se perderem */
   var semUp=Object.keys(R.qualidade||{}).filter(function(op){ return (!up[op] || up[op].ht<c.horasMin) && !fora(op, c) });
-  return {p:p, c:c, linhas:linhas, semHoras:semHoras, semUp:semUp, R:R, ref:ctx.ref||{}, exp:ctx.exp||{}};
+  return {p:p, c:c, linhas:linhas, semHoras:semHoras, semUp:semUp, R:R, ref:ctx.ref||{}, exp:ctx.exp||{}, raw:ctx.raw||{}};
 }
 
 /* ---------- peças visuais ---------- */
 function ci(i){ return i%5 }
 function badge(n, grande){ return '<span class="lvl lvl-'+ci(n.i)+(grande?' big':'')+'">'+esc(n.nome)+'</span>' }
 function barra(n){ return '<span class="lvl-bar" title="'+(n.prox? 'Faltam '+fmt(n.falta,0)+' pontos para '+esc(n.prox.nome) : 'Nível máximo')+'"><i class="lvl-'+ci(n.i)+'" style="width:'+Math.round(n.prog*100)+'%"></i></span>' }
-/* boneco do nível (desenho próprio do FLOW, a partir do símbolo "H" da Hinojosa): o escudo com o H/J em branco ganha vida —
-   os olhos no buraco de cima do H, a boca no de baixo. 0 rebento (começo) · 1 boné e piscar de olho · 2 óculos escuros e braços no ar ·
-   3 asas e aura · 4 coroa, capa e brilhos. Cor do escudo = --lv do nível. */
-function boneco(i, px){ var k=ci(i), lv='var(--lv)', fg='var(--fg)', w='var(--surface)', cl='color-mix(in srgb,var(--lv) 45%,var(--surface))',
-    st=' stroke="'+fg+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"', s='';
-  if(k>=3) s+='<circle cx="38" cy="45" r="35" fill="'+cl+'" opacity=".5"/>';
-  s+='<ellipse cx="38" cy="75" rx="22" ry="3" fill="'+fg+'" opacity=".15"/>';
-  if(k===4) s+='<path d="M16 30 Q4 60 10 72 H66 Q72 60 60 30z" fill="var(--s8)"'+st+'/>';
-  if(k===3) s+='<path d="M14 44 Q0 36 3 20 Q9 32 15 34z M62 44 Q76 36 73 20 Q67 32 61 34z" fill="'+w+'"'+st+'/>';
-  s+='<path d="M27 70v4M49 70v4" stroke="'+fg+'" stroke-width="3" stroke-linecap="round"/>';
-  s+=k>=2? '<path d="M14 46l-8-10M62 46l8-10" stroke="'+fg+'" stroke-width="3" stroke-linecap="round"/>' : '<path d="M14 48l-7 8M62 48l7 8" stroke="'+fg+'" stroke-width="3" stroke-linecap="round"/>';
-  /* escudo + H/J (o símbolo Hinojosa) */
-  s+='<path d="M14 22H62V60Q62 70 52 70H14z" fill="'+lv+'"'+st+'/>';
-  s+='<path d="M20 27H29V40H47V27H56V57Q56 65 48 65H36V58H47V49H29V65H20z" fill="'+w+'"/>';
-  var olho=function(x){ return '<circle cx="'+x+'" cy="33.5" r="3.7" fill="'+w+'"/><circle cx="'+(x+0.6)+'" cy="34.2" r="1.7" fill="'+fg+'"/>' };
-  if(k===2) s+='<path d="M29.5 33.5h17" stroke="'+fg+'" stroke-width="1.5"/><rect x="29.5" y="30.5" width="7.6" height="5.8" rx="2" fill="'+fg+'"/><rect x="38.9" y="30.5" width="7.6" height="5.8" rx="2" fill="'+fg+'"/>';
-  else if(k===1) s+=olho(33.5)+'<path d="M39.5 34.5q3-3 6 0" stroke="'+w+'" stroke-width="1.8" stroke-linecap="round" fill="none"/>';
-  else s+=olho(33.5)+olho(42.5);
-  s+=k===4? '<path d="M32 51.5 Q38 58 44 51.5z" fill="'+w+'"/>' : '<path d="M32.5 52 Q38 56.5 43.5 52" stroke="'+w+'" stroke-width="1.8" stroke-linecap="round" fill="none"/>';
-  if(k===0) s+='<path d="M38 22V13" stroke="'+fg+'" stroke-width="2" stroke-linecap="round"/><path d="M38 15Q30 14 29 7Q37 7 38 15zM38 13Q45 10 48 4Q40 4 38 13z" fill="'+cl+'"'+st+'/>';
-  if(k===1) s+='<path d="M15 22Q38 2 61 22z" fill="'+fg+'"/><path d="M56 21h13" stroke="'+fg+'" stroke-width="4" stroke-linecap="round"/>';
-  if(k===4) s+='<path d="M25 22l3-12 7 7 3-10 3 10 7-7 3 12z" fill="var(--st-warn)"'+st+'/><circle cx="38" cy="16" r="2" fill="var(--s8)"/>'+
-    '<g class="bon-sp" fill="var(--st-warn)"><path d="M8 18l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M70 6l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"/></g>';
+/* boneco do nível (desenho próprio do FLOW): uma criatura-caixa de cartão, com fita-cola em cima e o escudo "H" da Hinojosa no peito.
+   Evolui a cada nível: 0 caixinha com rebento · 1 óculos de proteção e antena · 2 chifres, sobrancelhas e dentes · 3 crista de fogo, asas e aura ·
+   4 coroa, capa e brilhos. Cor da caixa = --lv do nível. Estilo de jogo (contorno grosso, olhos grandes), sem personagens de terceiros. */
+function boneco(i, px){ var k=ci(i), lv='var(--lv)', fg='var(--fg)', w='var(--surface)', cl='color-mix(in srgb,var(--lv) 45%,var(--surface))', es='color-mix(in srgb,var(--lv) 65%,var(--fg))',
+    st=' stroke="'+fg+'" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"', s='';
+  if(k>=3) s+='<circle cx="38" cy="46" r="35" fill="'+(k===4? 'color-mix(in srgb,var(--st-warn) 40%,var(--surface))' : cl)+'" opacity=".6"/>';
+  s+='<ellipse cx="38" cy="77" rx="22" ry="2.6" fill="'+fg+'" opacity=".15"/>';
+  if(k===4) s+='<path d="M15 34 Q3 62 9 75 H67 Q73 62 61 34z" fill="var(--s8)"'+st+'/>';
+  if(k===3) s+='<path d="M14 48 Q-1 40 2 24 Q8 36 15 38z M62 48 Q77 40 74 24 Q68 36 61 38z" fill="'+w+'"'+st+'/><path d="M6 31q4 3 8 5M70 31q-4 3-8 5"'+st+' fill="none"/>';
+  /* pernas e braços (no ar a partir do Épico) */
+  s+='<path d="M25 72v4h-3M47 72v4h3" stroke="'+fg+'" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>';
+  s+=k>=2? '<path d="M14 52l-7-11M62 52l7-11" stroke="'+fg+'" stroke-width="3.2" stroke-linecap="round"/><circle cx="6.5" cy="40" r="3" fill="'+lv+'"'+st+'/><circle cx="69.5" cy="40" r="3" fill="'+lv+'"'+st+'/>'
+         : '<path d="M14 54l-6 7M62 54l6 7" stroke="'+fg+'" stroke-width="3.2" stroke-linecap="round"/><circle cx="7.5" cy="62" r="3" fill="'+lv+'"'+st+'/><circle cx="68.5" cy="62" r="3" fill="'+lv+'"'+st+'/>';
+  /* caixa: lado, frente, tampa e fita-cola */
+  s+='<path d="M58 28l8-8v44l-8 8z" fill="'+es+'"'+st+'/><rect x="14" y="28" width="44" height="44" rx="3" fill="'+lv+'"'+st+'/><path d="M14 28l8-8h44l-8 8z" fill="'+cl+'"'+st+'/>';
+  s+='<path d="M36 28l8-8" stroke="'+w+'" stroke-width="5" opacity=".8"/><path d="M36 28v6" stroke="'+w+'" stroke-width="5" opacity=".8"/>';
+  /* chifres / crista por trás do topo */
+  if(k===2) s+='<path d="M20 24Q12 14 16 6Q20 15 27 20z M56 22Q64 12 60 4Q56 13 49 18z" fill="'+w+'"'+st+'/>';
+  if(k===3) s+='<path d="M24 22Q22 12 30 6Q29 13 34 14Q34 5 42 1Q40 10 46 13Q49 8 54 8Q50 15 52 21z" fill="var(--st-warn)"'+st+'/><path d="M31 19Q32 13 37 11Q37 16 41 17Q42 12 46 11Q44 16 46 19z" fill="var(--s8)"/>';
+  /* olhos grandes */
+  var olho=function(x, cor){ return '<ellipse cx="'+x+'" cy="40" rx="6.2" ry="6.8" fill="'+(cor||w)+'"'+st+'/><circle cx="'+(x+1)+'" cy="41" r="3" fill="'+fg+'"/><circle cx="'+(x+2.2)+'" cy="39.4" r="1.1" fill="'+w+'"/>' };
+  s+=olho(27, k===3? 'var(--st-warn)' : null)+olho(45, k===3? 'var(--st-warn)' : null);
+  if(k===2) s+='<path d="M20 31l12 4M52 31l-12 4" stroke="'+fg+'" stroke-width="3" stroke-linecap="round"/>';
+  if(k===1) s+='<path d="M14 33h44" stroke="'+fg+'" stroke-width="3"/><circle cx="27" cy="33" r="5" fill="'+cl+'"'+st+'/><circle cx="45" cy="33" r="5" fill="'+cl+'"'+st+'/>'+
+    '<path d="M50 20l4-12" '+st.replace('2.2','2')+' fill="none"/><circle cx="54.5" cy="7" r="2.6" fill="var(--s8)"'+st+'/>';
+  /* boca */
+  if(k===2) s+='<path d="M28 49h16q-2 6-8 6t-8-6z" fill="'+fg+'"/><path d="M30 49l2 3 2-3M38 49l2 3 2-3" fill="'+w+'"/>';
+  else if(k>=3) s+='<path d="M28 49q8 9 16 0z" fill="'+fg+'"/><path d="M32 52q4 2.5 8 0" stroke="var(--s8)" stroke-width="2" stroke-linecap="round" fill="none"/>';
+  else s+='<path d="M30 49q6 5 12 0"'+st+' fill="none"/>';
+  /* escudo H/J da Hinojosa no peito */
+  s+='<g transform="translate(26.9 52.5) scale(.38)"><path d="M14 22H62V60Q62 70 52 70H14z" fill="var(--brand)" stroke="'+w+'" stroke-width="4"/><path d="M20 27H29V40H47V27H56V57Q56 65 48 65H36V58H47V49H29V65H20z" fill="'+w+'"/></g>';
+  if(k===0) s+='<path d="M30 20V12" stroke="'+fg+'" stroke-width="2" stroke-linecap="round"/><path d="M30 14Q22 13 21 6Q29 6 30 14zM30 12Q37 9 40 3Q32 3 30 12z" fill="var(--s3)"'+st+'/>';
+  if(k===4) s+='<path d="M20 22l3-13 8 7 5-11 5 11 8-7 3 13z" fill="var(--st-warn)"'+st+'/><circle cx="36" cy="15" r="2.2" fill="var(--s8)"/><circle cx="26" cy="18" r="1.6" fill="var(--s1)"/><circle cx="46" cy="18" r="1.6" fill="var(--s1)"/>'+
+    '<g class="bon-sp" fill="var(--st-warn)"><path d="M7 14l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M71 4l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"/><path d="M73 52l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z"/></g>';
   return '<svg class="bon lvl-'+k+'" viewBox="0 0 80 80" width="'+px+'" height="'+px+'" aria-hidden="true">'+s+'</svg>' }
 /* Top 5 do período, logo no topo da página: fotografia da pessoa (ficha dos dados mestre) e o boneco do nível no canto superior direito */
 function iniciais(op){ return String(op||'').split(/\s+/).filter(Boolean).map(function(p){ return p[0] }).filter(function(c, i, a){ return i===0 || i===a.length-1 }).join('').toUpperCase() }
@@ -173,7 +190,8 @@ function bindFiltros(){
   muda('pfAno','ano',1); muda('pfTipo','tipo'); muda('pfMes','mes',1); muda('pfSem','sem',1) }
 function preparar(){ var anos=(KP()&&KP().anosDisp())||[]; if(!P.ano) P.ano=anos.length? anos[anos.length-1] : new Date().getFullYear(); return anos }
 function formula(c, ref){ ref=ref||{};
-  return '<b>Pontos = 100 × uptime vs objetivo × fator de qualidade.</b> '+
+  return '<b>Pontos = 100 × uptime vs objetivo'+(c.volBonus>0? ' × volume de trabalho' : '')+' × fator de qualidade.</b> '+
+    (c.volBonus>0? 'Volume: horas em tiragem e folhas tiradas face ao operador típico do período — o típico vale 100%, cada vez que duplica +'+fmt(c.volBonus,0)+'%, metade −'+fmt(c.volBonus,0)+'% (entre '+fmt(c.volMin,0)+'% e '+fmt(c.volMax,0)+'%). Quem trabalha mais e tira mais vale mais. ' : '')+
     'Uptime vs objetivo: tiragem ÷ horas trabalhadas ÷ objetivo da máquina (100% = no objetivo). '+
     'Fator de qualidade = 100% − penalizações'+(c.exposicao? ' ÷ exposição' : '')+': cada FIQ −'+fmt(c.penFIQ,0)+'%; cada FII até '+fmt(c.tolFII,1)+'% de rejeição não penaliza, acima −'+fmt(c.penFIIpp,1)+'% por cada ponto percentual a mais (máx. −'+fmt(c.penFIImax,0)+'% por FII); FII sem quantidades −'+fmt(c.penFIIsem,0)+'%. '+
     (c.exposicao? 'Exposição: quem tira mais folhas e passa mais horas em tiragem tem mais ocasiões de errar, por isso cada penalização pesa menos — '+
@@ -214,7 +232,7 @@ function perfHtml(){
     (R.semUp.length? '<p class="small muted" style="margin-top:10px">Com FII / FIQ mas sem horas suficientes no período: '+R.semUp.map(function(o){ return '<a href="'+linkOp(o)+'">'+esc(o)+'</a>' }).join(', ')+'.</p>' : '');
 }
 function perfBind(r){ bindFiltros(); A.bindRows(r, function(id){ location.hash=linkOp(id) }); if($('pfCfg')) $('pfCfg').onclick=cfgForm }
-function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin, tolFII:c.tolFII, penFIIpp:c.penFIIpp, penFIImax:c.penFIImax, penFIIsem:c.penFIIsem, penFIQ:c.penFIQ, exposicao:c.exposicao?'sim':'nao', pesoHoras:c.pesoHoras, maxExp:c.maxExp, excluir:c.excluir.join(', ')};
+function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin, tolFII:c.tolFII, penFIIpp:c.penFIIpp, penFIImax:c.penFIImax, penFIIsem:c.penFIIsem, penFIQ:c.penFIQ, exposicao:c.exposicao?'sim':'nao', pesoHoras:c.pesoHoras, maxExp:c.maxExp, volBonus:c.volBonus, volMin:c.volMin, volMax:c.volMax, excluir:c.excluir.join(', ')};
   c.niveis.slice(0,5).forEach(function(n, i){ v['n'+i]=n.nome; v['m'+i]=n.min });
   var F=[{t:'sep', l:'Qualidade'},
     {k:'tolFII', l:'Tolerância de rejeição da FII (%)', t:'number', help:'Até esta % (rejeitada ÷ encomenda) a FII não penaliza'},
@@ -226,6 +244,10 @@ function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin
     {k:'exposicao', l:'Ponderar pela exposição', t:'select', o:[['sim','Sim'],['nao','Não']], help:'Quem tira mais folhas e passa mais horas em tiragem tem mais ocasiões de errar: cada penalização é dividida pela exposição'},
     {k:'pesoHoras', l:'Peso das horas em tiragem (%)', t:'number', help:'O resto é o peso das folhas tiradas. Referência: a mediana dos operadores avaliados no período'},
     {k:'maxExp', l:'Exposição máxima (×)', t:'number', help:'Ex.: 5 → as penalizações nunca ficam a menos de 1/5'},
+    {t:'sep', l:'Volume de trabalho (quem trabalha mais e tira mais vale mais)'},
+    {k:'volBonus', l:'Bónus por cada vez que duplica (%)', t:'number', help:'Face ao operador típico do período (mediana). 0 = desligado. Ex.: 25 → o dobro vale 125%, metade 75%'},
+    {k:'volMin', l:'Volume mínimo (%)', t:'number'},
+    {k:'volMax', l:'Volume máximo (%)', t:'number'},
     {t:'sep', l:'Uptime'},
     {k:'horasMin', l:'Horas mínimas no período', t:'number', help:'Quem trabalhou menos não entra na tabela'},
     {k:'excluir', l:'Fora da avaliação (não trabalham numa máquina)', t:'textarea', full:1, help:'Nomes separados por vírgulas (ex.: supervisores). Quem tem na ficha a Função de supervisor, chefe, responsável ou técnico já fica de fora.'},
@@ -234,7 +256,7 @@ function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin
   A.openForm({title:'Critérios da performance', intro:'Valem para todos os operadores e para o portal. Ficam no registo de alterações.', values:v, fields:F,
     submit:function(x){ var N=[]; for(var i=0;i<5;i++){ var n=String(x['n'+i]||'').trim(); if(n) N.push({nome:n, min:+x['m'+i]||0}) }
       if(!N.length) N=DEF.niveis; N.sort(function(a,b){ return a.min-b.min }); N[0].min=0;
-      var o={niveis:N, exposicao:x.exposicao!=='nao', excluir:String(x.excluir||'').split(/[,;\n]/).map(function(s){ return s.trim() }).filter(Boolean)}; ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ','pesoHoras','maxExp'].forEach(function(k){ var n=A.num(x[k]); o[k]=n==null? DEF[k] : n });
+      var o={niveis:N, exposicao:x.exposicao!=='nao', excluir:String(x.excluir||'').split(/[,;\n]/).map(function(s){ return s.trim() }).filter(Boolean)}; ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ','pesoHoras','maxExp','volBonus','volMin','volMax'].forEach(function(k){ var n=A.num(x[k]); o[k]=n==null? DEF[k] : n });
       return A.put('config','perfOp', Object.assign({}, A.clean(raw), o)) }}) }
 A.register('kpi-perf', {html:perfHtml, bind:perfBind});
 

@@ -163,7 +163,7 @@ var G={
   'kpi-perf':{s:'Uptime e qualidade numa só pontuação, com níveis para subir',
     p:[['chart','Uptime','Tiragem ÷ horas ÷ objetivo da máquina: 100% é estar no objetivo.'],
        ['alert','Qualidade','Cada FIQ tira logo pontos. A FII só tira acima da tolerância de rejeição (0,5% por omissão), mais quanto mais se rejeitar.'],
-       ['person','Nível','Pontos = 100 × uptime × qualidade. Raro, Super-raro, Épico, Mítico, Lendário, cada um com o seu boneco. O Top 5 fica no topo; clique num operador para abrir o portal dele.']],
+       ['person','Nível','Pontos = 100 × uptime × volume × qualidade: quem trabalha mais e tira mais vale mais. Raro, Super-raro, Épico, Mítico, Lendário, cada um com o seu boneco. O Top 5 fica no topo; clique num operador para abrir o portal dele.']],
     x:[[OK,'No objetivo / sem penalização'],[WARN,'Qualidade a perder pontos'],[BAD,'Abaixo do objetivo / FIQ']],
     d:'Os critérios (tolerância, penalizações, níveis) mudam-se em “Critérios”. Conta o operador em “Onde foi cometido o erro”.'},
   riscos:{s:'Do risco identificado à ação feita',

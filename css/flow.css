@@ -1,7 +1,7 @@
 /* Layout: barra de topo + navegação por módulo (Impressão, Qualidade, Indicadores, Configuração); cada ferramenta = cabeçalho, KPIs, separadores, lista/gráficos. */
 :root{
   color-scheme:light;
-  --bg:#f3f5f3; --surface:#fff; --surface-2:#f1f4f2; --line:#dde3df; --fg:#14212b; --muted:#5a6771; --faint:#8b979e;
+  --bg:#f3f5f3; --surface:#fff; --surface-2:#f1f4f2; --photo-bg:#fff; --line:#dde3df; --fg:#14212b; --muted:#5a6771; --faint:#8b979e;
   --brand:#176b3a; --brand-2:#1f7a42; --brand-deep:#0f4426; --brand-soft:#e2f0e7;
   --ok:#2c7a4b; --ok-soft:#dcefe2; --warn:#a86a12; --warn-soft:#f6e8cf; --bad:#c0392b; --bad-soft:#f8dfdb; --info:#2a6fb8; --info-soft:#e3eefa; --mute-soft:#e8ecea;
   --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#008300; --s7:#6250d6; --s8:#e34948;
@@ -689,3 +689,8 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 .kop-pc{font:700 24px/1.1 var(--f-display);color:var(--ok);margin-top:2px}
 .kop-dest{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px 16px}
 @media (max-width:900px){ .kop-pod{grid-template-columns:1fr} }
+
+/* fotografia da máquina (assets/maquinas, fundo branco: --photo-bg igual nos dois temas): ficha da máquina e tabela dos dados mestre */
+.maq-foto{grid-column:1/-1;background:var(--photo-bg);border:1px solid var(--line);border-radius:var(--r);padding:10px;display:flex;justify-content:center}
+.maq-foto img{max-width:100%;max-height:220px;object-fit:contain;display:block}
+.maq-mini{width:64px;height:36px;object-fit:contain;background:var(--photo-bg);border-radius:4px;vertical-align:middle;margin-right:8px}

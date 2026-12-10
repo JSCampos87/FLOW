@@ -15,7 +15,7 @@
 var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, C='var(--c-ind)';
 var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 var DEF={horasMin:16, tolFII:0.5, penFIIpp:5, penFIImax:30, penFIIsem:5, penFIQ:30, excluir:['Vitor Moreira'],
-  niveis:[{nome:'Raro', min:0}, {nome:'Épico', min:90}, {nome:'Lendário', min:110}]};
+  niveis:[{nome:'Raro', min:0}, {nome:'Super-raro', min:80}, {nome:'Épico', min:95}, {nome:'Mítico', min:105}, {nome:'Lendário', min:115}]};
 var P={ano:null, tipo:'ano', mes:null, sem:null};
 var A_CARREGAR=null;
 
@@ -103,8 +103,38 @@ function avaliar(p){
 }
 
 /* ---------- peças visuais ---------- */
-function badge(n, grande){ return '<span class="lvl lvl-'+(n.i%4)+(grande?' big':'')+'">'+esc(n.nome)+'</span>' }
-function barra(n){ return '<span class="lvl-bar" title="'+(n.prox? 'Faltam '+fmt(n.falta,0)+' pontos para '+esc(n.prox.nome) : 'Nível máximo')+'"><i class="lvl-'+(n.i%4)+'" style="width:'+Math.round(n.prog*100)+'%"></i></span>' }
+function ci(i){ return i%5 }
+function badge(n, grande){ return '<span class="lvl lvl-'+ci(n.i)+(grande?' big':'')+'">'+esc(n.nome)+'</span>' }
+function barra(n){ return '<span class="lvl-bar" title="'+(n.prox? 'Faltam '+fmt(n.falta,0)+' pontos para '+esc(n.prox.nome) : 'Nível máximo')+'"><i class="lvl-'+ci(n.i)+'" style="width:'+Math.round(n.prog*100)+'%"></i></span>' }
+/* boneco do nível (desenho próprio do FLOW): uma caixa de cartão que evolui a cada nível.
+   0 caixa aberta · 1 boné e piscar de olho · 2 óculos escuros e braços no ar · 3 asas e aura · 4 coroa, capa e brilhos. Cor = --lv do nível. */
+function boneco(i, px){ var k=ci(i), lv='var(--lv)', fg='var(--fg)', w='var(--surface)', cl='color-mix(in srgb,var(--lv) 45%,var(--surface))', es='color-mix(in srgb,var(--lv) 70%,var(--fg))',
+    st=' stroke="'+fg+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"', s='';
+  if(k>=3) s+='<circle cx="40" cy="44" r="35" fill="'+cl+'" opacity=".5"/>';
+  s+='<ellipse cx="38" cy="75" rx="22" ry="3" fill="'+fg+'" opacity=".15"/>';
+  if(k===4) s+='<path d="M14 36 Q4 62 10 72 H66 Q72 62 62 36z" fill="var(--s8)"'+st+'/>';
+  if(k===3) s+='<path d="M12 46 Q-2 38 2 22 Q8 34 14 36z M64 46 Q78 38 74 22 Q68 34 62 36z" fill="'+w+'"'+st+'/>';
+  s+='<path d="M28 70v4M46 70v4" stroke="'+fg+'" stroke-width="3" stroke-linecap="round"/>';
+  s+=k>=2? '<path d="M12 50l-7-10M64 50l7-10" stroke="'+fg+'" stroke-width="3" stroke-linecap="round"/>' : '<path d="M12 50l-6 8M64 50l6 8" stroke="'+fg+'" stroke-width="3" stroke-linecap="round"/>';
+  s+='<path d="M60 32l8-8v38l-8 8z" fill="'+es+'"'+st+'/><rect x="12" y="32" width="48" height="38" rx="2" fill="'+lv+'"'+st+'/><path d="M12 32l8-8h48l-8 8z" fill="'+cl+'"'+st+'/>';
+  if(k===0) s+='<path d="M20 24l-9-9 15 2z M68 24l7-10-15 3z" fill="'+cl+'"'+st+'/>';
+  var olho=function(x){ return '<circle cx="'+x+'" cy="46" r="5" fill="'+w+'"'+st+'/><circle cx="'+(x+1)+'" cy="47" r="2.2" fill="'+fg+'"/>' };
+  if(k===2) s+='<path d="M18 44h36"'+st+'/><rect x="18" y="41" width="15" height="9" rx="3" fill="'+fg+'"/><rect x="39" y="41" width="15" height="9" rx="3" fill="'+fg+'"/>';
+  else if(k===1) s+=olho(28)+'<path d="M39 47q5-4 10 0"'+st+' fill="none"/>';
+  else s+=olho(28)+olho(44);
+  s+=k===4? '<path d="M28 56 Q36 66 44 56z" fill="'+fg+'"/>' : '<path d="M29 57 Q36 63 43 57"'+st+' fill="none"/>';
+  if(k===1) s+='<path d="M16 30 Q34 6 56 30z" fill="'+fg+'"/><path d="M52 29h14" stroke="'+fg+'" stroke-width="4" stroke-linecap="round"/>';
+  if(k===2) s+='<path d="M54 60l2 4 4 .5-3 3 .8 4-3.8-2-3.8 2 .8-4-3-3 4-.5z" fill="'+w+'"/>';
+  if(k===4) s+='<path d="M24 24l3-13 8 8 5-11 5 11 8-8 3 13z" fill="var(--st-warn)"'+st+'/><circle cx="40" cy="19" r="2" fill="var(--s8)"/>'+
+    '<g class="bon-sp" fill="var(--st-warn)"><path d="M8 18l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M70 6l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"/></g>';
+  return '<svg class="bon lvl-'+k+'" viewBox="0 0 80 80" width="'+px+'" height="'+px+'" aria-hidden="true">'+s+'</svg>' }
+/* Top 5 do período, logo no topo da página */
+function top5(L, per){ if(!L.length) return '';
+  return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Top 5</h2><span class="small muted">'+esc(per)+'</span></div><div class="top5">'+L.slice(0,5).map(function(r, i){
+    return '<a class="t5 lvl-'+ci(r.nivel.i)+(i===0?' p1':'')+'" href="'+linkOp(r.op)+'"><span class="t5-pos">'+(i+1)+'º</span>'+boneco(r.nivel.i, i===0? 96 : 76)+
+      '<b>'+esc(r.op)+'</b><span class="t5-pts">'+fmt(r.pts,0)+' <small>pts</small></span>'+badge(r.nivel)+'</a>' }).join('')+'</div></div>' }
+/* a escada de níveis, com o boneco de cada um */
+function escada(c){ return '<div class="escada">'+c.niveis.map(function(n, i){ return '<div class="esc-n lvl-'+ci(i)+'">'+boneco(i, 44)+'<div><b>'+esc(n.nome)+'</b><div class="small muted">'+(i? '≥ '+fmt(n.min,0)+' pts' : 'início')+'</div></div></div>' }).join('')+'</div>' }
 function linkOp(op){ return '#operador-'+encodeURIComponent(op) }
 function filtros(anos){
   var sel=function(id, l, v){ return '<label class="small" style="display:flex;gap:6px;align-items:center">'+l+'<select id="'+id+'">'+v+'</select></label>' };
@@ -141,7 +171,7 @@ function perfHtml(){
   var cols=[
     {l:'#', n:1, v:function(r){ return '<span class="mono muted">'+r.pos+'</span>' }},
     {l:'Operador', v:function(r){ return '<b>'+esc(r.op)+'</b>' }},
-    {l:'Nível', v:function(r){ return badge(r.nivel)+' '+barra(r.nivel) }},
+    {l:'Nível', v:function(r){ return boneco(r.nivel.i, 28)+' '+badge(r.nivel)+' '+barra(r.nivel) }},
     {l:'Pontos', n:1, v:function(r){ return '<b>'+fmt(r.pts,0)+'</b>' }},
     {l:'Uptime vs obj.', n:1, v:function(r){ var u=r.f.uptime; return '<span style="color:var(--'+(u.v>=1?'ok':'bad')+')">'+pct(u.v,1)+'</span>' }},
     {l:'Horas', n:1, v:function(r){ return fmt(r.ht,0) }},
@@ -150,10 +180,10 @@ function perfHtml(){
     {l:'Qualidade', n:1, v:function(r){ var v=r.f.qualidade.v; return '<span style="color:var(--'+(v>=1?'ok':v>=0.8?'warn':'bad')+')">'+pct(v)+'</span>' }}];
   FATORES.filter(function(f){ return f.id!=='uptime' && f.id!=='qualidade' }).forEach(function(f){ cols.push({l:f.nome, n:1, v:function(r){ return r.f[f.id]? pct(r.f[f.id].v) : '' }}) });
   S._perfRows=L;
-  return head+filtros(anos)+
+  return head+top5(L, nomePer(P))+filtros(anos)+
     A.kpis([{v:L.length, l:'Operadores avaliados', s:nomePer(P)}].concat(porNivel.map(function(x){ return {v:x.v, l:'Nível '+x.l} }))
       .concat([{v:nFiq, l:'FIQ com operador', cls:nFiq?'bad':''}, {v:nPen+' / '+nFii, l:'FII que penalizam', cls:nPen?'warn':''}]))+
-    '<div class="panel" style="margin-bottom:14px"><p class="small" style="margin:0">'+formula(c)+'</p></div>'+
+    '<div class="panel" style="margin-bottom:14px"><p class="small" style="margin:0">'+formula(c)+'</p>'+escada(c)+'</div>'+
     A.table(L.map(function(r, i){ return Object.assign({id:r.op, pos:i+1}, r) }), cols, {click:1, empty:'Ninguém com '+fmt(c.horasMin,0)+' h ou mais neste período.'})+
     (R.semUp.length? '<p class="small muted" style="margin-top:10px">Com FII / FIQ mas sem horas suficientes no período: '+R.semUp.map(function(o){ return '<a href="'+linkOp(o)+'">'+esc(o)+'</a>' }).join(', ')+'.</p>' : '');
 }
@@ -192,7 +222,7 @@ function portalHtml(){
   if(A.lerFotosOp) A.lerFotosOp([op]).then(function(n){ if(n && location.hash===linkOp(op)) A.render() });
   var cartao;
   if(x){ var u=x.f.uptime, q=x.f.qualidade;
-    cartao='<div class="panel lvl-card lvl-'+(x.nivel.i%4)+'"><div class="lvl-top">'+(foto? '<img class="lvl-foto" src="'+foto+'" alt="">' : '')+
+    cartao='<div class="panel lvl-card lvl-'+ci(x.nivel.i)+'"><div class="lvl-top">'+boneco(x.nivel.i, 110)+(foto? '<img class="lvl-foto" src="'+foto+'" alt="">' : '')+
       '<div>'+badge(x.nivel, 1)+'<div class="lvl-pts">'+fmt(x.pts,0)+' <span>pontos</span></div><div class="small muted">'+pos+'º de '+R.linhas.length+' operadores</div></div></div>'+
       barra(x.nivel)+'<p style="margin:8px 0 0">'+frase(x.nivel)+'</p></div>'+
       A.kpis([{v:pct(u.v,1), l:'Uptime vs objetivo', s:fmt(u.ht,0)+' h · '+Object.keys(u.maq).length+' máquina(s)', cls:u.v<1?'warn':''},

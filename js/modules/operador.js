@@ -264,13 +264,15 @@ A.register('kpi-perf', {html:perfHtml, bind:perfBind});
 function frase(n){ if(!n.prox) return 'Estás no nível mais alto. Mantém o ritmo, turno a turno, sem rejeição.';
   return 'Faltam <b>'+fmt(n.falta,0)+' pontos</b> para '+esc(n.prox.nome)+'. Cada hora de máquina a produzir, com a caixa bem feita, conta.' }
 function portalHtml(){
-  var op=A.opNome(A.routeArg()), rec=A.opRec(op), anos=preparar();
+  var arg=A.routeArg(), op=A.opNome(arg), rec=A.opRec(op), anos=preparar();
+  /* o link traz o nome tal como está na tabela; não voltar a passá-lo pelo canon, que pode levar a outra ficha (ex.: nome mal escrito nos dados mestre) */
+  var mesmo=function(l){ return l.op===arg || l.op===op || A.opNome(l.op)===op };
   var head=A.head({c:C, mod:'Portal do operador', title:op||'Operador', p:(rec&&rec.numero? 'N.º '+esc(rec.numero)+' · ' : '')+(rec&&rec.setor? esc(rec.setor)+' · ' : '')+'performance de '+nomePer(P),
     acts:'<a class="btn ghost" href="#kpi-perf">Todos os operadores</a>'});
   if(!acesso()) return head+SEM_ACESSO;
   if(!anos.length) return head+'<div class="panel empty">Ainda sem dados de produção.</div>';
   if(!factos(P.ano)){ carregar(P.ano); return head+'<div class="panel empty">A carregar…</div>' }
-  var R=avaliar(P), c=R.c, x=R.linhas.filter(function(l){ return l.op===op })[0], pos=R.linhas.indexOf(x)+1, foto=A.fotoOp && A.fotoOp(op);
+  var R=avaliar(P), c=R.c, x=R.linhas.filter(mesmo)[0], pos=R.linhas.indexOf(x)+1, foto=A.fotoOp && A.fotoOp(op);
   if(A.lerFotosOp) A.lerFotosOp([op]).then(function(n){ if(n && location.hash===linkOp(op)) A.render() });
   var cartao;
   if(x){ var u=x.f.uptime, q=x.f.qualidade;
@@ -279,7 +281,7 @@ function portalHtml(){
       barra(x.nivel)+'<p style="margin:8px 0 0">'+frase(x.nivel)+'</p></div>'+
       A.kpis([{v:pct(u.v,1), l:'Uptime vs objetivo', s:fmt(u.ht,0)+' h · '+Object.keys(u.maq).length+' máquina(s)', cls:u.v<1?'warn':''},
         {v:pct(q.v), l:'Fator de qualidade', s:q.L.length? q.L.length+' incidência(s)'+(q.E>1? ' · penalizações ÷'+fmt(q.E,1) : '') : 'Sem FII nem FIQ', cls:q.v<1?(q.v<0.8?'bad':'warn'):''},
-        {v:'×'+fmt(R.exp[op]||1,1), l:'Exposição', s:fmt(u.ini,0)+' h em tiragem · '+fmt(u.q,0)+' folhas'}].concat(
+        {v:'×'+fmt(R.exp[x.op]||1,1), l:'Exposição', s:fmt(u.ini,0)+' h em tiragem · '+fmt(u.q,0)+' folhas'}].concat(
         FATORES.filter(function(f){ return f.id!=='uptime' && f.id!=='qualidade' && x.f[f.id] }).map(function(f){ return {v:pct(x.f[f.id].v), l:f.nome} })));
     var KM=window.KPICore, nm=function(id){ return KM && KM.maqInfo? KM.maqInfo(id).nome : id };
     cartao+='<div class="grid2"><div class="panel"><h2>Por máquina</h2>'+A.table(Object.keys(u.maq).map(function(m){ var y=u.maq[m]; return {id:m, m:m, ht:y.ht, up:y.ht>0.01? y.q/y.ht : null, obj:y.obj} }).sort(function(a,b){ return b.ht-a.ht }),
@@ -289,9 +291,9 @@ function portalHtml(){
         [{l:'Incidência', v:function(r){ var Q=window.Qualidade; return '<span class="mono">'+esc(Q? Q.numVis(r.y.i) : r.y.i.numero)+'</span>' }}, {l:'Data', v:function(r){ return esc(A.fdate? A.fdate(window.Qualidade.incDate(r.y.i)) : window.Qualidade.incDate(r.y.i)) }},
          {l:'Defeito', v:function(r){ return esc(r.y.i.defeito||'') }}, {l:'Motivo', v:function(r){ return esc(r.y.motivo) }}, {l:'Penaliza', n:1, v:function(r){ return r.y.pen>0? '<b style="color:var(--bad)">−'+fmt(r.y.pen/(q.E||1),1)+'%</b>'+(q.E>1? '<div class="small muted">−'+fmt(r.y.pen,1)+'% ÷ '+fmt(q.E,1)+'</div>' : '') : '<span style="color:var(--ok)">0</span>' }}],
         {empty:'Sem FII nem FIQ neste período. Assim é que é.'})+'</div></div>';
-  } else cartao='<div class="panel empty">Sem pontuação em '+nomePer(P)+(R.semHoras.indexOf(op)>=0? ': menos de '+fmt(c.horasMin,0)+' h trabalhadas.' : ': sem horas de máquina registadas.')+'</div>';
+  } else cartao='<div class="panel empty">Sem pontuação em '+nomePer(P)+(R.semHoras.indexOf(op)>=0 || R.semHoras.indexOf(arg)>=0? ': menos de '+fmt(c.horasMin,0)+' h trabalhadas.' : ': sem horas de máquina registadas.')+'</div>';
   /* evolução por mês no ano escolhido */
-  var meses=[], vals=[]; for(var m=1;m<=12;m++){ var Rm=avaliar({ano:P.ano, tipo:'mes', mes:m}), y=Rm&&Rm.linhas.filter(function(l){ return l.op===op })[0]; if(y || meses.length){ meses.push(MESES[m-1].slice(0,3)); vals.push(y? Math.round(y.pts) : 0) } }
+  var meses=[], vals=[]; for(var m=1;m<=12;m++){ var Rm=avaliar({ano:P.ano, tipo:'mes', mes:m}), y=Rm&&Rm.linhas.filter(mesmo)[0]; if(y || meses.length){ meses.push(MESES[m-1].slice(0,3)); vals.push(y? Math.round(y.pts) : 0) } }
   while(vals.length && !vals[vals.length-1]){ vals.pop(); meses.pop() }
   var evol=vals.length && window.Charts? '<div class="panel" style="margin-top:14px"><h2>Pontos por mês em '+P.ano+'</h2>'+Charts.bars({cats:meses, series:[{name:'Pontos', color:'var(--s7)', vals:vals}], unit:'pts'})+'</div>' : '';
   var extra=SECOES.map(function(s){ return '<div class="panel" style="margin-top:14px"><h2>'+esc(s.titulo)+'</h2>'+s.html(op, R)+'</div>' }).join('');

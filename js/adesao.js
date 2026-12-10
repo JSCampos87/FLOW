@@ -100,7 +100,7 @@ function formSugestao(tipo, titulo, intro, comMotivos){
     $('suOk').onclick=function(){ var b=this, m=[].slice.call(document.querySelectorAll('#suM input:checked')).map(function(i){ return i.value }), t=$('suT').value.trim();
       if(!m.length && !t){ $('suE').textContent='Escolhe uma opção ou escreve uma frase.'; return }
       b.disabled=true; enviar(tipo,{motivos:m, texto:t.slice(0,1500)}).then(function(){ A.closeModal(); A.toast('Obrigado! Já chegou. É assim que o FLOW fica à tua medida.') })
-        .catch(function(){ b.disabled=false; $('suE').textContent='Não foi possível enviar. Tenta de novo.' }) };
+        .catch(function(e){ b.disabled=false; $('suE').textContent=e&&e.user? e.message : A.erroDb(e,'Não foi possível enviar.') }) };
   });
 }
 A.pedirAcesso=function(s){ return enviar('acesso',{setor:s.id, texto:'Pede acesso ao setor '+s.nome+'.'}) };

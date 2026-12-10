@@ -144,7 +144,7 @@ function openForm(o){
     if(o.validate){ var e=o.validate(r.v); if(e){ $('ferr').textContent=e; return } }
     $('fok').disabled=true;
     try{ await o.submit(r.v); closeModal(); toast(o.done||'Guardado.') }
-    catch(e){ $('ferr').textContent = e && e.message==='offline' ? 'Sem ligação à base de dados.' : (e&&e.user? e.message : 'Não foi possível guardar.'); $('fok').disabled=false }
+    catch(e){ $('ferr').textContent = e && e.message==='offline' ? 'Sem ligação à base de dados.' : (e&&e.user? e.message : erroDb(e,'Não foi possível guardar.')); $('fok').disabled=false }
   };
   $('fok').onclick=go;
   $('frm').addEventListener('submit',function(e){ e.preventDefault(); go() });
@@ -158,6 +158,11 @@ var modalDown=null; $('modal').addEventListener('mousedown',function(e){ modalDo
 function foraModal(){ if(modalSujo){ toast('Tem texto escrito: use Cancelar para sair sem guardar.'); var b=$('box'); b.classList.remove('abana'); void b.offsetWidth; b.classList.add('abana'); return } closeModal() }
 $('modal').addEventListener('click',function(e){ var d=modalDown; modalDown=null; if(e.target===this && d===this) foraModal() });
 document.addEventListener('keydown',function(e){ if(e.key==='Escape' && !$('modal').hidden) foraModal() });
+/* mensagem de uma escrita recusada, com o motivo (para se perceber o que falhou) */
+function erroDb(e, base){ console.error('FLOW: escrita falhou', e);
+  if(e && e.code==='permission-denied') return base+' O servidor recusou: a sua conta não tem permissão para isto. Saia e volte a entrar; se continuar, avise o responsável do FLOW.';
+  if(e && e.code==='unavailable') return base+' Sem ligação ao servidor. Tente daqui a pouco.';
+  return base+(e && (e.code||e.message)? ' ('+(e.code||e.message)+')' : '') }
 function uerr(m){ var e=new Error(m); e.user=true; return e }
 
 /* ---------- tabela ---------- */
@@ -348,7 +353,7 @@ async function start(){
 
 window.App = { S:S, $:$, esc:esc, num:num, fmt:fmt, today:today, nowIso:nowIso, fdate:fdate, days:days, mean:mean, sd:sd, by:by, toast:toast,
   list:list, get:get, cfg:cfg, SETORES:SETORES, maquinas:maquinas, operadores:operadores, mName:mName, ROLES:ROLES, roleUsers:roleUsers, can:can,
-  names:names, uname:uname, add:add, put:put, del:del, clean:clean, openForm:openForm, showModal:showModal, closeModal:closeModal, uerr:uerr,
+  names:names, uname:uname, add:add, put:put, del:del, clean:clean, openForm:openForm, showModal:showModal, closeModal:closeModal, uerr:uerr, erroDb:erroDb,
   table:table, bindRows:bindRows, ico:ico, registerPrefix:registerPrefix, routeArg:routeArg, audit:audit, PREFIX:PREFIX, ICO:ICO, APPS:APPS, SECTORS:SECTORS, TOOLS:TOOLS, sectorOf:sectorOf, setorOk:setorOk, rotaOk:rotaOk, LOCK:LOCK, CFG:CFG, extTools:extTools, tabs:tabs, tab:tab, head:head, kpis:kpis, register:register, render:render, start:start, opts:opts, NIVEL_R:NIVEL_R, COLCAP:COLCAP, guardarDb:guardarDb };
 })();
 

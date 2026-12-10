@@ -220,14 +220,17 @@ async function firebaseAdapter(CFG){
   var dec=function(v){ if(Array.isArray(v)) return v.map(dec);
     if(v && typeof v==='object'){ if(Array.isArray(v.__a) && Object.keys(v).length===1) return v.__a.map(dec); var o={}; Object.keys(v).forEach(function(k){ o[k]=dec(v[k]) }); return o } return v };
   var docs=function(s){ return {docs:s.docs.map(function(d){ return {id:d.id, data:function(){ return dec(d.data()) }} })} };
+  /* escrita recusada pelo servidor (permission-denied): renova a sessão (token) uma vez e tenta de novo.
+     Uma sessão aberta há muito tempo pode ficar com o token desatualizado e todas as escritas falham. */
+  var repete=function(fn){ return fn().catch(function(e){ if(e && e.code==='permission-denied' && auth.currentUser) return auth.currentUser.getIdToken(true).then(fn); throw e }) };
   var ref=function(path){ var p=path.split('/'); return fs.collection(P+p[0]).doc(p.slice(1).join('_')) };
   var db={
     collection:function(c){ return {
       onSnapshot:function(fn, err){ return fs.collection(P+c).onSnapshot(function(s){ fn(docs(s)) }, function(e){ console.error('FLOW',c,e); if(err) err(e) }) },
-      add:function(o){ return fs.collection(P+c).add(enc(o)).then(function(r){ return {id:r.id} }) }
+      add:function(o){ return repete(function(){ return fs.collection(P+c).add(enc(o)) }).then(function(r){ return {id:r.id} }) }
     }},
     doc:function(path){ var r=ref(path); return {
-      set:function(o){ return r.set(enc(o)) }, update:function(o){ return r.update(enc(o)) }, delete:function(){ return r.delete() },
+      set:function(o){ return repete(function(){ return r.set(enc(o)) }) }, update:function(o){ return repete(function(){ return r.update(enc(o)) }) }, delete:function(){ return r.delete() },
       get:function(){ return r.get().then(function(s){ return s.exists? dec(s.data()) : null }) }
     }}
   };

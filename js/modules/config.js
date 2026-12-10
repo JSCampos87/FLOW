@@ -125,7 +125,7 @@ function opForm(o){
       {k:'nome',l:'Nome abreviado',req:1,help:'Como aparece em todo o FLOW, ex.: Jose Modesto.'},{k:'numero',l:'N.º de colaborador',help:'É o n.º do SAP: liga os registos da produção a esta pessoa.'},
       {k:'nomeCompleto',l:'Nome completo',full:1,ph:'como no SAP, ex.: Jose Modesto Pais de Oliveira'},
       {k:'aliasesTxt',l:'Outros nomes usados',full:1,help:'Separados por vírgulas. Os registos com estes nomes passam a contar como esta pessoa.'},{k:'setor',l:'Setor',t:'select',o:A.SETORES},{k:'funcao',l:'Função',ph:'ex. Operador, Ajudante, Supervisor'},
-      {k:'turno',l:'Turno',list:'dlTurno',ph:'ex. 06–14h'},
+      {k:'turno',l:'Turno',list:'dlTurno',ph:'ex. 06–14h'},{k:'admissao',l:'Data de admissão',t:'date',help:'Dá os anos de casa.'},
       {k:'estado',l:'Estado',t:'select',req:1,o:OP_EST,help:'Inativo ou já não disponível: deixa de aparecer nas listas de escolha (turnos, registos); o histórico mantém-se.'},
       {k:'obs',l:'Observações',ph:'ex. baixa até 15/12, formação na XL105',full:1},
       {t:'html',html:'<datalist id="dlTurno">'+Object.keys(turnos).map(function(t){ return '<option value="'+esc(t)+'">' }).join('')+'</datalist>'+
@@ -298,21 +298,35 @@ A.master=function(){ var M=((window.FLOW_CONFIG||{}).masters||[]).map(function(x
 /* ficheiro de dados mestre: Excel com uma folha por coleção; a coluna id liga cada linha ao registo.
    Ao carregar: linha com id = atualiza (só se mudou), sem id = novo, "apagar" = sim elimina. Linhas que faltam no ficheiro ficam como estão. */
 var DM=[['maquinas','Máquinas',['id','nome','modelo','setor','ano','formatoMax','velocidade','corpos','verniz','torres','estado','ativo','aliases']],
-        ['operadores','Operadores',['id','nome','numero','setor','maquina','turno','funcao','formacao','obs','estado','ativo']]];
+        ['operadores','Operadores',['id','nome','numero','temFoto','admissao','anosCasa','setor','maquina','turno','funcao','formacao','obs','estado','ativo']]];
+/* colunas calculadas: saem no ficheiro para a equipa ver, mas não se gravam ao carregar (pedido João, 10/12/2026) */
+var DM_CALC={temFoto:1, anosCasa:1}, DM_DATA={admissao:1};
+/* anos completos desde a data de admissão (AAAA-MM-DD) */
+function anosCasa(d){ var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(d||''); if(!m) return null; var h=new Date(), a=h.getFullYear()-(+m[1]); if(h.getMonth()+1<+m[2] || (h.getMonth()+1===+m[2] && h.getDate()<+m[3])) a--; return a<0? null : a }
+/* data vinda do Excel: n.º de série, Date, "dd/mm/aaaa" ou "aaaa-mm-dd" → AAAA-MM-DD */
+function dmData(v){ if(v instanceof Date){ if(isNaN(v)) return ''; v=new Date(v.getTime()+12*36e5) }  /* +12 h: o Excel às vezes dá 23:59 do dia anterior */
+  if(v instanceof Date) return v.getFullYear()+'-'+('0'+(v.getMonth()+1)).slice(-2)+'-'+('0'+v.getDate()).slice(-2);
+  if(typeof v==='number' && v>1000 && v<80000) return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10);
+  var t=String(v==null?'':v).trim(), m=/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/.exec(t); if(m) return (m[3].length===2?'20'+m[3]:m[3])+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2);
+  m=/^(\d{4})-(\d{2})-(\d{2})/.exec(t); return m? m[0] : t }
 var DM_BOOL={verniz:1,ativo:1,formacao:1}, DM_NUM={ano:1,velocidade:1,corpos:1,torres:1}, DM_ARR={aliases:1};
 function dmCel(k,v){ if(v==null) return ''; if(Array.isArray(v)) return v.join(', '); if(typeof v==='boolean') return v?'Sim':'Não'; return v }
 function dmVal(k,v,old){ var s=String(v==null?'':v).trim();
   if(DM_ARR[k]||Array.isArray(old)) return s? s.split(',').map(function(x){return x.trim()}).filter(Boolean) : [];
   if(DM_BOOL[k]||typeof old==='boolean') return /^(s|sim|x|1|true|verdadeiro)$/i.test(s);
   if(s==='') return null;
+  if(DM_DATA[k]) return dmData(v);
   if(DM_NUM[k]||typeof old==='number'){ var n=A.num(s); return n==null? s : n }
   return s }
 async function dmExport(){
   if(!A.master()){ A.toast('Só o nível master exporta os dados mestre.'); return }
   await A.loadX(); var wb=XLSX.utils.book_new();
+  /* temFoto: lê as fotografias dos operadores (coleção op_fotos) antes de escrever o ficheiro */
+  A.toast('A preparar o ficheiro…'); var OPS=A.list('operadores'); if(A.lerFotosOp) await A.lerFotosOp(OPS.map(function(o){ return o.nome })).catch(function(){});
+  var calc=function(k,o){ if(k==='temFoto') return A.fotoOp && A.fotoOp(o.nome)? 'Sim' : 'Não'; if(k==='anosCasa'){ var a=anosCasa(o.admissao); return a==null? '' : a } };
   DM.forEach(function(d){ var docs=A.list(d[0]).slice().sort(A.by('nome')), cols=d[2].slice();
     docs.forEach(function(o){ Object.keys(o).forEach(function(k){ if(cols.indexOf(k)<0 && k.charAt(0)!=='_') cols.push(k) }) });
-    var aoa=[cols.concat(['apagar'])].concat(docs.map(function(o){ return cols.map(function(k){ return dmCel(k,o[k]) }).concat(['']) }));
+    var aoa=[cols.concat(['apagar'])].concat(docs.map(function(o){ return cols.map(function(k){ return DM_CALC[k]? calc(k,o) : dmCel(k,o[k]) }).concat(['']) }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), d[1]) });
   XLSX.writeFile(wb, 'FLOW_Dados_mestre_'+A.today()+'.xlsx'); A.toast('Ficheiro de dados mestre descarregado.');
 }
@@ -324,12 +338,12 @@ function dmImport(){
   function(){
     var plano=null; $('dmX').onclick=A.closeModal;
     $('dmF').onchange=async function(e){ var f=e.target.files[0]; if(!f) return; $('dmS').textContent='A ler…';
-      try{ await A.loadX(); var wb=XLSX.read(await f.arrayBuffer(),{type:'array'}); plano=[];
+      try{ await A.loadX(); var wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true}); plano=[];
         DM.forEach(function(d){ var ws=wb.Sheets[d[1]]; if(!ws) return; var rows=XLSX.utils.sheet_to_json(ws,{defval:''});
           rows.forEach(function(r){ var id=String(r.id||'').trim(), old=id? A.get(d[0],id) : null, del=/^(s|sim|x|1)$/i.test(String(r.apagar||'').trim());
             if(!String(r.nome||'').trim() && !del) return;
             if(del){ if(old) plano.push({op:'del',col:d[0],id:id,n:old.nome}); return }
-            var o={}; Object.keys(r).forEach(function(k){ if(k==='id'||k==='apagar'||k.charAt(0)==='_') return; var v=dmVal(k,r[k],old&&old[k]); if(v!==null) o[k]=v });
+            var o={}; Object.keys(r).forEach(function(k){ if(k==='id'||k==='apagar'||k.charAt(0)==='_'||DM_CALC[k]) return; var v=dmVal(k,r[k],old&&old[k]); if(v!==null) o[k]=v });
             if(!old){ plano.push({op:'add',col:d[0],o:o,n:o.nome}); return }
             var novo=Object.assign({},A.clean(old),o); Object.keys(old).forEach(function(k){ if(k in r && old[k]!=='' && old[k]!=null && dmVal(k,r[k],old[k])===null) delete novo[k] });
             if(JSON.stringify(novo)!==JSON.stringify(A.clean(old))) plano.push({op:'put',col:d[0],id:id,o:novo,n:o.nome}) }) });
@@ -347,7 +361,7 @@ A.register('dados',{
   html:function(){
     var t=A.tab('dm','maq');
     var body = t==='maq'? A.table(A.list('maquinas').slice().sort(function(a,b){ return ORD[maqEstado(a)]-ORD[maqEstado(b)] || String(a.nome).localeCompare(String(b.nome)) }),[{l:'Máquina',v:function(m){return '<b>'+esc(m.nome)+'</b>'}},{l:'Modelo',v:function(m){return '<span class="small">'+esc(m.modelo||'–')+'</span>'}},{l:'Setor',v:function(m){return esc(m.setor||'–')}},{l:'Ano',n:1,v:function(m){return m.ano||'–'}},{l:'Formato máx.',v:function(m){return '<span class="mono small">'+esc(m.formatoMax||'–')+'</span>'}},{l:'Velocidade',n:1,v:function(m){return m.velocidade?fmt(m.velocidade,0)+'/h':'–'}},{l:'Corpos',n:1,v:function(m){return m.corpos||'–'}},{l:'Verniz',v:function(m){return m.verniz===false?'Não':'Sim'}},{l:'Estado',v:function(m){return estPill(maqEstado(m))}}],{click:1,max:2000,empty:'Ainda sem máquinas.'})
-      : A.table(A.list('operadores').slice().sort(function(a,b){ return ORD[opEstado(a)]-ORD[opEstado(b)] || String(a.nome).localeCompare(String(b.nome)) }),[{l:'Nome',v:function(o){return '<b>'+esc(o.nome)+'</b>'+(o.nomeCompleto&&A.norm(o.nomeCompleto)!==A.norm(o.nome)?'<div class="small muted">'+esc(o.nomeCompleto)+'</div>':'')}},{l:'N.º',v:function(o){return esc(o.numero||'–')}},{l:'Setor',v:function(o){return esc(o.setor||'–')}},{l:'Máquina',v:function(o){return esc(o.maquina||'–')}},{l:'Turno',v:function(o){return '<span class="mono small">'+esc(o.turno||'–')+'</span>'}},{l:'Função',v:function(o){return esc(o.funcao||'–')+(o.formacao?' <span class="pill info">formação</span>':'')+(o.obs?' <span class="pill mute">'+esc(o.obs)+'</span>':'')}},{l:'Estado',v:function(o){return estPill(opEstado(o))}}],{click:1,max:2000,empty:'Ainda sem operadores. Use “Carregar lista”.'});
+      : A.table(A.list('operadores').slice().sort(function(a,b){ return ORD[opEstado(a)]-ORD[opEstado(b)] || String(a.nome).localeCompare(String(b.nome)) }),[{l:'Nome',v:function(o){return '<b>'+esc(o.nome)+'</b>'+(o.nomeCompleto&&A.norm(o.nomeCompleto)!==A.norm(o.nome)?'<div class="small muted">'+esc(o.nomeCompleto)+'</div>':'')}},{l:'N.º',v:function(o){return esc(o.numero||'–')}},{l:'Setor',v:function(o){return esc(o.setor||'–')}},{l:'Máquina',v:function(o){return esc(o.maquina||'–')}},{l:'Turno',v:function(o){return '<span class="mono small">'+esc(o.turno||'–')+'</span>'}},{l:'Anos de casa',n:1,v:function(o){ var a=anosCasa(o.admissao); return a==null?'–':a }},{l:'Função',v:function(o){return esc(o.funcao||'–')+(o.formacao?' <span class="pill info">formação</span>':'')+(o.obs?' <span class="pill mute">'+esc(o.obs)+'</span>':'')}},{l:'Estado',v:function(o){return estPill(opEstado(o))}}],{click:1,max:2000,empty:'Ainda sem operadores. Use “Carregar lista”.'});
     return A.head({c:C,mod:'Configuração',title:'Dados mestre',p:'Máquinas e operadores partilhados por todas as ferramentas desta app.'+(S.admin?'':' Só os editores podem alterar.'),
         acts:(A.master()?'<button class="btn" id="dmExp">Exportar dados mestre</button><button class="btn" id="dmImp">Carregar dados mestre</button>':'')+(A.master()&&t==='op'?'<button class="btn" id="dRh">Carregar colaboradores</button><button class="btn" id="dSap" title="Junta os operadores dos registos do SAP (indicadores de produção) aos dados mestre pelo n.º de colaborador">Ligar ao SAP</button>':'')+(S.admin?(t==='maq'?'<button class="btn primary" id="dNew">+ Máquina</button>':'<button class="btn" id="dImp">Carregar lista</button><button class="btn primary" id="dNew">+ Operador</button>'):'')})+
       (S.mode==='local'?'<div class="banner" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">Modo local: os dados vivem só neste browser. <button class="btn sm" id="bkExp">Exportar cópia</button><label class="btn sm">Repor cópia<input type="file" id="bkImp" accept=".json" hidden></label></div>':'')+

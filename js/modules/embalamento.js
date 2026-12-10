@@ -182,6 +182,17 @@ function missForm(){
   var x=q.shift(), SP=specs(), base=Object.assign({},SP[x.mm]||{},{mm:x.mm,descricao:(SP[x.mm]&&SP[x.mm].descricao)||x.descricao||'',cliente:(SP[x.mm]&&SP[x.mm].cliente)||x.cliente||''});
   specForm(base,{novo:1,queue:1,title:'MM '+x.mm+' sem specs',intro:'Este MM está no mapa de entregas mas não tem specs de paletização. Preencha a paletização, o embalamento e o uptime esperado para o plano de cargas o conseguir calcular.'+(q.length?' <b>Faltam mais '+q.length+'.</b>':'')});
 }
+/* MM → cortante → velocidade, pela mesma ordem do plano: uptime da spec do MM > velocidade do cortante > média geral */
+function mmVel(q){ if(!q || q.length<3) return []; var SP=specs(), CT=cortantes(), MED=mediana(), mc={}, out=[];
+  mapas().forEach(function(m){ m.linhas.forEach(function(r){ if(r.mm && r.cortante && !mc[String(r.mm)]) mc[String(r.mm)]=r.cortante }) });
+  var ks=Object.keys(SP), ex=ks.filter(function(k){ return k.toLowerCase()===q }), L=ex.length? ex : /^\d+$/.test(q)? ks.filter(function(k){ return k.indexOf(q)===0 }) : [];
+  L.slice(0,8).forEach(function(k){ var sp=SP[k], cort=(sp&&sp.cortante)||mc[k]||'', c=cort? CT[String(cort)] : null, v=sp&&sp.udsH, fonte='uptime da spec do MM';
+    if(!v){ v=c&&c.udsHPs; fonte='velocidade do cortante' } if(!v){ v=MED; fonte='média geral (cortante sem medições)' }
+    out.push({mm:k, desc:(sp&&sp.descricao)||'', cort:cort, v:v, fonte:fonte}) });
+  return out }
+function mmVelHtml(L){ if(!L.length) return '';
+  return '<div class="panel" style="margin:0 0 12px">'+L.map(function(x){ return '<div style="padding:4px 0"><b class="mono">'+esc(x.mm)+'</b> <span class="small muted">'+esc(x.desc)+'</span><br>'+
+    'Cortante: <b>'+esc(x.cort||'sem cortante nas specs')+'</b> · <b>'+(x.v? fmt(x.v,0)+' uds/h por pessoa' : '–')+'</b> <span class="small muted">('+esc(x.fonte)+')</span></div>' }).join('')+'</div>' }
 /* velocidade de um cortante: editável por editores, quem tem a permissão Embalamento e supervisores (ou acima) */
 function cortForm(c){
   if(!podeVel()){ A.toast('Só supervisores (ou acima) e quem tem a permissão Embalamento alteram as velocidades.'); return }
@@ -419,9 +430,11 @@ A.register('cargas',{
           {l:'MM',v:function(r){return '<a href="#" data-spec="'+esc(r.mm)+'" class="mono">'+esc(r.mm)+'</a>'}},{l:'Descrição',v:function(r){return '<span class="small">'+esc(r.descricao||(r._s&&r._s.descricao)||'–')+'</span>'}},{l:'OF',v:function(r){return esc(r.of||'–')}},{l:'Qtd',n:1,v:function(r){return r.qtd!=null?fmt(r.qtd,0):'–'}},{l:'Paletes',n:1,v:function(r){return r.paletes!=null?fmt(r.paletes,0):'–'}},{l:'Carga',v:function(r){return esc(r.carga||'–')}},{l:'Specs',v:function(r){return specIcons(r._s,r.mm)}}],{max:500})
         : '<div class="panel empty">Ainda não há mapa de entregas.</div>';
     } else {
-      var rows=Object.keys(CT).map(function(k){var c=CT[k]; c.id=k; return c}).filter(function(c){var q=fv('ebq','').toLowerCase(); return !q||[c.cortante,c.descricao].join(' ').toLowerCase().indexOf(q)>=0}).sort(A.by('cortante'));
+      /* procurar também por MM (sugestão Mónica, 10/12/2026): mostra o cortante do MM e a velocidade que o plano usa, sem ir ao SAP */
+      var q=fv('ebq','').toLowerCase().trim(), MV=mmVel(q), MC={}; MV.forEach(function(x){ if(x.cort) MC[String(x.cort)]=1 });
+      var rows=Object.keys(CT).map(function(k){var c=CT[k]; c.id=k; return c}).filter(function(c){ return !q||MC[String(c.cortante)]||[c.cortante,c.descricao].join(' ').toLowerCase().indexOf(q)>=0}).sort(A.by('cortante'));
       acts=(S.admin?'<button class="btn" id="ebCtImp">Importar velocidades</button>':'')+(podeVel()?'<button class="btn" id="ebCtNew">+ Cortante</button><button class="btn primary" id="ebMed">Registar medição</button>':'');
-      body='<div class="filters"><input type="search" id="ebq" data-f="ebq" placeholder="Procurar cortante…" value="'+esc(fv('ebq',''))+'"></div>'+
+      body='<div class="filters"><input type="search" id="ebq" data-f="ebq" placeholder="Procurar cortante ou MM…" value="'+esc(fv('ebq',''))+'"></div>'+mmVelHtml(MV)+
         '<p class="small muted" style="margin:-4px 0 10px">Unidades ÷ (horas × pessoas), a partir do registo de produção do embalamento (Dados op) e das medições registadas na app. O plano usa: tempo = quantidade ÷ (uds/h por pessoa × pessoas). Média geral quando o cortante não tem medições: <b>'+fmt(mediana(),0)+' uds/h/pessoa</b>. Ao finalizar uma OF no plano, o FLOW pede o tempo real para melhorar a velocidade.</p>'+
         A.table(rows,[{l:'Cortante',v:function(c){return '<b>'+esc(c.cortante)+'</b>'}},{l:'Uds/h por pessoa',n:1,v:function(c){return fmt(c.udsHPs,0)}},{l:'Uds/h · 1 pessoa',n:1,v:function(c){return c.udsH1?fmt(c.udsH1,0):'–'}},{l:'Uds/h · 2 pessoas',n:1,v:function(c){return c.udsH2?fmt(c.udsH2,0):'–'}},{l:'Registos',n:1,v:function(c){return (c.registos||'–')+(c.medApp?' <span class="pill info">'+c.medApp+' na app</span>':'')+(c.manual?' <span class="pill mute">fixo</span>':'')}},{l:'Horas medidas',n:1,v:function(c){return c.horas?fmt(c.horas,0)+' h':'–'}}],{click:1,empty:'Ainda sem velocidades. Importe a base de uptimes por cortante.'});
     }

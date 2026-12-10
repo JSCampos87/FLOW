@@ -1,0 +1,206 @@
+/* Portal do operador + performance do operador (Indicadores).
+   Arquitetura: o operador é a ficha dos dados mestre (coleção operadores, A.opNome / A.opRec). A performance é o produto de FATORES:
+     pontos = 100 × uptime vs objetivo × fator de qualidade [× pontualidade × assiduidade …, quando existirem].
+   Cada fator regista-se com Operador.fator({id, nome, calc(ctx) → {<operador>: {v, …}}, vazio(c)}), por isso a pontualidade e a
+   assiduidade (sistema de RH) entram depois sem mexer no cálculo nem nos ecrãs. As secções futuras do portal (férias, faltas,
+   contratos) registam-se com Operador.secao({id, titulo, html(op, R), bind?}).
+   - Uptime: os mesmos factos do painel de produção (window.KPI.carregarAno, com as correções), rácio = Σ(tiragem ÷ objetivo da máquina) ÷ Σ horas.
+     Com várias máquinas, cada uma pesa pelas horas. Só contam máquinas com objetivo.
+   - Qualidade: FII e FIQ em que o operador está em "Onde foi cometido o erro › Operador(es)". FIQ tira logo penFIQ %;
+     FII até tolFII % de rejeição (rejeitada ÷ encomenda) não penaliza, acima tira penFIIpp % por ponto percentual (máx. penFIImax %);
+     FII sem quantidades tira penFIIsem %. FII marcada "Conta para indicadores: Não" fica de fora. Fator = 1 − Σ penalizações (mín. 0).
+   - Níveis (jogo): config/perfOp.niveis [{nome, min}] — por omissão Raro (0), Épico (90), Lendário (110).
+   Critérios em config/perfOp (editores). Rotas: #kpi-perf (tabela de todos) e #operador-<nome> (portal de um operador). */
+(function(){
+var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, C='var(--c-ind)';
+var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+var DEF={horasMin:16, tolFII:0.5, penFIIpp:5, penFIImax:30, penFIIsem:5, penFIQ:30,
+  niveis:[{nome:'Raro', min:0}, {nome:'Épico', min:90}, {nome:'Lendário', min:110}]};
+var P={ano:null, tipo:'ano', mes:null, sem:null};
+var A_CARREGAR=null;
+
+function cfg(){ var c=A.cfg('perfOp')||{}, o=Object.assign({}, DEF);
+  ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ'].forEach(function(k){ if(c[k]!=null && isFinite(+c[k])) o[k]=+c[k] });
+  o.niveis=(Array.isArray(c.niveis) && c.niveis.length? c.niveis : DEF.niveis).filter(function(n){ return n && n.nome }).slice().sort(function(a,b){ return a.min-b.min });
+  return o }
+function KP(){ return window.KPI }
+function pad(n){ return ('0'+n).slice(-2) }
+function pct(v, d){ return v==null || !isFinite(v)? '–' : fmt(v*100, d==null?0:d)+'%' }
+function isoSem(s){ var d=new Date(Date.UTC(+s.slice(0,4), +s.slice(5,7)-1, +s.slice(8,10))), dia=d.getUTCDay()||7; d.setUTCDate(d.getUTCDate()+4-dia);
+  var a=d.getUTCFullYear(); return [a, Math.ceil(((d-Date.UTC(a,0,1))/864e5+1)/7)] }
+
+/* ---------- dados de produção (os do painel) ---------- */
+function factos(ano){ var c=KP()&&KP().carr(); return c && c.ok && c.a===ano ? c.F : null }
+function carregar(ano){ var c=KP()&&KP().carr(); if((c && c.a===ano && c.ok) || A_CARREGAR===ano || !KP()) return; A_CARREGAR=ano;
+  KP().carregarAno(ano).then(function(){ A_CARREGAR=null; A.render() }).catch(function(){ A_CARREGAR=null; A.toast('Não foi possível carregar os indicadores de '+ano+'.') }) }
+
+/* período: {ano, tipo:'ano'|'mes'|'sem', mes, sem}. Ano = acumulado do ano. */
+function noPer(p, f){ return p.tipo==='sem'? f.anoSem===p.ano && f.sem===p.sem : f.ano===p.ano && (p.tipo!=='mes' || f.mes===p.mes) }
+function dataNoPer(p, d){ if(!d || d.length<10) return false; if(p.tipo==='sem'){ var w=isoSem(d); return w[0]===p.ano && w[1]===p.sem }
+  return +d.slice(0,4)===p.ano && (p.tipo!=='mes' || +d.slice(5,7)===p.mes) }
+function nomePer(p){ return p.tipo==='sem'? 'semana '+pad(p.sem)+' de '+p.ano : p.tipo==='mes'? MESES[p.mes-1]+' de '+p.ano : p.ano+' (acumulado)' }
+
+/* ---------- fatores ---------- */
+var FATORES=[], SECOES=[];
+function fator(f){ FATORES=FATORES.filter(function(x){ return x.id!==f.id }).concat([f]) }
+function secao(s){ SECOES=SECOES.filter(function(x){ return x.id!==s.id }).concat([s]) }
+
+fator({id:'uptime', nome:'Uptime vs objetivo', base:1,
+  calc:function(ctx){ var ob=KP().objMap(ctx.p.ano), o={};
+    ctx.F.forEach(function(f){ if(!(f.ht>0 || f.qOut>0)) return; var op=A.opNome(f.op, f.opNum); if(!op) return; var obj=+ob[f.maq]||0;
+      var x=o[op]=o[op]||{ht:0, q:0, eq:0, htObj:0, maq:{}}; x.ht+=f.ht||0; x.q+=f.qOut||0;
+      if(obj>0){ x.htObj+=f.ht||0; x.eq+=(f.qOut||0)/obj } var m=x.maq[f.maq]=x.maq[f.maq]||{ht:0, q:0, obj:obj}; m.ht+=f.ht||0; m.q+=f.qOut||0 });
+    Object.keys(o).forEach(function(k){ var x=o[k]; x.v=x.htObj>0.01? x.eq/x.htObj : null; x.up=x.ht>0.01? x.q/x.ht : null });
+    return o }});
+
+/* penalização de uma incidência (em %), segundo os critérios */
+function penInc(i, c){
+  if(i.tipo==='FIQ') return {pen:c.penFIQ, r:null, motivo:'Reclamação de cliente'};
+  var rej=i.qtdRejeitada, enc=i.qtdPedido, r=null;
+  if(rej===0 || rej==='0') r=0; else if(+enc>0 && rej!=null && rej!=='' && isFinite(+rej)) r=+rej/+enc*100;
+  if(r==null) return {pen:c.penFIIsem, r:null, motivo:'Sem quantidade rejeitada / encomenda'};
+  if(r<=c.tolFII) return {pen:0, r:r, motivo:'Dentro da tolerância ('+fmt(c.tolFII,1)+'%)'};
+  return {pen:Math.min(c.penFIImax, (r-c.tolFII)*c.penFIIpp), r:r, motivo:fmt(r,2)+'% rejeitado'} }
+function opsDe(i){ var v={}; String(i.opOrigem||'').split(/[,;]/).forEach(function(x){ x=x.trim(); if(x){ var n=A.opNome(x); if(n) v[n]=1 } }); return Object.keys(v) }
+
+fator({id:'qualidade', nome:'Qualidade (FII / FIQ)', base:1,
+  vazio:function(){ return {v:1, pen:0, L:[]} },
+  calc:function(ctx){ var o={};
+    ctx.inc.forEach(function(i){ if(i.tipo==='FII' && (i.contaInd==='nao' || i.contaInd===false)) return;
+      var p=penInc(i, ctx.c); opsDe(i).forEach(function(op){ var x=o[op]=o[op]||{pen:0, L:[]}; x.pen+=p.pen; x.L.push({i:i, pen:p.pen, r:p.r, motivo:p.motivo}) }) });
+    Object.keys(o).forEach(function(k){ o[k].v=Math.max(0, 1-o[k].pen/100) });
+    return o }});
+
+/* ---------- avaliação ---------- */
+function nivelDe(pts, c){ var N=c.niveis, i=0; N.forEach(function(n, k){ if(pts>=n.min) i=k });
+  var prox=N[i+1]||null, ini=N[i].min, prog=prox? Math.max(0, Math.min(1, (pts-ini)/(prox.min-ini))) : 1;
+  return {i:i, nome:N[i].nome, prox:prox, falta:prox? Math.max(0, prox.min-pts) : 0, prog:prog} }
+/* devolve {p, c, linhas:[{op, ht, f:{<fator>:x}, pts, nivel}], semHoras:[op…]} ou null se os dados de produção ainda não estão carregados */
+function avaliar(p){
+  var F=factos(p.ano); if(!F) return null; var c=cfg(), Q=window.Qualidade;
+  var ctx={p:p, c:c, F:F.filter(function(f){ return noPer(p, f) }), inc:Q? Q.incList().filter(function(i){ return dataNoPer(p, Q.incDate(i)) }) : []};
+  var R={}; FATORES.forEach(function(f){ R[f.id]=f.calc(ctx)||{} });
+  var up=R.uptime, linhas=[], semHoras=[];
+  Object.keys(up).forEach(function(op){ var u=up[op]; if(u.v==null) return; if(u.ht<c.horasMin){ semHoras.push(op); return }
+    var fs={}, prod=1; FATORES.forEach(function(f){ var x=R[f.id][op] || (f.vazio? f.vazio(c) : null); if(!x) return; fs[f.id]=x; if(x.v!=null) prod*=x.v });
+    var pts=100*prod; linhas.push({op:op, ht:u.ht, f:fs, pts:pts, nivel:nivelDe(pts, c)}) });
+  linhas.sort(function(a,b){ return b.pts-a.pts });
+  /* com incidência mas sem horas suficientes: aparecem à parte para não se perderem */
+  var semUp=Object.keys(R.qualidade||{}).filter(function(op){ return !up[op] || up[op].ht<c.horasMin });
+  return {p:p, c:c, linhas:linhas, semHoras:semHoras, semUp:semUp, R:R};
+}
+
+/* ---------- peças visuais ---------- */
+function badge(n, grande){ return '<span class="lvl lvl-'+(n.i%4)+(grande?' big':'')+'">'+esc(n.nome)+'</span>' }
+function barra(n){ return '<span class="lvl-bar" title="'+(n.prox? 'Faltam '+fmt(n.falta,0)+' pontos para '+esc(n.prox.nome) : 'Nível máximo')+'"><i class="lvl-'+(n.i%4)+'" style="width:'+Math.round(n.prog*100)+'%"></i></span>' }
+function linkOp(op){ return '#operador-'+encodeURIComponent(op) }
+function filtros(anos){
+  var sel=function(id, l, v){ return '<label class="small" style="display:flex;gap:6px;align-items:center">'+l+'<select id="'+id+'">'+v+'</select></label>' };
+  var F=factos(P.ano)||[], ws={}, ms={}; F.forEach(function(f){ if(f.anoSem===P.ano && f.ht>0) ws[f.sem]=1; if(f.ano===P.ano && f.ht>0) ms[f.mes]=1 });
+  ws=Object.keys(ws).map(Number).sort(function(a,b){ return a-b }); ms=Object.keys(ms).map(Number).sort(function(a,b){ return a-b });
+  if(P.tipo==='sem' && ws.indexOf(P.sem)<0) P.sem=ws[ws.length-1]||1;
+  if(P.tipo==='mes' && ms.indexOf(P.mes)<0) P.mes=ms[ms.length-1]||1;
+  return '<div class="filters">'+sel('pfAno','Ano',anos.map(function(a){ return '<option'+(a===P.ano?' selected':'')+'>'+a+'</option>' }).join(''))+
+    sel('pfTipo','Período',[['ano','Ano (acumulado)'],['mes','Mês'],['sem','Semana']].map(function(t){ return '<option value="'+t[0]+'"'+(t[0]===P.tipo?' selected':'')+'>'+t[1]+'</option>' }).join(''))+
+    (P.tipo==='mes'? sel('pfMes','Mês',ms.slice().reverse().map(function(m){ return '<option value="'+m+'"'+(m===P.mes?' selected':'')+'>'+MESES[m-1]+'</option>' }).join('')) : '')+
+    (P.tipo==='sem'? sel('pfSem','Semana',ws.slice().reverse().map(function(w){ return '<option value="'+w+'"'+(w===P.sem?' selected':'')+'>S'+pad(w)+'</option>' }).join('')) : '')+'</div>' }
+function bindFiltros(){
+  var muda=function(id, k, n){ var el=$(id); if(el) el.onchange=function(){ P[k]=n? +el.value : el.value; A.render() } };
+  muda('pfAno','ano',1); muda('pfTipo','tipo'); muda('pfMes','mes',1); muda('pfSem','sem',1) }
+function preparar(){ var anos=(KP()&&KP().anosDisp())||[]; if(!P.ano) P.ano=anos.length? anos[anos.length-1] : new Date().getFullYear(); return anos }
+function formula(c){
+  return '<b>Pontos = 100 × uptime vs objetivo × fator de qualidade.</b> '+
+    'Uptime vs objetivo: tiragem ÷ horas trabalhadas ÷ objetivo da máquina (100% = no objetivo). '+
+    'Fator de qualidade = 100% − penalizações: cada FIQ −'+fmt(c.penFIQ,0)+'%; cada FII até '+fmt(c.tolFII,1)+'% de rejeição não penaliza, acima −'+fmt(c.penFIIpp,1)+'% por cada ponto percentual a mais (máx. −'+fmt(c.penFIImax,0)+'% por FII); FII sem quantidades −'+fmt(c.penFIIsem,0)+'%. '+
+    'Níveis: '+c.niveis.map(function(n){ return esc(n.nome)+' ≥ '+fmt(n.min,0) }).join(' · ')+'. Mínimo '+fmt(c.horasMin,0)+' h no período.' }
+
+/* ---------- Indicadores › Performance dos operadores ---------- */
+function perfHtml(){
+  var anos=preparar();
+  var head=A.head({c:C, mod:'Indicadores · Operadores', title:'Performance dos operadores',
+    p:'Uptime e qualidade juntos numa pontuação, com níveis para cada operador subir. Clique num operador para abrir o portal dele.',
+    acts:S.admin? '<button class="btn" id="pfCfg">Critérios</button>' : ''});
+  if(!anos.length) return head+'<div class="panel empty">Ainda sem semanas importadas do SAP. Use “Importar SAP e validar”.</div>';
+  if(!factos(P.ano)){ carregar(P.ano); return head+'<div class="panel empty">A carregar os indicadores de '+P.ano+'…</div>' }
+  var R=avaliar(P), c=R.c, L=R.linhas;
+  var porNivel=c.niveis.map(function(n, i){ return {v:L.filter(function(x){ return x.nivel.i===i }).length, l:n.nome} }).reverse();
+  var nFiq=0, nFii=0, nPen=0; Object.keys(R.R.qualidade||{}).forEach(function(op){ R.R.qualidade[op].L.forEach(function(x){ if(x.i.tipo==='FIQ') nFiq++; else { nFii++; if(x.pen>0) nPen++ } }) });
+  var cols=[
+    {l:'#', n:1, v:function(r){ return '<span class="mono muted">'+r.pos+'</span>' }},
+    {l:'Operador', v:function(r){ return '<b>'+esc(r.op)+'</b>' }},
+    {l:'Nível', v:function(r){ return badge(r.nivel)+' '+barra(r.nivel) }},
+    {l:'Pontos', n:1, v:function(r){ return '<b>'+fmt(r.pts,0)+'</b>' }},
+    {l:'Uptime vs obj.', n:1, v:function(r){ var u=r.f.uptime; return '<span style="color:var(--'+(u.v>=1?'ok':'bad')+')">'+pct(u.v,1)+'</span>' }},
+    {l:'Horas', n:1, v:function(r){ return fmt(r.ht,0) }},
+    {l:'FII (penaliz.)', n:1, v:function(r){ var q=r.f.qualidade, t=q.L.filter(function(x){ return x.i.tipo==='FII' }); return t.length? t.length+' ('+t.filter(function(x){ return x.pen>0 }).length+')' : '' }},
+    {l:'FIQ', n:1, v:function(r){ var t=r.f.qualidade.L.filter(function(x){ return x.i.tipo==='FIQ' }).length; return t? '<b style="color:var(--bad)">'+t+'</b>' : '' }},
+    {l:'Qualidade', n:1, v:function(r){ var v=r.f.qualidade.v; return '<span style="color:var(--'+(v>=1?'ok':v>=0.8?'warn':'bad')+')">'+pct(v)+'</span>' }}];
+  FATORES.filter(function(f){ return f.id!=='uptime' && f.id!=='qualidade' }).forEach(function(f){ cols.push({l:f.nome, n:1, v:function(r){ return r.f[f.id]? pct(r.f[f.id].v) : '' }}) });
+  S._perfRows=L;
+  return head+filtros(anos)+
+    A.kpis([{v:L.length, l:'Operadores avaliados', s:nomePer(P)}].concat(porNivel.map(function(x){ return {v:x.v, l:'Nível '+x.l} }))
+      .concat([{v:nFiq, l:'FIQ com operador', cls:nFiq?'bad':''}, {v:nPen+' / '+nFii, l:'FII que penalizam', cls:nPen?'warn':''}]))+
+    '<div class="panel" style="margin-bottom:14px"><p class="small" style="margin:0">'+formula(c)+'</p></div>'+
+    A.table(L.map(function(r, i){ return Object.assign({id:r.op, pos:i+1}, r) }), cols, {click:1, empty:'Ninguém com '+fmt(c.horasMin,0)+' h ou mais neste período.'})+
+    (R.semUp.length? '<p class="small muted" style="margin-top:10px">Com FII / FIQ mas sem horas suficientes no período: '+R.semUp.map(function(o){ return '<a href="'+linkOp(o)+'">'+esc(o)+'</a>' }).join(', ')+'.</p>' : '');
+}
+function perfBind(r){ bindFiltros(); A.bindRows(r, function(id){ location.hash=linkOp(id) }); if($('pfCfg')) $('pfCfg').onclick=cfgForm }
+function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin, tolFII:c.tolFII, penFIIpp:c.penFIIpp, penFIImax:c.penFIImax, penFIIsem:c.penFIIsem, penFIQ:c.penFIQ};
+  c.niveis.slice(0,5).forEach(function(n, i){ v['n'+i]=n.nome; v['m'+i]=n.min });
+  var F=[{t:'sep', l:'Qualidade'},
+    {k:'tolFII', l:'Tolerância de rejeição da FII (%)', t:'number', help:'Até esta % (rejeitada ÷ encomenda) a FII não penaliza'},
+    {k:'penFIIpp', l:'FII: penalização por ponto % acima da tolerância', t:'number', help:'Ex.: 5 → uma FII com 2,5% rejeitado tira (2,5 − 0,5) × 5 = 10%'},
+    {k:'penFIImax', l:'FII: penalização máxima por FII (%)', t:'number'},
+    {k:'penFIIsem', l:'FII sem quantidades: penalização (%)', t:'number'},
+    {k:'penFIQ', l:'FIQ: penalização por reclamação (%)', t:'number'},
+    {t:'sep', l:'Uptime'},
+    {k:'horasMin', l:'Horas mínimas no período', t:'number', help:'Quem trabalhou menos não entra na tabela'},
+    {t:'sep', l:'Níveis (pontos mínimos; 100 = no objetivo e sem penalizações)'}];
+  for(var i=0;i<5;i++) F.push({k:'n'+i, l:'Nível '+(i+1)+': nome'}, {k:'m'+i, l:'Nível '+(i+1)+': pontos mínimos', t:'number'});
+  A.openForm({title:'Critérios da performance', intro:'Valem para todos os operadores e para o portal. Ficam no registo de alterações.', values:v, fields:F,
+    submit:function(x){ var N=[]; for(var i=0;i<5;i++){ var n=String(x['n'+i]||'').trim(); if(n) N.push({nome:n, min:+x['m'+i]||0}) }
+      if(!N.length) N=DEF.niveis; N.sort(function(a,b){ return a.min-b.min }); N[0].min=0;
+      var o={niveis:N}; ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ'].forEach(function(k){ var n=A.num(x[k]); o[k]=n==null? DEF[k] : n });
+      return A.put('config','perfOp', Object.assign({}, A.clean(raw), o)) }}) }
+A.register('kpi-perf', {html:perfHtml, bind:perfBind});
+
+/* ---------- Portal do operador (#operador-<nome>) ---------- */
+function frase(n){ if(!n.prox) return 'Estás no nível mais alto. Mantém o ritmo, turno a turno, sem rejeição.';
+  return 'Faltam <b>'+fmt(n.falta,0)+' pontos</b> para '+esc(n.prox.nome)+'. Cada hora de máquina a produzir, com a caixa bem feita, conta.' }
+function portalHtml(){
+  var op=A.opNome(A.routeArg()), rec=A.opRec(op), anos=preparar();
+  var head=A.head({c:C, mod:'Portal do operador', title:op||'Operador', p:(rec&&rec.numero? 'N.º '+esc(rec.numero)+' · ' : '')+(rec&&rec.setor? esc(rec.setor)+' · ' : '')+'performance de '+nomePer(P),
+    acts:'<a class="btn ghost" href="#kpi-perf">Todos os operadores</a>'});
+  if(!anos.length) return head+'<div class="panel empty">Ainda sem dados de produção.</div>';
+  if(!factos(P.ano)){ carregar(P.ano); return head+'<div class="panel empty">A carregar…</div>' }
+  var R=avaliar(P), c=R.c, x=R.linhas.filter(function(l){ return l.op===op })[0], pos=R.linhas.indexOf(x)+1, foto=A.fotoOp && A.fotoOp(op);
+  if(A.lerFotosOp) A.lerFotosOp([op]).then(function(n){ if(n && location.hash===linkOp(op)) A.render() });
+  var cartao;
+  if(x){ var u=x.f.uptime, q=x.f.qualidade;
+    cartao='<div class="panel lvl-card lvl-'+(x.nivel.i%4)+'"><div class="lvl-top">'+(foto? '<img class="lvl-foto" src="'+foto+'" alt="">' : '')+
+      '<div>'+badge(x.nivel, 1)+'<div class="lvl-pts">'+fmt(x.pts,0)+' <span>pontos</span></div><div class="small muted">'+pos+'º de '+R.linhas.length+' operadores</div></div></div>'+
+      barra(x.nivel)+'<p style="margin:8px 0 0">'+frase(x.nivel)+'</p></div>'+
+      A.kpis([{v:pct(u.v,1), l:'Uptime vs objetivo', s:fmt(u.ht,0)+' h · '+Object.keys(u.maq).length+' máquina(s)', cls:u.v<1?'warn':''},
+        {v:pct(q.v), l:'Fator de qualidade', s:q.L.length? q.L.length+' incidência(s)' : 'Sem FII nem FIQ', cls:q.v<1?(q.v<0.8?'bad':'warn'):''}].concat(
+        FATORES.filter(function(f){ return f.id!=='uptime' && f.id!=='qualidade' && x.f[f.id] }).map(function(f){ return {v:pct(x.f[f.id].v), l:f.nome} })));
+    var KM=window.KPICore, nm=function(id){ return KM && KM.maqInfo? KM.maqInfo(id).nome : id };
+    cartao+='<div class="grid2"><div class="panel"><h2>Por máquina</h2>'+A.table(Object.keys(u.maq).map(function(m){ var y=u.maq[m]; return {id:m, m:m, ht:y.ht, up:y.ht>0.01? y.q/y.ht : null, obj:y.obj} }).sort(function(a,b){ return b.ht-a.ht }),
+        [{l:'Máquina', v:function(r){ return esc(nm(r.m)) }}, {l:'Horas', n:1, v:function(r){ return fmt(r.ht,0) }}, {l:'Uptime (fl/h)', n:1, v:function(r){ return r.up==null? '' : fmt(r.up,0) }},
+         {l:'Objetivo', n:1, v:function(r){ return r.obj? fmt(r.obj,0) : '–' }}, {l:'vs obj.', n:1, v:function(r){ return r.obj && r.up!=null? '<b style="color:var(--'+(r.up>=r.obj?'ok':'bad')+')">'+pct(r.up/r.obj,1)+'</b>' : '' }}])+'</div>'+
+      '<div class="panel"><h2>Qualidade</h2>'+A.table(q.L.map(function(y){ return {id:y.i.id, y:y} }),
+        [{l:'Incidência', v:function(r){ var Q=window.Qualidade; return '<span class="mono">'+esc(Q? Q.numVis(r.y.i) : r.y.i.numero)+'</span>' }}, {l:'Data', v:function(r){ return esc(A.fdate? A.fdate(window.Qualidade.incDate(r.y.i)) : window.Qualidade.incDate(r.y.i)) }},
+         {l:'Defeito', v:function(r){ return esc(r.y.i.defeito||'') }}, {l:'Motivo', v:function(r){ return esc(r.y.motivo) }}, {l:'Penaliza', n:1, v:function(r){ return r.y.pen>0? '<b style="color:var(--bad)">−'+fmt(r.y.pen,1)+'%</b>' : '<span style="color:var(--ok)">0</span>' }}],
+        {empty:'Sem FII nem FIQ neste período. Assim é que é.'})+'</div></div>';
+  } else cartao='<div class="panel empty">Sem pontuação em '+nomePer(P)+(R.semHoras.indexOf(op)>=0? ': menos de '+fmt(c.horasMin,0)+' h trabalhadas.' : ': sem horas de máquina registadas.')+'</div>';
+  /* evolução por mês no ano escolhido */
+  var meses=[], vals=[]; for(var m=1;m<=12;m++){ var Rm=avaliar({ano:P.ano, tipo:'mes', mes:m}), y=Rm&&Rm.linhas.filter(function(l){ return l.op===op })[0]; if(y || meses.length){ meses.push(MESES[m-1].slice(0,3)); vals.push(y? Math.round(y.pts) : 0) } }
+  while(vals.length && !vals[vals.length-1]){ vals.pop(); meses.pop() }
+  var evol=vals.length && window.Charts? '<div class="panel" style="margin-top:14px"><h2>Pontos por mês em '+P.ano+'</h2>'+Charts.bars({cats:meses, series:[{name:'Pontos', color:'var(--s7)', vals:vals}], unit:'pts'})+'</div>' : '';
+  var extra=SECOES.map(function(s){ return '<div class="panel" style="margin-top:14px"><h2>'+esc(s.titulo)+'</h2>'+s.html(op, R)+'</div>' }).join('');
+  return head+filtros(anos)+cartao+evol+extra+'<div class="panel" style="margin-top:14px"><p class="small muted" style="margin:0">'+formula(c)+'</p></div>';
+}
+function portalBind(r){ bindFiltros(); if(window.Charts) Charts.bind(r); SECOES.forEach(function(s){ if(s.bind) s.bind(r) }) }
+A.registerPrefix('operador-', {html:portalHtml, bind:portalBind});
+
+window.Operador={avaliar:avaliar, fator:fator, secao:secao, cfg:cfg, nivelDe:nivelDe, penInc:penInc, P:P};
+})();

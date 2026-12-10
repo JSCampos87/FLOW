@@ -193,3 +193,18 @@ Adaptação da app "Mapa de Entregas" (HTML isolado, dados no localStorage de um
 - **PDF** em PT/ES/EN/FR (`Seg.gerar`: escolher a língua → rever a tradução → guardar com escolha de pasta).
 - **Sino**: ações atrasadas ou em curso de cada pessoa, comunicados atribuídos e por validar, notificações e investigações em falta.
 - Os formulários e o Excel originais ficam na pasta `Segurança/` (no `.gitignore`: têm dados pessoais e de saúde).
+
+## Portal do operador e performance (`js/modules/operador.js`, dez. 2026)
+
+Base para o futuro portal do operador (contratos, férias, faltas, pontualidade — hoje noutro sistema). Para já: a **performance**, que junta produção e qualidade.
+
+- **Rotas:** `#kpi-perf` (Indicadores › Performance dos operadores: todos, ordenados) e `#operador-<nome>` (portal de um operador; nome canónico, `A.opNome`).
+- **Fórmula:** `pontos = 100 × uptime vs objetivo × fator de qualidade [× fatores futuros]`.
+  - Uptime vs objetivo = Σ(tiragem ÷ objetivo da máquina) ÷ Σ horas trabalhadas (os factos do painel de produção, `window.KPI.carregarAno`, com as correções). Só máquinas com objetivo.
+  - Fator de qualidade = 1 − Σ penalizações (mín. 0), pelas FII/FIQ em que o operador está em `opOrigem` ("Onde foi cometido o erro"):
+    FIQ −`penFIQ`%; FII com rejeição (`qtdRejeitada ÷ qtdPedido`) até `tolFII`% → 0, acima −`penFIIpp`% por ponto percentual (máx. `penFIImax`%); FII sem quantidades −`penFIIsem`%. FII com "Conta para indicadores: Não" fica de fora.
+  - Período: ano (acumulado), mês ou semana ISO; mínimo `horasMin` horas.
+- **Níveis (jogo):** `niveis:[{nome, min}]`, por omissão Raro 0 · Épico 90 · Lendário 110 (100 = no objetivo sem penalizações). Cores `.lvl-0…3` em `flow.css`.
+- **Critérios:** `config/perfOp` {horasMin, tolFII, penFIIpp, penFIImax, penFIIsem, penFIQ, niveis}, editáveis por editores ("Critérios"). Por omissão: 16 h, 0,5%, 5, 30, 5, 30.
+- **Extensão:** `Operador.fator({id, nome, calc(ctx) → {<operador>:{v, …}}, vazio(c)})` acrescenta um fator multiplicativo (ex.: pontualidade, assiduidade), que passa a entrar nos pontos, na tabela e no portal. `ctx = {p, c, F (factos do período), inc (incidências do período)}`. `Operador.secao({id, titulo, html(op, R), bind})` acrescenta uma secção ao portal (férias, faltas, contratos).
+- **Acesso:** hoje o portal abre para quem tem acesso ao FLOW. Quando os operadores entrarem com conta própria, cada um deve ver só o seu (regras no Firestore + verificação na rota).

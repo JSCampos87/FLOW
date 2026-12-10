@@ -228,6 +228,8 @@ function routeArg(){ var r=S.route; for(var i=0;i<PREFIX.length;i++) if(r.indexO
 /* Indicadores (produção, uptime por operador, qualidade, painel) e Dados mestre (operadores e máquinas): todos consultam,
    mesmo sem o setor na lista (pedido João, 10/12/2026). Alterar continua a precisar da permissão de cada ecrã. */
 var ABERTAS=['dados'];
+/* acesso por ferramenta: TOOLOK[id]=function(){ return true|false } esconde a ferramenta do menu e da visão geral (a vista também se bloqueia) */
+var TOOLOK={}; function toolOk(t){ var f=TOOLOK[t]; return !f || !!f() }
 function setorOk(s){ return !S.setores || (s && (S.setores.indexOf(s.id)>=0 || s.id==='indicadores')) }
 function rotaOk(r){ var s=sectorOf(r); return !S.setores || !s || ABERTAS.indexOf(r)>=0 || setorOk(s) }
 var LOCK='<svg class="lk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
@@ -240,7 +242,7 @@ function renderNav(){
   var ext=sec===CFG?[]:extTools(sec.id).filter(function(f){ return f.url && f.estado!=='por-ligar' });
   $('sub').hidden=false; $('sub').style.setProperty('--c',sec.c);
   $('subIn').innerHTML='<span class="sn">'+(sec===CFG?'':ico(sec.id,'sm'))+esc(sec.nome)+'</span>'+(sec===CFG?'':'<a href="#'+sec.id+'" class="'+(r===sec.id?'on':'')+'">Visão geral</a>')+
-    sec.tools.map(function(t){ return '<a href="#'+t+'" class="'+(r===t?'on':'')+'">'+esc(TOOLS[t]||t)+'</a>' }).join('')+
+    sec.tools.filter(toolOk).map(function(t){ return '<a href="#'+t+'" class="'+(r===t?'on':'')+'">'+esc(TOOLS[t]||t)+'</a>' }).join('')+
     (ext.length?'<span class="sp"></span>'+ext.map(function(f){ return '<a class="ext" href="'+esc(f.url)+'" target="_blank" rel="noopener">'+esc(f.nome)+' ↗</a>' }).join(''):'')+
     (App.EXPORT && (sec.id in App.EXPORT)? '<span class="sp"></span><a href="#" class="ext" data-exportar="'+sec.id+'" title="Descarregar os registos deste setor (Excel e cópia de segurança)">Exportar registos ⤓</a>' : '');
 }
@@ -356,7 +358,7 @@ async function start(){
 window.App = { S:S, $:$, esc:esc, num:num, fmt:fmt, today:today, nowIso:nowIso, fdate:fdate, days:days, mean:mean, sd:sd, by:by, toast:toast,
   list:list, get:get, cfg:cfg, SETORES:SETORES, maquinas:maquinas, operadores:operadores, mName:mName, ROLES:ROLES, roleUsers:roleUsers, can:can,
   names:names, uname:uname, add:add, put:put, del:del, clean:clean, openForm:openForm, showModal:showModal, closeModal:closeModal, uerr:uerr, erroDb:erroDb,
-  table:table, bindRows:bindRows, ico:ico, registerPrefix:registerPrefix, routeArg:routeArg, audit:audit, PREFIX:PREFIX, ICO:ICO, APPS:APPS, SECTORS:SECTORS, TOOLS:TOOLS, sectorOf:sectorOf, setorOk:setorOk, rotaOk:rotaOk, LOCK:LOCK, CFG:CFG, extTools:extTools, tabs:tabs, tab:tab, head:head, kpis:kpis, register:register, render:render, start:start, opts:opts, NIVEL_R:NIVEL_R, COLCAP:COLCAP, guardarDb:guardarDb };
+  table:table, bindRows:bindRows, ico:ico, registerPrefix:registerPrefix, routeArg:routeArg, audit:audit, PREFIX:PREFIX, ICO:ICO, APPS:APPS, SECTORS:SECTORS, TOOLS:TOOLS, sectorOf:sectorOf, setorOk:setorOk, TOOLOK:TOOLOK, toolOk:toolOk, rotaOk:rotaOk, LOCK:LOCK, CFG:CFG, extTools:extTools, tabs:tabs, tab:tab, head:head, kpis:kpis, register:register, render:render, start:start, opts:opts, NIVEL_R:NIVEL_R, COLCAP:COLCAP, guardarDb:guardarDb };
 })();
 
 /* ---------- importador genérico (Excel/CSV ou colar) ----------

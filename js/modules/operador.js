@@ -14,13 +14,25 @@
 (function(){
 var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, C='var(--c-ind)';
 var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-var DEF={horasMin:16, tolFII:0.5, penFIIpp:5, penFIImax:30, penFIIsem:5, penFIQ:30,
+var DEF={horasMin:16, tolFII:0.5, penFIIpp:5, penFIImax:30, penFIIsem:5, penFIQ:30, excluir:['Vitor Moreira'],
   niveis:[{nome:'Raro', min:0}, {nome:'Épico', min:90}, {nome:'Lendário', min:110}]};
 var P={ano:null, tipo:'ano', mes:null, sem:null};
 var A_CARREGAR=null;
 
+/* acesso: supervisor ou acima (João, 10/12/2026). Sem login por e-mail: só editores. */
+function acesso(){ return S.nivel? (A.NIVEL_R[S.nivel]||0)>=2 : !!S.admin }
+A.TOOLOK['kpi-perf']=acesso;
+var SEM_ACESSO='<div class="panel empty">A performance dos operadores é só para supervisores ou acima.</div>';
+/* fora da avaliação: quem não trabalha numa máquina — Função da ficha com supervisor / chefe / responsável / técnico,
+   ou nome na lista "excluir" dos Critérios (ex.: Vitor Moreira, supervisor) */
+var FUNC_FORA=/supervis|chefe|respons|t[eé]cnic|gestor|diretor|director/i;
+function fora(op, c){ var r=A.opRec(op), n=A.norm? A.norm(op) : String(op).toLowerCase();
+  if(r && FUNC_FORA.test(String(r.funcao||''))) return true;
+  return (c.excluir||[]).some(function(x){ var k=A.opNome(x); return k===op || (A.norm? A.norm(k)===n : String(k).toLowerCase()===n) }) }
+
 function cfg(){ var c=A.cfg('perfOp')||{}, o=Object.assign({}, DEF);
   ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ'].forEach(function(k){ if(c[k]!=null && isFinite(+c[k])) o[k]=+c[k] });
+  o.excluir=Array.isArray(c.excluir)? c.excluir : DEF.excluir.slice();
   o.niveis=(Array.isArray(c.niveis) && c.niveis.length? c.niveis : DEF.niveis).filter(function(n){ return n && n.nome }).slice().sort(function(a,b){ return a.min-b.min });
   return o }
 function KP(){ return window.KPI }
@@ -81,12 +93,12 @@ function avaliar(p){
   var ctx={p:p, c:c, F:F.filter(function(f){ return noPer(p, f) }), inc:Q? Q.incList().filter(function(i){ return dataNoPer(p, Q.incDate(i)) }) : []};
   var R={}; FATORES.forEach(function(f){ R[f.id]=f.calc(ctx)||{} });
   var up=R.uptime, linhas=[], semHoras=[];
-  Object.keys(up).forEach(function(op){ var u=up[op]; if(u.v==null) return; if(u.ht<c.horasMin){ semHoras.push(op); return }
+  Object.keys(up).forEach(function(op){ var u=up[op]; if(u.v==null || fora(op, c)) return; if(u.ht<c.horasMin){ semHoras.push(op); return }
     var fs={}, prod=1; FATORES.forEach(function(f){ var x=R[f.id][op] || (f.vazio? f.vazio(c) : null); if(!x) return; fs[f.id]=x; if(x.v!=null) prod*=x.v });
     var pts=100*prod; linhas.push({op:op, ht:u.ht, f:fs, pts:pts, nivel:nivelDe(pts, c)}) });
   linhas.sort(function(a,b){ return b.pts-a.pts });
   /* com incidência mas sem horas suficientes: aparecem à parte para não se perderem */
-  var semUp=Object.keys(R.qualidade||{}).filter(function(op){ return !up[op] || up[op].ht<c.horasMin });
+  var semUp=Object.keys(R.qualidade||{}).filter(function(op){ return (!up[op] || up[op].ht<c.horasMin) && !fora(op, c) });
   return {p:p, c:c, linhas:linhas, semHoras:semHoras, semUp:semUp, R:R};
 }
 
@@ -119,7 +131,8 @@ function perfHtml(){
   var anos=preparar();
   var head=A.head({c:C, mod:'Indicadores · Operadores', title:'Performance dos operadores',
     p:'Uptime e qualidade juntos numa pontuação, com níveis para cada operador subir. Clique num operador para abrir o portal dele.',
-    acts:S.admin? '<button class="btn" id="pfCfg">Critérios</button>' : ''});
+    acts:S.admin && acesso()? '<button class="btn" id="pfCfg">Critérios</button>' : ''});
+  if(!acesso()) return head+SEM_ACESSO;
   if(!anos.length) return head+'<div class="panel empty">Ainda sem semanas importadas do SAP. Use “Importar SAP e validar”.</div>';
   if(!factos(P.ano)){ carregar(P.ano); return head+'<div class="panel empty">A carregar os indicadores de '+P.ano+'…</div>' }
   var R=avaliar(P), c=R.c, L=R.linhas;
@@ -145,7 +158,7 @@ function perfHtml(){
     (R.semUp.length? '<p class="small muted" style="margin-top:10px">Com FII / FIQ mas sem horas suficientes no período: '+R.semUp.map(function(o){ return '<a href="'+linkOp(o)+'">'+esc(o)+'</a>' }).join(', ')+'.</p>' : '');
 }
 function perfBind(r){ bindFiltros(); A.bindRows(r, function(id){ location.hash=linkOp(id) }); if($('pfCfg')) $('pfCfg').onclick=cfgForm }
-function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin, tolFII:c.tolFII, penFIIpp:c.penFIIpp, penFIImax:c.penFIImax, penFIIsem:c.penFIIsem, penFIQ:c.penFIQ};
+function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin, tolFII:c.tolFII, penFIIpp:c.penFIIpp, penFIImax:c.penFIImax, penFIIsem:c.penFIIsem, penFIQ:c.penFIQ, excluir:c.excluir.join(', ')};
   c.niveis.slice(0,5).forEach(function(n, i){ v['n'+i]=n.nome; v['m'+i]=n.min });
   var F=[{t:'sep', l:'Qualidade'},
     {k:'tolFII', l:'Tolerância de rejeição da FII (%)', t:'number', help:'Até esta % (rejeitada ÷ encomenda) a FII não penaliza'},
@@ -155,12 +168,13 @@ function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin
     {k:'penFIQ', l:'FIQ: penalização por reclamação (%)', t:'number'},
     {t:'sep', l:'Uptime'},
     {k:'horasMin', l:'Horas mínimas no período', t:'number', help:'Quem trabalhou menos não entra na tabela'},
+    {k:'excluir', l:'Fora da avaliação (não trabalham numa máquina)', t:'textarea', full:1, help:'Nomes separados por vírgulas (ex.: supervisores). Quem tem na ficha a Função de supervisor, chefe, responsável ou técnico já fica de fora.'},
     {t:'sep', l:'Níveis (pontos mínimos; 100 = no objetivo e sem penalizações)'}];
   for(var i=0;i<5;i++) F.push({k:'n'+i, l:'Nível '+(i+1)+': nome'}, {k:'m'+i, l:'Nível '+(i+1)+': pontos mínimos', t:'number'});
   A.openForm({title:'Critérios da performance', intro:'Valem para todos os operadores e para o portal. Ficam no registo de alterações.', values:v, fields:F,
     submit:function(x){ var N=[]; for(var i=0;i<5;i++){ var n=String(x['n'+i]||'').trim(); if(n) N.push({nome:n, min:+x['m'+i]||0}) }
       if(!N.length) N=DEF.niveis; N.sort(function(a,b){ return a.min-b.min }); N[0].min=0;
-      var o={niveis:N}; ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ'].forEach(function(k){ var n=A.num(x[k]); o[k]=n==null? DEF[k] : n });
+      var o={niveis:N, excluir:String(x.excluir||'').split(/[,;\n]/).map(function(s){ return s.trim() }).filter(Boolean)}; ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ'].forEach(function(k){ var n=A.num(x[k]); o[k]=n==null? DEF[k] : n });
       return A.put('config','perfOp', Object.assign({}, A.clean(raw), o)) }}) }
 A.register('kpi-perf', {html:perfHtml, bind:perfBind});
 
@@ -171,6 +185,7 @@ function portalHtml(){
   var op=A.opNome(A.routeArg()), rec=A.opRec(op), anos=preparar();
   var head=A.head({c:C, mod:'Portal do operador', title:op||'Operador', p:(rec&&rec.numero? 'N.º '+esc(rec.numero)+' · ' : '')+(rec&&rec.setor? esc(rec.setor)+' · ' : '')+'performance de '+nomePer(P),
     acts:'<a class="btn ghost" href="#kpi-perf">Todos os operadores</a>'});
+  if(!acesso()) return head+SEM_ACESSO;
   if(!anos.length) return head+'<div class="panel empty">Ainda sem dados de produção.</div>';
   if(!factos(P.ano)){ carregar(P.ano); return head+'<div class="panel empty">A carregar…</div>' }
   var R=avaliar(P), c=R.c, x=R.linhas.filter(function(l){ return l.op===op })[0], pos=R.linhas.indexOf(x)+1, foto=A.fotoOp && A.fotoOp(op);

@@ -225,9 +225,11 @@ var PREFIX=[]; function registerPrefix(p, view){ PREFIX.push({p:p, v:view}) }
 function routeArg(){ var r=S.route; for(var i=0;i<PREFIX.length;i++) if(r.indexOf(PREFIX[i].p)===0) return decodeURIComponent(r.slice(PREFIX[i].p.length)); return '' }
 /* conta de setor (S.setores): vê o início e a lista de todos os setores; só entra nos seus.
    Nos outros aparece "Sem acesso" com o que lá existe e um botão para pedir acesso (nada de redirecionar: o "voltar" do browser tem de funcionar). */
-/* Indicadores: todos os supervisores (ou acima) entram, mesmo sem o setor na lista */
-function setorOk(s){ return !S.setores || (s && (S.setores.indexOf(s.id)>=0 || (s.id==='indicadores' && (NIVEL_R[S.nivel]||0)>=2))) }
-function rotaOk(r){ var s=sectorOf(r); return !S.setores || !s || setorOk(s) }
+/* Indicadores (produção, uptime por operador, qualidade, painel) e Dados mestre (operadores e máquinas): todos consultam,
+   mesmo sem o setor na lista (pedido João, 10/12/2026). Alterar continua a precisar da permissão de cada ecrã. */
+var ABERTAS=['dados'];
+function setorOk(s){ return !S.setores || (s && (S.setores.indexOf(s.id)>=0 || s.id==='indicadores')) }
+function rotaOk(r){ var s=sectorOf(r); return !S.setores || !s || ABERTAS.indexOf(r)>=0 || setorOk(s) }
 var LOCK='<svg class="lk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 function renderNav(){
   var r=S.route, sec=sectorOf(r);

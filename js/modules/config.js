@@ -42,7 +42,7 @@ A.register('inicio',{
       '<section class="band"><div class="band-in"><div><div class="eb">'+esc(new Date().toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'}))+' · Graphicsleader</div>'+
       '<h1>'+(h<6||h>=20?'Boa noite':h<13?'Bom dia':'Boa tarde')+(nome&&S.mode!=='local'?', '+esc(nome):'')+'.</h1><p>Todas as ferramentas da fábrica num só sítio, organizadas por setor. Escolha o setor no topo ou procure aqui.</p></div>'+
       '<div class="stats"><div class="stat"><b>'+A.SECTORS.length+'</b><span>setores</span></div><div class="stat"><b>'+nT+'</b><span>ferramentas ativas</span></div></div>'+
-      '<div class="quick"><input id="hq" type="search" placeholder="Procurar setor ou ferramenta…" value="'+esc(S._hq||'')+'">'+'<a class="qa" href="#posto" style="margin-left:4px"><i style="background:var(--brand)"></i>Modo posto (tablet)</a><button class="qa" type="button" onclick="OF.pesquisa()" style="border:0;cursor:pointer"><i style="background:var(--c-emb)"></i>Abrir OF / MM</button>'+(rec.length?'<span class="lbl" style="margin-left:8px">Recentes</span>'+rec.map(function(x){ var s=A.sectorOf(x); return '<a class="qa" href="#'+x+'"><i style="background:'+s.c+'"></i>'+esc(A.TOOLS[x])+'</a>' }).join(''):'')+'</div></div></section>'+
+      '<div class="quick"><input id="hq" type="search" placeholder="Procurar setor ou ferramenta…" value="'+esc(S._hq||'')+'">'+'<a class="qa" href="#posto" style="margin-left:4px"><i style="background:var(--brand)"></i>Modo posto (tablet)</a><button class="qa" type="button" onclick="OF.pesquisa()" style="border:0;cursor:pointer"><i style="background:var(--c-emb)"></i>Abrir OF / MM</button><a class="qa" href="#dados"><i style="background:var(--c-cfg)"></i>Dados mestre</a>'+(rec.length?'<span class="lbl" style="margin-left:8px">Recentes</span>'+rec.map(function(x){ var s=A.sectorOf(x); return '<a class="qa" href="#'+x+'"><i style="background:'+s.c+'"></i>'+esc(A.TOOLS[x])+'</a>' }).join(''):'')+'</div></div></section>'+
       (A.inicioExtra? A.inicioExtra() : '')+
       (S.mode==='local'?'<div class="banner">Modo local — os registos ficam guardados apenas neste browser. Para dados partilhados, abra o FLOW no claude.ai ou ligue um servidor (ver docs/ARQUITETURA.md).</div>':'')+
       (S.live&&S.admin&&(semMaq||semOp)? '<div class="banner">Falta configurar '+(semMaq&&semOp?'máquinas e operadores':semMaq?'as máquinas':'os operadores')+' — <a href="#dados">abrir Dados mestre</a>.</div>' : '')+
@@ -115,8 +115,17 @@ function maqFoto(m){ if(!m) return ''; var L=[m.nome, m.modelo].concat(m.aliases
   for(i=0;i<L.length;i++) for(k=0;k<ks.length;k++) if(MAQ_FOTOS[ks[k]].some(function(x){ return x.length>=5 && L[i].indexOf(x)>=0 })) return 'assets/maquinas/'+ks[k]+'.jpg';
   return '' }
 A.maqFoto=function(nome){ var c=A.canon('maquina',nome), m=A.list('maquinas').filter(function(x){ return A.norm(x.nome)===A.norm(c) })[0]; return maqFoto(m||{nome:nome}) };
+/* ficha só de consulta (quem não é editor): os mesmos dados, sem alterar */
+function fichaVer(titulo, foto, L){
+  A.showModal('<h2>'+esc(titulo)+'</h2>'+(foto? '<div class="maq-foto" style="margin:4px 0 10px">'+foto+'</div>' : '')+
+    '<dl class="detail">'+L.filter(function(x){ return x[1]!=null && x[1]!=='' }).map(function(x){ return '<div><dt>'+esc(x[0])+'</dt><dd>'+esc(x[1])+'</dd></div>' }).join('')+'</dl>'+
+    '<p class="small muted" style="margin:8px 0 0">Só de consulta. Para corrigir, fale com o responsável do FLOW.</p><div class="foot"><button class="btn" id="fvX">Fechar</button></div>',
+  function(){ $('fvX').onclick=A.closeModal });
+}
+function lbl(L,v){ var x=L.filter(function(o){ return o[0]===v })[0]; return x? x[1] : v }
 function maqForm(m){
-  if(!S.admin){ A.toast('Só um editor altera os dados mestre.'); return }
+  if(!S.admin){ if(!m){ A.toast('Só um editor altera os dados mestre.'); return } var f=maqFoto(m);
+    fichaVer(m.nome, f? '<img src="'+esc(f)+'" alt="'+esc(m.nome)+'">' : '', [['Modelo',m.modelo],['Setor',m.setor],['Ano',m.ano],['Velocidade nominal (un./h)',m.velocidade],['Formato máximo',m.formatoMax],['Formato mínimo',m.formatoMin],['N.º de corpos',m.corpos],['Torre de verniz',m.verniz?'Sim':''],['Estado',lbl(MAQ_EST,maqEstado(m))],['Outros nomes',(m.aliases||[]).join(', ')]]); return }
   var edit=!!m;
   A.openForm({title:edit?'Editar máquina':'Nova máquina', values:Object.assign({aliasesTxt:((m&&m.aliases)||[]).join(', ')}, m||{setor:'Impressão',corpos:6,verniz:true}, {estado:maqEstado(m)}),
     fields:(maqFoto(m)? [{t:'html',html:'<div class="maq-foto"><img src="'+esc(maqFoto(m))+'" alt="'+esc(m.nome)+'"></div>'}] : []).concat([{k:'nome',l:'Nome oficial',req:1,ph:'ex. XL105'},{k:'modelo',l:'Modelo'},{k:'setor',l:'Setor',t:'select',o:A.SETORES,req:1},{k:'velocidade',l:'Velocidade nominal (un./h)',t:'number',help:'Base do cálculo da performance no OEE'},
@@ -129,7 +138,10 @@ function maqForm(m){
       if(edit) return A.put('maquinas',m.id,Object.assign({},A.clean(m),x)); return A.add('maquinas',x) }});
 }
 function opForm(o){
-  if(!S.admin){ A.toast('Só um editor altera os dados mestre.'); return }
+  if(!S.admin){ if(!o){ A.toast('Só um editor altera os dados mestre.'); return } var a=anosCasa(o.admissao);
+    fichaVer(o.nome, '', [['N.º de colaborador',o.numero],['Nome completo',o.nomeCompleto],['Setor',o.setor],['Função',o.funcao],['Turno',o.turno],['Máquinas',o.maquina],['Data de admissão',o.admissao? A.fdate(o.admissao) : ''],['Anos de casa',a==null?'':String(a)],['Estado',lbl(OP_EST,opEstado(o))]]);
+    if(A.lerFotosOp) A.lerFotosOp([o.nome]).then(function(){ var f=A.fotoOp(o.nome), h=document.querySelector('#modal h2'); if(f && h) h.insertAdjacentHTML('afterend','<div style="margin:4px 0 10px"><img src="'+f+'" alt="" style="width:96px;height:96px;border-radius:50%;object-fit:cover"></div>') });
+    return }
   var edit=!!o;
   var tem=String((o&&o.maquina)||'').split(',').map(function(x){ return A.norm(A.canon('maquina',x.trim())) }).filter(Boolean);
   var maqs=A.list('maquinas').filter(function(m){ return maqEstado(m)!=='obsoleta' }).sort(function(a,b){ return String(a.setor).localeCompare(String(b.setor)) || String(a.nome).localeCompare(String(b.nome)) });

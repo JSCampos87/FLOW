@@ -22,3 +22,6 @@ KPIs/
 # Segurança: formulários, investigações de acidentes e PDCA com dados pessoais e de saúde. Nunca vão para o GitHub público.
 Segurança/
 *.docx
+
+# Fotos originais das máquinas (grandes): as reduzidas ficam em assets/maquinas
+fotos máquinas/

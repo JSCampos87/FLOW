@@ -101,10 +101,19 @@ function opEstado(o){ return !o? 'ativo' : o.estado || (o.ativo===false? 'inativ
 var EST_PILL={ativa:['ok','Ativa'],parada:['warn','Parada'],obsoleta:['mute','Obsoleta'],ativo:['ok','Ativo'],inativo:['warn','Inativo'],saiu:['mute','Já não disponível']};
 function estPill(e){ var p=EST_PILL[e]||['mute',e]; return '<span class="pill '+p[0]+'">'+esc(p[1])+'</span>' }
 var ORD={ativa:0,ativo:0,parada:1,inativo:1,obsoleta:2,saiu:2};
-/* fotografias das máquinas principais (tiradas do PowerPoint "Carteles maquinas"): assets/maquinas/<nome normalizado>.jpg.
-   Procura pelo nome oficial, pelo modelo e pelos outros nomes. */
-var MAQ_FOTOS=['r908','xl105','cd2','b145','b142','b142e','b106','b104','bvision','bmaster','quantum1600','iobox1450','pasc165'];
-function maqFoto(m){ if(!m) return ''; var L=[m.nome, m.modelo].concat(m.aliases||[]).map(A.norm); for(var i=0;i<L.length;i++) if(MAQ_FOTOS.indexOf(L[i])>=0) return 'assets/maquinas/'+L[i]+'.jpg'; return '' }
+/* fotografias das máquinas (PowerPoint "Carteles maquinas" e pasta "fotos máquinas"): assets/maquinas/<ficheiro>.jpg.
+   Cada foto tem os nomes que lhe correspondem (normalizados). Procura pelo nome oficial, pelo modelo e pelos outros nomes:
+   primeiro nome igual; depois nome que contém um destes (só os com 5 ou mais letras, para "B142" não apanhar "B142E"). */
+var MAQ_FOTOS={r908:['r908','roland908','manrolandr908lttv'], r900:['r900','roland900'], xl105:['xl105'], cd2:['cd2','heidelbergcd1022'], cd6:['cd6','heidelbergcd6'],
+  b145:['b145','spanthera'], b142:['b142','bobstsp142er'], b142e:['b142e','bobstsp142e'], b106:['b106','sprintera'], b104:['b104','bobstsp104er'],
+  bvision:['bvision','visionfold'], bmaster:['bmaster','masterfold'], quantum1600:['quantum'], iobox1450:['iobox'], pasc165:['pasc165','c165','pasaban'],
+  ctp:['aim16000nii','avalonn1690','avalon','ctpagfa','ctpscreen','platestacker','thermalplaterecorder'], topsetter:['topsetter'],
+  jan:['jan','jans','janelas','heiberschroederjanelas'], qrs:['qrs','qr','heiberschroederqrs'], volteador:['volteador','aupasys','pileturner'],
+  hcstamp:['hcstamp','stamp'], tunkers:['tunkers','trunkers'], guil:['gui137a','gui137e','guilhotine','polar137']};
+function maqFoto(m){ if(!m) return ''; var L=[m.nome, m.modelo].concat(m.aliases||[]).map(A.norm).filter(Boolean), ks=Object.keys(MAQ_FOTOS), k, i;
+  for(i=0;i<L.length;i++) for(k=0;k<ks.length;k++) if(MAQ_FOTOS[ks[k]].indexOf(L[i])>=0) return 'assets/maquinas/'+ks[k]+'.jpg';
+  for(i=0;i<L.length;i++) for(k=0;k<ks.length;k++) if(MAQ_FOTOS[ks[k]].some(function(x){ return x.length>=5 && L[i].indexOf(x)>=0 })) return 'assets/maquinas/'+ks[k]+'.jpg';
+  return '' }
 A.maqFoto=function(nome){ var c=A.canon('maquina',nome), m=A.list('maquinas').filter(function(x){ return A.norm(x.nome)===A.norm(c) })[0]; return maqFoto(m||{nome:nome}) };
 function maqForm(m){
   if(!S.admin){ A.toast('Só um editor altera os dados mestre.'); return }
@@ -115,6 +124,8 @@ function maqForm(m){
       {k:'aliasesTxt',l:'Outros nomes usados',full:1,help:'Separados por vírgulas, ex.: R908, Roland 908. Os registos com estes nomes passam a contar como esta máquina.'}]),
     del: edit? function(){ return A.del('maquinas',m.id) } : null,
     submit:function(x){ x.aliases=String(x.aliasesTxt||'').split(',').map(function(s){return s.trim()}).filter(Boolean); delete x.aliasesTxt; x.ativo=x.estado==='ativa';
+      /* mudou o nome oficial (ex.: Trunkers → Tunkers): o antigo fica nos outros nomes, para os registos antigos continuarem a contar nesta máquina */
+      if(edit && m.nome && A.norm(m.nome)!==A.norm(x.nome) && !x.aliases.some(function(t){ return A.norm(t)===A.norm(m.nome) })) x.aliases.push(m.nome);
       if(edit) return A.put('maquinas',m.id,Object.assign({},A.clean(m),x)); return A.add('maquinas',x) }});
 }
 function opForm(o){

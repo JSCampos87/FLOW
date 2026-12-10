@@ -56,6 +56,9 @@ function calcular(F){
 /* ---------- fotografias: ficam na ficha do operador (dados mestre, coleção op_fotos; ver mestre.js) ---------- */
 function lerFotos(ops){ return A.lerFotosOp(ops) }
 function fotoDe(op){ return A.fotoOp(op) }
+/* fotografia redonda para o PDF da TV: recorte em círculo num canvas (PNG transparente fora do círculo) */
+function redonda(f){ return new Promise(function(res){ if(!f) return res(null); var i=new Image(); i.onload=function(){ var n=400, c=document.createElement('canvas'), g=c.getContext('2d'), m=Math.min(i.width, i.height);
+  c.width=c.height=n; g.beginPath(); g.arc(n/2, n/2, n/2, 0, 2*Math.PI); g.closePath(); g.clip(); g.drawImage(i, (i.width-m)/2, (i.height-m)/2, m, m, 0, 0, n, n); res(c.toDataURL('image/png')) }; i.onerror=function(){ res(null) }; i.src=f }) }
 /* nome a mostrar: o nome abreviado da ficha do operador; sem ficha, o nome curto da fotografia ou o do SAP */
 function nv(op){ var r=A.opRec(op); return r? r.nome : (A.curtoFotoOp(op)||op) }
 function reduzir(file){ return A.reduzirFoto(file) }
@@ -158,8 +161,8 @@ function janelaPdf(){ var R=S._kop; if(!R){ A.toast('Espere que os dados carregu
   A.showModal('<h2>PDF · uptime por operador</h2><p class="muted" style="margin:-6px 0 0">Semana '+R.sem+' de '+R.ano+': uma página por máquina, para afixar, e no fim as páginas das TVs.</p>'+
     '<div class="form"><label class="fld check full"><input type="checkbox" id="kpM" checked>Páginas por máquina ('+R.maqs.length+')</label>'+
     '<div class="fld full small" id="kpMs" style="display:flex;flex-wrap:wrap;gap:4px 12px">'+R.maqs.map(function(m){ return '<label style="display:inline-flex;gap:4px;align-items:center;font-weight:400"><input type="checkbox" data-km="'+m.id+'" checked>'+esc(nomeMaq(m.id))+'</label>' }).join('')+'</div>'+
-    '<label class="fld check full"><input type="checkbox" id="kpT" checked>TV · Top operadores (semana, mês e ano)</label>'+
-    '<label class="fld check full"><input type="checkbox" id="kpD" checked>TV · Operadores em destaque (acumulado acima do objetivo)</label></div>'+
+    '<label class="fld check full"><input type="checkbox" id="kpT" checked>TV · Operadores em destaque (pódio da semana, mês e ano, formato do slide)</label>'+
+    '<label class="fld check full"><input type="checkbox" id="kpD" checked>TV · Acima do objetivo (todos com o acumulado a verde)</label></div>'+
     '<p class="small muted" id="kpSt"></p><div class="foot"><button class="btn" id="kpX">Cancelar</button><button class="btn primary" id="kpOk">Gerar PDF</button></div>',
   function(){ $('kpX').onclick=A.closeModal;
     $('kpOk').onclick=async function(){ var b=this, ms=[].slice.call(document.querySelectorAll('[data-km]:checked')).map(function(i){ return i.dataset.km });
@@ -203,24 +206,42 @@ async function gerarPdf(R, o){
         if(x && x.v!=null){ txt(milhar(x.v), xc+1.5*cw, yy+rh/2+1.8, 11, 'normal', T.fg, 'center') } }) });
     var yf=yr+n*rh+6; txt('Responsável: '+(respDe(m.id)||''), x0, yf, 8.5, 'normal', T.fg); txt('Atualizado a:  '+atual, 283, yf, 8.5, 'normal', T.fg, 'right');
   });
-  /* 2) TV · Top operadores: semana, mês e ano */
+  /* 2) TV · Operadores em destaque: pódio da semana, do mês e do ano, no formato do slide das TVs
+     (fundo claro, logótipo Hinojosa, faixas SEMANA / MÊS / ANO, cartões brancos com a fotografia redonda) — João, 10/12/2026 */
   if(o.top){ nova();
-    caixa(14, 12, 269, 11, claro(T.info,0.9)); txt('TOP OPERADORES', 148.5, 19.5, 16, 'bold', T.info, 'center');
-    txt('Melhor rácio de uptime face ao objetivo de cada máquina', 148.5, 28, 9, 'italic', T.muted, 'center'); txt('Atualizado: '+atual, 148.5, 32.5, 7, 'normal', T.faint, 'center');
-    var secs=[['Semana '+R.sem, R.top.sem, T.info],['Mês '+MESES[R.mes-1], R.top.mes, T.ok],['Ano '+R.ano, R.top.ano, T.warn]], med=[T.warn, T.muted, T.seg], y=36;
-    secs.forEach(function(s){ caixa(14, y, 269, 7, claro(s[2],0.82)); txt(s[0], 148.5, y+5, 10, 'bold', s[2], 'center'); y+=7;
-      [0,1,2].forEach(function(i){ var x=14+i*91, w=87, h=46, c=s[1][i]; caixa(x, y, w, h, [255,255,255], T.line);
-        var ph=30, f=c&&fotoDe(c.p.op); caixa(x, y, ph, h, T.s2, T.line);
-        if(f){ try{ doc.addImage(f, 'JPEG', x+1, y+(h-ph+2)/2, ph-2, ph-2) }catch(e){} } else txt('FOTO', x+ph/2, y+h/2+1, 8, 'bold', T.faint, 'center');
-        caixa(x+ph, y, w-ph, 6, claro(med[i],0.85)); txt((i+1)+'º', x+ph+(w-ph)/2, y+4.3, 9, 'bold', med[i], 'center');
-        if(!c){ txt('—', x+ph+(w-ph)/2, y+26, 12, 'normal', T.faint, 'center'); return }
-        var cx=x+ph+(w-ph)/2; doc.setFont('helvetica','bold'); doc.setFontSize(10); txt(cabe(nv(c.p.op), w-ph-4), cx, y+12, 10, 'bold', T.fg, 'center');
-        doc.setFontSize(8.5); txt(cabe(descMaq(c.p.maq), w-ph-4), cx, y+18, 8.5, 'bold', T.info, 'center');
-        txt(pct(c.r), cx, y+31, 20, 'bold', T.ok, 'center'); txt('UpT '+milhar(c.up)+' Fl/h  •  Obj '+milhar(c.p.obj), cx, y+40, 7, 'normal', T.faint, 'center') });
-      y+=46+5 }) }
+    var BR=cor('--brand'), BG=cor('--bg');
+    var circ={}, lst=[R.top.sem, R.top.mes, R.top.ano];
+    for(var a=0;a<lst.length;a++) for(var b=0;b<lst[a].length;b++){ var op=lst[a][b] && lst[a][b].p.op; if(op && !(op in circ)) circ[op]=await redonda(fotoDe(op)) }
+    caixa(0, 0, 297, 210, BG);
+    txt('Operadores em destaque', 16, 23, 28, 'bold', T.fg);
+    var dt=String(R.atualizado||''), dia=dt? (+dt.slice(8,10))+' de '+MESES[+dt.slice(5,7)-1] : atual;
+    txt(R.ano+'  ·  Uptime acumulado vs Objetivo  ·  Atualizado '+dia, 16, 31, 11, 'bold', T.muted);
+    if(logo){ var lw=58, lh=lw*logo.h/logo.w; doc.addImage(logo.d, 'PNG', 281-lw, 10, lw, lh);
+      doc.setDrawColor.apply(doc, BR); doc.setLineWidth(0.6); doc.line(281-lw, 12+lh+3, 281, 12+lh+3);
+      txt('Hinojosa Packaging Graphicsleader', 281, 12+lh+8, 9, 'bold', T.fg, 'right') }
+    var secs=[['SEMANA '+R.sem, R.top.sem], ['MÊS · '+MESES[R.mes-1].toUpperCase(), R.top.mes], ['ANO '+R.ano, R.top.ano]], y=42, cw3=80, gap=(265-3*cw3)/2, chh=41;
+    secs.forEach(function(sx){
+      txt(sx[0], 16, y+5, 14, 'bold', BR); doc.setDrawColor.apply(doc, T.faint); doc.setLineWidth(0.35); doc.line(16, y+7.5, 281, y+7.5);
+      var yc=y+10;
+      [0,1,2].forEach(function(k){ var x=16+k*(cw3+gap), c=sx[1][k];
+        doc.setFillColor(255,255,255); doc.roundedRect(x, yc, cw3, chh, 4, 4, 'F');
+        txt(String(k+1), x+cw3-5, yc+9, 17, 'bold', BR, 'right');
+        var r=15.5, cx=x+5+r, cy=yc+chh/2;
+        doc.setDrawColor.apply(doc, T.muted); doc.setLineWidth(0.9);
+        var ft=c && circ[c.p.op];
+        if(ft){ try{ doc.addImage(ft, 'PNG', cx-r, cy-r, 2*r, 2*r) }catch(e){} } else { doc.setFillColor.apply(doc, T.s2); doc.circle(cx, cy, r, 'F'); txt(c? 'FOTO' : '', cx, cy+1.5, 7, 'bold', T.faint, 'center') }
+        doc.circle(cx, cy, r+0.4, 'S');
+        var tx=cx+r+6, tw=x+cw3-tx-7;
+        if(!c){ txt('—', tx, cy+2, 14, 'normal', T.faint); return }
+        var nm=nv(c.p.op), fz=12.5, wn=x+cw3-tx-3; doc.setFont('helvetica','bold'); doc.setFontSize(fz); while(doc.getTextWidth(nm)>wn && fz>9.5){ fz-=0.5; doc.setFontSize(fz) }  /* nome inteiro: encolhe a letra antes de cortar */
+        txt(cabe(nm, wn), tx, yc+14, fz, 'bold', T.fg);
+        doc.setFontSize(8.5); txt(cabe(nomeMaq(c.p.maq), tw+6), tx, yc+20, 8.5, 'normal', T.muted);
+        txt(pct(c.r), tx, yc+29.5, 17, 'bold', T.ok);
+        txt('UpT '+milhar(c.up)+' · Obj '+milhar(c.p.obj)+' Fl/h', tx, yc+35.5, 7, 'normal', T.faint) });
+      y+=10+chh+5 }) }
   /* 3) TV · Operadores em destaque */
   if(o.dest){ nova();
-    txt('Operadores em destaque', 14, 20, 22, 'bold', T.fg); txt('Semana '+R.sem+' · '+R.ano+'  ·  Uptime acumulado acima do objetivo', 14, 27, 10, 'normal', T.muted);
+    txt('Acima do objetivo', 14, 20, 22, 'bold', T.fg); txt('Semana '+R.sem+' · '+R.ano+'  ·  Uptime acumulado acima do objetivo', 14, 27, 10, 'normal', T.muted);
     txt(String(R.dest.length), 268, 22, 28, 'bold', T.ok, 'right'); txt('operador'+(R.dest.length===1?'':'es')+' a verde', 283, 27, 8, 'normal', T.muted, 'right');
     var L=R.dest.slice(0,16), cols=4, cw2=66, ch=38, gx=(269-cols*cw2)/(cols-1);
     if(!L.length) txt('Ninguém acima do objetivo nesta altura do ano.', 148.5, 100, 12, 'normal', T.muted, 'center');

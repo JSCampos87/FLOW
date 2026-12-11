@@ -794,6 +794,22 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 .pj-th img{width:100%;height:100%;object-fit:cover;display:block}
 .pj-th.sem{display:none}
 .pj-doc .btn{align-self:flex-start;font-size:12px}
+/* projetos: histórico da ação, adiamentos, marcos e dependências no Gantt, portefólio, modo reunião, medições do indicador */
+.pj-tl{display:flex;flex-direction:column;gap:4px;font-size:13px;max-height:180px;overflow-y:auto;border-left:3px solid var(--line);padding-left:8px}
+.pj-adia{color:var(--warn);font-weight:600}
+.pj-ac a{color:inherit;text-decoration:underline}
+.pj-gt i.pj-mk{width:12px;height:12px;min-width:0;top:5px;border-radius:2px;transform:translateX(-6px) rotate(45deg)}
+.pj-gt i.risco{background-image:repeating-linear-gradient(135deg,transparent 0 5px,var(--surface) 5px 8px);box-shadow:0 0 0 2px var(--bad)}
+.pj-gt i.pj-pf{background:var(--surface);border:2px solid var(--f);overflow:hidden;top:3px;height:16px}
+.pj-gt i.pj-pf s{display:block;height:100%;background:var(--f);text-decoration:none}
+.pj-gt i.pj-pf.late{border-color:var(--bad)}
+.pj-gr .pj-gl .pj-mini{vertical-align:middle;transform:scale(.8);transform-origin:left center;margin-right:-10px}
+.pj-reu{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;display:flex;flex-direction:column;gap:6px;background:var(--surface-2)}
+.pj-reu-t{font:600 18px/1.3 var(--f-display)}
+.pj-reu-g{display:grid;grid-template-columns:180px 1fr;gap:10px}
+@media (max-width:620px){.pj-reu-g{grid-template-columns:1fr}}
+.pj-meds{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.pj-meds .pill{cursor:pointer;border:0;font:inherit;font-size:12px}
 /* Performance do operador: as contas dos pontos, passo a passo */
 .pc .pc-l{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--line)}
 .pc .pc-l:first-of-type{border-top:0}

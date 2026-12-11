@@ -87,7 +87,8 @@ function incForm(v, tipo){
       {t:'html',html:dl('dlMaq',mq)+dl('dlOp',op.concat(H.map(function(i){return i.opDetetou}),H.slice(0,400).map(function(i){return i.opOrigem})))+dl('dlCli',H.map(function(i){return i.cliente}))+
         dl('dlDef',H.map(function(i){return i.defeito}))+dl('dlDefD',H.map(function(i){return i.defeitoDet}))+dl('dlCort',H.slice(0,500).map(function(i){return i.cortante}))}]);
   A.openForm({ title:edit?'Editar '+numVis(v):(fiq?'Nova FIQ — reclamação de cliente':'Nova FII — incidência interna'), values:vals, fields:F,
-    intro:edit&&v.historico?'Registo importado do ficheiro histórico. As alterações ficam guardadas no FLOW.':'',
+    intro:(edit&&v.historico?'Registo importado do ficheiro histórico. As alterações ficam guardadas no FLOW.':'')+
+      (edit&&window.Projetos&&v.id? '<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+Projetos.botao('#incidencias', numVis(v)||tipo, 'inc:'+v.id)+'</span>' : ''),
     del: edit && A.can('qualidade')? function(){ return v.historico? A.put('incidencias',v.id,{_del:true}) : A.del('incidencias',v.id) } : null,
     after:function(){ autoFill(edit) },
     validate:function(x){ if(x.estado==='Fechada' && !x.dataFecho) return 'Indique a data de fecho.' },

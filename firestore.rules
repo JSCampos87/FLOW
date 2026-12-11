@@ -98,11 +98,34 @@ service cloud.firestore {
       allow delete: if master() || cap('seguranca');
     }
 
+    // ---------- Projetos (PDCA): projeto "restrito" só é editado pelo responsável, a equipa (donoUids/equipaUids), gestores e master.
+    // O responsável de uma ação pode sempre atualizá-la (estado, prazo, comentários), mas não mudá-la de projeto.
+    function pjPode(d) {
+      return escreve() && (d.get('restrito', false) != true || master() || nivel() == 'gestor'
+        || request.auth.uid in d.get('donoUids', []) || request.auth.uid in d.get('equipaUids', []));
+    }
+    function pjDoc(pid) { return get(/databases/$(database)/documents/flow_proj/$(pid)).data; }
+    function pjExiste(pid) { return pid is string && pid != '' && exists(/databases/$(database)/documents/flow_proj/$(pid)); }
+    match /flow_proj/{id} {
+      allow read: if aprovado();
+      allow create: if escreve();
+      allow update: if pjPode(resource.data);
+      allow delete: if master() || (escreve() && nivel() == 'gestor');
+    }
+    match /flow_proj_acoes/{id} {
+      allow read: if aprovado();
+      allow create: if escreve() && (!pjExiste(request.resource.data.get('proj', '')) || pjPode(pjDoc(request.resource.data.proj)));
+      allow update: if escreve() && (
+        (pjExiste(resource.data.get('proj', '')) ? pjPode(pjDoc(resource.data.proj)) : true)
+        || (request.auth.uid in resource.data.get('respUids', []) && request.resource.data.get('proj', '') == resource.data.get('proj', '')));
+      allow delete: if escreve() && (master() || nivel() == 'gestor' || (pjExiste(resource.data.get('proj', '')) && pjPode(pjDoc(resource.data.proj))));
+    }
+
     // ---------- restantes coleções do FLOW ----------
     match /{col}/{id} {
-      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes']) && aprovado();
-      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes']) && altera(col);
-      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes']) && elimina(col);
+      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes']) && aprovado();
+      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes']) && altera(col);
+      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes']) && elimina(col);
     }
 
     // ---------- Outras apps (PCV, Auditorias PCM, Contador de Folhas) ----------

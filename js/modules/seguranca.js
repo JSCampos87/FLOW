@@ -317,6 +317,7 @@ function riscoDetalhe(id){
   else if(e==='Atribuído' && supervisor()) bts+='<button class="btn" id="rdCont">Mudar responsável</button><button class="btn" id="rdRe">Reenviar email</button>';
   if((e==='Em curso'||e==='Fechado') && (souResp(r)||supervisor())) bts+='<button class="btn" id="rdMais">+ Ação</button>';
   if(gestor() && e!=='Por validar') bts+='<button class="btn" id="rdEd">Editar</button>';
+  if(window.Projetos) bts=Projetos.botao('#risco-'+r.id, 'Comunicado '+r.numero)+bts;   /* levar a um projeto (PDCA) */
   A.showModal('<h2><span class="mono">'+esc(r.numero)+'</span> '+pillEstado(e)+' '+pillPrio(r.prioridade)+'</h2>'+
     '<dl class="detail">'+row('Máquina / posto',esc(r.maquina))+row('Posto de trabalho',esc(r.posto))+row('Comunicante',esc(r.comunicante||'(anónimo)'))+row('Data do risco',r.dataRisco&&fdate(r.dataRisco))+row('Comunicado a',fdate(r.dataComunicacao))+
       row('Danos',[r.danosPessoais?'Pessoais':'',r.danosMateriais?'Materiais':''].filter(Boolean).join(' e '))+row('Tipo',esc(r.tipo))+row('Área afetada',esc(r.area))+row('Responsável',r.resp?esc(r.resp.nome)+' <span class="small muted">'+esc(r.resp.email||'')+'</span>':'')+
@@ -457,7 +458,7 @@ function acidDetalhe(id){
       row('Dias de baixa',a.diasBaixa!=null?fmt(a.diasBaixa,0):'')+row('Notificação ao grupo',a.notificadoEm?'Enviada '+fdate(a.notificadoEm)+' por '+esc(a.notificadoPor||''):'<span style="color:var(--warn)">Por enviar (prazo: 4 horas)</span>')+
       row('Investigação',a.invEm?'Feita '+fdate(a.invEm)+' por '+esc(a.invPor||''):'Prazo '+fdate(prazoInv(a)))+'<div class="full"><dt>Descrição</dt><dd>'+esc(a.descricao)+'</dd></div></dl>'+
     (acs.length? '<h3 style="margin:10px 0 4px">Medidas no PDCA</h3>'+acs.map(function(x){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(x.acao)+' <span class="muted">· '+esc(x.responsavel||'')+'</span></span><span class="mono">'+semCurta(x.dataFim)+'</span>'+pillEstado(atrasada(x)?'Atrasada':x.estado)+'</div>' }).join('') : '')+
-    '<div class="foot"><button class="btn" id="adX">Fechar</button>'+(supervisor()?'<button class="btn" id="adEd">Editar</button>':'')+'<button class="btn" id="adN">PDF notificação</button>'+(supervisor()?'<button class="btn" id="adEnv">Enviar notificação ao grupo</button>':'')+
+    '<div class="foot">'+(window.Projetos? Projetos.botao('#acidente-'+a.id, 'Acidente '+a.numero) : '')+'<button class="btn" id="adX">Fechar</button>'+(supervisor()?'<button class="btn" id="adEd">Editar</button>':'')+'<button class="btn" id="adN">PDF notificação</button>'+(supervisor()?'<button class="btn" id="adEnv">Enviar notificação ao grupo</button>':'')+
       (a.inv?'<button class="btn" id="adIp">PDF investigação</button>':'')+(supervisor()?'<button class="btn primary" id="adInv">'+(a.inv?'Abrir investigação':'Fazer investigação')+'</button>':'')+'</div>',
   function(){ $('adX').onclick=A.closeModal; if($('adEd')) $('adEd').onclick=function(){ acidForm(a) };
     $('adN').onclick=function(){ Seg.gerar({titulo:a.numero+' · notificação', textos:Seg.doc.notificacaoTextos(a), rotulos:{posto:'Posto de trabalho',testemunhas:'Testemunhas',descricao:'Descrição do ocorrido'},

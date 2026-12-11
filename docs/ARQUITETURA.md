@@ -218,19 +218,26 @@ Todos os PDCA de projeto no mesmo sítio, em vez de um Excel por projeto.
 
 - **Setor** `projetos` (cor `--c-proj`), ferramenta `#projetos`. A página de cada projeto é `#projeto-<id>` (`App.registerPrefix`). O setor declara `pref:['projeto-']`, por isso `sectorOf` marca o setor também nessas páginas.
 - **Coleções:**
-  - `proj`: um documento por projeto, com `{nome, objetivo, dono, donoUids, equipa, area, estado, fase:'P'|'D'|'C'|'A', inicio, fim, pasta, notas:{P,D,C,A}, docs:[{titulo, tipo, fase, url, em, por}]}`.
-  - `proj_acoes`: uma ação por documento, com `{proj, fase, acao, responsavel, respUids, inicio, fim, estado:'Por fazer'|'Em curso'|'Feita', feitaEm, obs}`.
-  - Ambas seguem a regra geral do `firestore.rules`: escreve quem escreve; elimina o master ou o gestor.
+  - `proj`: um documento por projeto, com `{nome, objetivo, dono, donoUids, equipa, equipaUids, area, estado, fase:'P'|'D'|'C'|'A', inicio, fim, pasta, restrito, modelo, notas:{P,D,C,A}, docs:[{titulo, tipo, fase, url, em, por}], ind:{nome, un, fonte:'manual'|'uptime', maq, maqNome, sentido, impl, base, meta}, medicoes:[{data, v, nota, por}]}`.
+  - `proj_acoes`: uma ação por documento, com `{proj, fase, acao, responsavel, respUids, inicio, fim, estado:'Por fazer'|'Em curso'|'Feita', feitaEm, obs, marco, depende, prazos:[{de, para, motivo, por, em}], coment:[{t, url, por, em}], origem, origemHref, origemRef}`.
+  - Regras próprias no `firestore.rules` (`pjPode`): com `restrito:true` só editam o responsável e a equipa (por uid), gestores e master; o responsável de uma ação (`respUids`) pode sempre atualizá-la. Elimina o master ou o gestor.
+- **Modelos** (`MODELOS`): SMED, 5S, Redução de desperdício, A3, 8D. Criam as ações típicas de cada fase, com prazos repartidos pela duração (P 25%, D 45%, C 20%, A 10%).
+- **Indicador:** manual (medições) ou uptime de máquina (tiragem ÷ objetivo por mês, de `KPI.carregarAno`). O gráfico separa antes/depois pela data de implementação.
+- **Reunião:** percorre as ações em aberto e grava cada decisão na hora (`A.put`). No fim gera a ata (impressão num iframe, como o mapa de entregas). **Exportar:** Excel (`XLSX`) e PDF (impressão). **E-mail:** `mailto:` para responsável, equipa e responsáveis das ações; o envio automático semanal precisa da função do servidor (`docs/ALERTAS.md`).
+- **Portefólio:** separador de `#projetos` com Gantt de todos os projetos (filtros ano/área/responsável) e carga de ações por pessoa.
+- **Levar a projeto:** `Projetos.botao(href, texto, ref)` em comunicados de risco, acidentes e FII/FIQ. O clique é tratado por delegação em `projetos.js`.
 - **Importar PDCA existentes** (`importarForm` / `lerFolha`):
   - Lê um ou vários Excel. Em cada folha procura a linha de cabeçalhos com a coluna da ação e mapeia as colunas pelas expressões de `CAB`.
-  - Lê também os campos escritos por cima da tabela ("Projeto:", "Objetivo:", "Responsável:").
+  - Lê também os campos escritos por cima da tabela ("Projeto:", "Objetivo:", "Responsável:"), o título, a data "Actualizado el" (referência para o ano das semanas W38) e a legenda de siglas dos responsáveis.
+  - Estado com letras do PDCA (P, PD, PDC, PDCA) dá a fase e o estado. Folhas sem tabela de ações mas com uma grelha de semanas ("W27-W31", ■) são lidas como cronograma (`lerCrono`).
+  - Todas as folhas de um ficheiro vão para o mesmo projeto, exceto se uma coluna "Projeto" ou um "Projeto:" disserem outra coisa.
   - O projeto de cada ação vem da coluna "Projeto", do campo "Projeto:" ou do nome do ficheiro.
   - Os ids são fixos (`imp_<ficheiro>_<folha>_<linha>`, `pj_<nome>`). Ao importar de novo, o que foi alterado no FLOW fica como está (`editado:true`, posto pelos formulários e pelo ✓).
 - **Ficheiros:** o FLOW não guarda ficheiros, porque o site é público. Ficam na pasta do projeto (SharePoint/OneDrive) e o FLOW guarda só os links.
 - **Gantt:** é HTML sem biblioteca. Tem uma linha por ação, ordenada por fase e início. A escala vai do início ao fim do projeto, alargada às datas das ações, e mostra a linha de hoje.
 - **Sino:** usa `A.alertasExtra`. Cada responsável vê as suas ações em atraso e as que acabam nos próximos 7 dias. O responsável é encontrado pelo uid ou pelo nome, com cada pessoa de "A / B" lida à parte.
 - **Email e Teams:** precisam de uma função no servidor (ver `docs/ALERTAS.md`).
-- **API:** `window.Projetos = {projetos, acoes, atrasada, FASES}`. O Painel geral usa-a.
+- **API:** `window.Projetos = {projetos, acoes, atrasada, FASES, lerFolha, botao, ligadas, MODELOS}`. O Painel geral usa-a.
 
 ## Painel geral (`js/modules/indicadores.js`)
 

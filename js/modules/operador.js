@@ -263,6 +263,24 @@ A.register('kpi-perf', {html:perfHtml, bind:perfBind});
 /* ---------- Portal do operador (#operador-<nome>) ---------- */
 function frase(n){ if(!n.prox) return 'Estás no nível mais alto. Mantém o ritmo, turno a turno, sem rejeição.';
   return 'Faltam <b>'+fmt(n.falta,0)+' pontos</b> para '+esc(n.prox.nome)+'. Cada hora de máquina a produzir, com a caixa bem feita, conta.' }
+/* as contas dos pontos, passo a passo, com os números do operador (pedido do João, 11/12/2026): uptime, exposição, volume, qualidade e o produto final */
+function contas(x, R, c){
+  var u=x.f.uptime, q=x.f.qualidade||{v:1, pen:0, L:[]}, vo=x.f.volume, ref=R.ref||{}, raw=R.raw[x.op], E=R.exp[x.op]||1, ph=Math.max(0, Math.min(100, c.pesoHoras))/100;
+  var hR=ref.ini>0? u.ini/ref.ini : null, qR=ref.q>0? u.q/ref.q : null, semObj=u.ht-u.htObj;
+  var L=function(n, nome, conta, res){ return '<div class="pc-l"><b class="pc-n">'+n+'</b><div><div class="pc-t">'+nome+'</div><div class="pc-c">'+conta+'</div></div><div class="pc-r">'+res+'</div></div>' };
+  var linhas=[
+    L(1, 'Uptime vs objetivo', 'Folhas tiradas ÷ objetivo de cada máquina = <b>'+fmt(u.eq,1)+' h</b> “ao ritmo do objetivo”, em <b>'+fmt(u.htObj,1)+' h</b> trabalhadas'+(semObj>0.5? ' (mais '+fmt(semObj,0)+' h em máquinas sem objetivo, que não contam)' : '')+'.<br>'+fmt(u.eq,1)+' ÷ '+fmt(u.htObj,1)+' = '+pct(u.v,1), pct(u.v,1)),
+    L(2, 'Exposição (quanto trabalhaste face ao operador típico)', 'Horas em tiragem: '+fmt(u.ini,0)+' h ÷ '+fmt(ref.ini||0,0)+' h (típico) = ×'+(hR==null?'–':fmt(hR,2))+'<br>Folhas: '+fmt(u.q,0)+' ÷ '+fmt(ref.q||0,0)+' (típico) = ×'+(qR==null?'–':fmt(qR,2))+
+      '<br>'+fmt(ph*100,0)+'% × '+(hR==null?'–':fmt(hR,2))+' + '+fmt(100-ph*100,0)+'% × '+(qR==null?'–':fmt(qR,2))+' = <b>×'+fmt(raw||1,2)+'</b>'+(c.exposicao? ' (para a qualidade conta entre ×1 e ×'+fmt(c.maxExp,0)+': ×'+fmt(E,2)+')' : ''), '×'+fmt(raw||1,2)),
+    vo? L(3, 'Volume de trabalho', c.volBonus>0? '1 + '+fmt(c.volBonus,0)+'% × log₂('+fmt(raw||1,2)+') = '+pct(1+c.volBonus/100*Math.log2(raw||1),1)+(vo.v!==1+c.volBonus/100*Math.log2(raw||1)? ', limitado a '+fmt(c.volMin,0)+'–'+fmt(c.volMax,0)+'% → '+pct(vo.v,1) : '')+'<br><span class="muted">O típico vale 100%; cada vez que duplica, +'+fmt(c.volBonus,0)+'%; metade, −'+fmt(c.volBonus,0)+'%.</span>' : 'Desligado nos critérios.', pct(vo.v,1)) : '',
+    L(vo?4:3, 'Fator de qualidade', q.L.length? q.L.map(function(y){ var Q=window.Qualidade; return esc(Q? Q.numVis(y.i) : y.i.numero||'')+' ('+esc(y.i.tipo)+'): −'+fmt(y.pen,1)+'%' }).join(' · ')+'<br>Total −'+fmt(q.pen,1)+'% ÷ exposição ×'+fmt(q.E||1,2)+' = −'+fmt(q.penEf==null? q.pen : q.penEf,1)+'% → 100% − '+fmt(q.penEf==null? q.pen : q.penEf,1)+'% = '+pct(q.v,1) : 'Sem FII nem FIQ a penalizar: 100%.', pct(q.v,1))
+  ].filter(Boolean);
+  var outros=FATORES.filter(function(f){ return ['uptime','volume','qualidade'].indexOf(f.id)<0 && x.f[f.id] && x.f[f.id].v!=null });
+  outros.forEach(function(f, i){ linhas.push(L(linhas.length+1, esc(f.nome), 'Fator calculado por '+esc(f.nome)+'.', pct(x.f[f.id].v,1))) });
+  var prod=[pct(u.v,1)].concat(vo? [pct(vo.v,1)] : []).concat([pct(q.v,1)]).concat(outros.map(function(f){ return pct(x.f[f.id].v,1) }));
+  var tot='<div class="pc-l pc-tot"><b class="pc-n">=</b><div><div class="pc-t">Pontos</div><div class="pc-c">100 × '+prod.join(' × ')+' = <b>'+fmt(x.pts,1)+'</b> → '+esc(x.nivel.nome)+
+    (x.nivel.prox? ' (faltam '+fmt(x.nivel.falta,1)+' para '+esc(x.nivel.prox.nome)+', a partir de '+fmt(x.nivel.prox.min,0)+')' : '')+'</div></div><div class="pc-r">'+fmt(x.pts,0)+'</div></div>';
+  return '<div class="panel pc" style="margin-bottom:14px"><h2>Como chegaste aos '+fmt(x.pts,0)+' pontos</h2>'+linhas.join('')+tot+'</div>' }
 function portalHtml(){
   var arg=A.routeArg(), op=A.opNome(arg), rec=A.opRec(op), anos=preparar();
   /* o link traz o nome tal como está na tabela; não voltar a passá-lo pelo canon, que pode levar a outra ficha (ex.: nome mal escrito nos dados mestre) */
@@ -283,6 +301,7 @@ function portalHtml(){
         {v:pct(q.v), l:'Fator de qualidade', s:q.L.length? q.L.length+' incidência(s)'+(q.E>1? ' · penalizações ÷'+fmt(q.E,1) : '') : 'Sem FII nem FIQ', cls:q.v<1?(q.v<0.8?'bad':'warn'):''},
         {v:'×'+fmt(R.exp[x.op]||1,1), l:'Exposição', s:fmt(u.ini,0)+' h em tiragem · '+fmt(u.q,0)+' folhas'}].concat(
         FATORES.filter(function(f){ return f.id!=='uptime' && f.id!=='qualidade' && x.f[f.id] }).map(function(f){ return {v:pct(x.f[f.id].v), l:f.nome} })));
+    cartao+=contas(x, R, c);
     var KM=window.KPICore, nm=function(id){ return KM && KM.maqInfo? KM.maqInfo(id).nome : id };
     cartao+='<div class="grid2"><div class="panel"><h2>Por máquina</h2>'+A.table(Object.keys(u.maq).map(function(m){ var y=u.maq[m]; return {id:m, m:m, ht:y.ht, up:y.ht>0.01? y.q/y.ht : null, obj:y.obj} }).sort(function(a,b){ return b.ht-a.ht }),
         [{l:'Máquina', v:function(r){ return esc(nm(r.m)) }}, {l:'Horas', n:1, v:function(r){ return fmt(r.ht,0) }}, {l:'Uptime (fl/h)', n:1, v:function(r){ return r.up==null? '' : fmt(r.up,0) }},

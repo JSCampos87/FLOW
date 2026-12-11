@@ -211,3 +211,28 @@ Base para o futuro portal do operador (contratos, férias, faltas, pontualidade 
 - **Extensão:** `Operador.fator({id, nome, calc(ctx) → {<operador>:{v, …}}, vazio(c)})` acrescenta um fator multiplicativo (ex.: pontualidade, assiduidade), que passa a entrar nos pontos, na tabela e no portal. `ctx = {p, c, F (factos do período), inc (incidências do período)}`. `Operador.secao({id, titulo, html(op, R), bind})` acrescenta uma secção ao portal (férias, faltas, contratos).
 - **Acesso:** só supervisor ou acima (`NIVEL_R >= 2`; sem login por e-mail, só editores), na tabela e no portal (João, 10/12/2026). A ferramenta some do menu por `App.TOOLOK[id]` (`core.js`, mecanismo genérico por ferramenta). Quando os operadores entrarem com conta própria, cada um deve ver só o seu (regras no Firestore + verificação na rota).
 - **Fora da avaliação:** quem não trabalha numa máquina — Função da ficha com supervisor / chefe / responsável / técnico / gestor / diretor, ou nome em `excluir` (Critérios; por omissão Vitor Moreira).
+
+## Projetos (`js/modules/projetos.js`, dez. 2026)
+
+Todos os PDCA de projeto no mesmo sítio, em vez de um Excel por projeto.
+
+- **Setor** `projetos` (cor `--c-proj`), ferramenta `#projetos`. A página de cada projeto é `#projeto-<id>` (`App.registerPrefix`). O setor declara `pref:['projeto-']`, por isso `sectorOf` marca o setor também nessas páginas.
+- **Coleções:**
+  - `proj`: um documento por projeto, com `{nome, objetivo, dono, donoUids, equipa, area, estado, fase:'P'|'D'|'C'|'A', inicio, fim, pasta, notas:{P,D,C,A}, docs:[{titulo, tipo, fase, url, em, por}]}`.
+  - `proj_acoes`: uma ação por documento, com `{proj, fase, acao, responsavel, respUids, inicio, fim, estado:'Por fazer'|'Em curso'|'Feita', feitaEm, obs}`.
+  - Ambas seguem a regra geral do `firestore.rules`: escreve quem escreve; elimina o master ou o gestor.
+- **Ficheiros:** o FLOW não guarda ficheiros, porque o site é público. Ficam na pasta do projeto (SharePoint/OneDrive) e o FLOW guarda só os links.
+- **Gantt:** é HTML sem biblioteca. Tem uma linha por ação, ordenada por fase e início. A escala vai do início ao fim do projeto, alargada às datas das ações, e mostra a linha de hoje.
+- **Sino:** usa `A.alertasExtra`. Cada responsável vê as suas ações em atraso e as que acabam nos próximos 7 dias. O responsável é encontrado pelo uid ou pelo nome, com cada pessoa de "A / B" lida à parte.
+- **Email e Teams:** precisam de uma função no servidor (ver `docs/ALERTAS.md`).
+- **API:** `window.Projetos = {projetos, acoes, atrasada, FASES}`. O Painel geral usa-a.
+
+## Painel geral (`js/modules/indicadores.js`)
+
+O painel mostra um pouco de tudo:
+
+- qualidade e impressão;
+- **produção:** folhas, horas e uptime vs objetivo por máquina, a partir de `KPI.carregarAno`, no ano atual ou no último com dados;
+- **performance dos operadores:** Top 5 e operadores por nível, a partir de `Operador.avaliar`. Só aparece a quem passa `A.toolOk('kpi-perf')`;
+- **fornecedores:** `Fornecedores.rfList`;
+- **projetos:** `Projetos`.

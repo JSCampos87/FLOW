@@ -84,6 +84,7 @@ Cada setor tem uma cor própria, usada na barra fina do topo dos cartões, no í
 | Oficina Técnica | `--c-ofi` | `#6a4fa0` |
 | Indicadores | `--c-ind` | `#1d4f8f` |
 | Segurança | `--c-seg` | `#9a3412` |
+| Projetos | `--c-proj` | `#a21caf` |
 | Configuração | `--c-cfg` | `#5a6771` |
 
 Setor novo: escolher uma cor que não colida com as existentes nem com os estados, acrescentar `--c-<id>` em `:root` e nesta tabela.

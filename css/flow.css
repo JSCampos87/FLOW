@@ -810,6 +810,23 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 @media (max-width:620px){.pj-reu-g{grid-template-columns:1fr}}
 .pj-meds{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
 .pj-meds .pill{cursor:pointer;border:0;font:inherit;font-size:12px}
+/* projetos: vista em tabela (como o PDCA em Excel) */
+.pj-tab-w{overflow-x:auto}
+.pj-tab{width:100%;border-collapse:collapse;font-size:13px;min-width:1050px}
+.pj-tab th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:6px;border-bottom:2px solid var(--line);white-space:nowrap}
+.pj-tab td{padding:4px;border-bottom:1px solid var(--line);vertical-align:top}
+.pj-tab td.n{color:var(--muted);font:600 12px var(--f-mono);text-align:center;width:34px;padding-top:10px}
+.pj-tab textarea,.pj-tab input,.pj-tab select{width:100%;border:1px solid transparent;background:transparent;border-radius:6px;padding:5px 6px;font:inherit;color:inherit;resize:vertical;min-width:0}
+.pj-tab textarea:hover,.pj-tab input:hover,.pj-tab select:hover{border-color:var(--line);background:var(--surface)}
+.pj-tab textarea:focus,.pj-tab input:focus,.pj-tab select:focus{border-color:var(--c-proj);background:var(--surface);outline:none}
+.pj-tab td:nth-child(3){min-width:260px}.pj-tab td:nth-child(8){min-width:200px}
+.pj-tab td:nth-child(4){width:170px}.pj-tab td:nth-child(5),.pj-tab td:nth-child(6){width:135px}.pj-tab td:nth-child(7){width:110px}.pj-tab td:nth-child(2){width:145px}
+.pj-tab tr.late td{background:var(--bad-soft)}
+.pj-tab tr.done td:nth-child(3){color:var(--muted)}
+.pj-tab .pj-fsel{background:var(--f);color:#fff;font-weight:700;border:0}
+.pj-tab .pj-fsel option{background:var(--surface);color:var(--fg)}
+.pj-tab tr.pj-nova td{background:var(--surface-2);border-bottom:0}
+.pj-tab tr.pj-nova textarea,.pj-tab tr.pj-nova input,.pj-tab tr.pj-nova select:not(.pj-fsel){border-color:var(--line);background:var(--surface)}
 /* Performance do operador: as contas dos pontos, passo a passo */
 .pc .pc-l{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 0;border-top:1px solid var(--line)}
 .pc .pc-l:first-of-type{border-top:0}

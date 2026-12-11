@@ -173,6 +173,7 @@ var G={
        ['list','Tipo e horas','Hora extra, Limpeza ou Avaria; 8, 4, 3, 2, 1 h ou outro valor.'],
        ['people','Pessoas','Escolha os setores da sua equipa (ficam lembrados) e toque nas pessoas. As que regista mais aparecem primeiro. Quem já tem horas nesse dia fica assinalado.'],
        ['check','Registar','Um toque grava todas as pessoas escolhidas. Em baixo vê os últimos 14 dias: ✎ altera, ✕ apaga.'],
+       ['chart','Indicadores','“Indicadores”: onde atuar para reduzir. Quem faz mais horas, setores, mês, dia da semana, fim de semana, horas para substituir ausências, causas escritas nas observações e quem está perto do limite anual.'],
        ['excel','Resumo','“Resumo do mês”: horas por pessoa e por setor; exporta para Excel no formato da folha BD.']],
     d:'Só os supervisores escolhidos pelo master veem e registam horas extra.'},
   maquinas:{s:'Consultar as máquinas',

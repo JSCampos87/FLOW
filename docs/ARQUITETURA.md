@@ -248,6 +248,7 @@ Registo rápido das horas extra (HE, HE_LE limpeza, HE_RA avaria), a substituir 
 
 - **Coleção** `hext`: um documento por pessoa e dia `{data, nome, opId, setor, motivo, horas, subst, obs, por, porNome}`. Não está em `COLS`: o módulo subscreve-a quando o ecrã abre (dados de pessoas, só para quem acede).
 - **Acesso:** master e `flow_config/horasextra.uids` (escolhidos no separador Configuração do ecrã; à partida Carlos Oliveira, Valério Pinto, Janete Gomes, Mónica Asensi e Jorge Guedes). Regra `hext()` em `firestore.rules`; `flow_config/horasextra` só o master grava.
+- **Indicadores** (`calc`, exposto em `window.HorasExtra`): total vs mesmo período do ano anterior, média semanal, concentração (top 10), por setor (h/pessoa), por mês e tipo, últimas 12 semanas, dia da semana, fim de semana, horas para substituir ausências, causas (observações) e pessoas perto do limite anual (`flow_config/horasextra.limiteAno`, 150 h por omissão).
 - **Exportar:** Excel no formato da folha BD. **Importar:** histórico da folha BD (só linhas HE…, ids fixos).
 
 ## Máquinas (`#maquinas`, em `js/modules/config.js`)

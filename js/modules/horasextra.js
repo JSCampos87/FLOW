@@ -101,12 +101,71 @@ function resumo(){
       rows.map(function(p){ return '<tr><td>'+esc(p.n)+'</td><td>'+esc(p.s)+'</td><td class="n">'+p.d+'</td><td class="n"><b>'+fmt(p.h,1)+'</b></td></tr>' }).join('')+'</tbody></table>' : '<div class="empty small">Sem registos.</div>')+'</div>'+
     '<div class="panel"><h2>Por setor</h2>'+Charts.hbars({rows:Object.keys(St).sort(function(a,b){ return St[b]-St[a] }).map(function(s){ return {l:s, v:St[s], c:C} }), unit:'h', dec:1, empty:'Sem registos.'})+'</div></div>';
 }
+/* ---------- indicadores (para reduzir as horas extra) ----------
+   calc(): números do ano até hoje (ou do ano inteiro, se já passou). Limite anual por pessoa: flow_config/horasextra.limiteAno (150 h por omissão:
+   art. 228.º do Código do Trabalho para médias e grandes empresas; confirmar com os RH se a convenção coletiva tem outro valor). */
+var MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'], SEMANA=['seg','ter','qua','qui','sex','sáb','dom'];
+function limite(){ return +cfg().limiteAno||150 }
+function calc(R, ano, lim, hojeS){
+  var L=R.filter(function(r){ return String(r.data).slice(0,4)===ano && +r.horas>0 }), h=function(r){ return +r.horas||0 }, soma=function(X){ return X.reduce(function(s,r){ return s+h(r) },0) };
+  var tot=soma(L), P={}, St={}, M=MESES.map(function(){ return {} }), W=[0,0,0,0,0,0,0], Sb={}, Ob={}, sub=0;
+  L.forEach(function(r){ var k=canonOp(r.nome), x=h(r), d=new Date(Date.parse(r.data+'T12:00')), m=+String(r.data).slice(5,7)-1, s=r.setor||'–';
+    var p=P[k]=P[k]||{n:k, s:s, h:0, d:0}; p.h+=x; p.d++;
+    var t=St[s]=St[s]||{s:s, h:0, p:{}}; t.h+=x; t.p[k]=1;
+    M[m][r.motivo]=(M[m][r.motivo]||0)+x; W[(d.getDay()+6)%7]+=x;
+    if(r.subst){ sub+=x; var q=canonOp(r.subst); Sb[q]=(Sb[q]||0)+x }
+    var o=String(r.obs||'').trim().replace(/\s+/g,' '); if(o){ var ko=o.toLowerCase(); (Ob[ko]=Ob[ko]||{t:o, h:0}).h+=x } });
+  var pes=Object.keys(P).map(function(k){ return P[k] }).sort(function(a,b){ return b.h-a.h }), set=Object.keys(St).map(function(k){ var t=St[k]; t.np=Object.keys(t.p).length; return t }).sort(function(a,b){ return b.h-a.h });
+  var top10=pes.slice(0,10).reduce(function(s,p){ return s+p.h },0), fds=W[5]+W[6];
+  /* mesmo período do ano anterior, para comparar */
+  var ant=String(+ano-1), corte=hojeS.slice(0,4)===ano? hojeS.slice(5) : '12-31', La=R.filter(function(r){ return String(r.data).slice(0,4)===ant && String(r.data).slice(5)<=corte }), totA=soma(La);
+  /* últimas 12 semanas (até hoje, ou até ao fim do ano escolhido) */
+  var fim=hojeS.slice(0,4)===ano? hojeS : ano+'-12-31', seg0=segunda(fim), sem=[];
+  for(var i=11;i>=0;i--){ var a=new Date(Date.parse(seg0+'T12:00')); a.setDate(a.getDate()-7*i); var ai=iso(a), b=new Date(a); b.setDate(b.getDate()+6); var bi=iso(b);
+    sem.push({l:fdate(ai).slice(0,5), v:soma(R.filter(function(r){ return r.data>=ai && r.data<=bi }))}) }
+  var mesesDec=hojeS.slice(0,4)===ano? +hojeS.slice(5,7) - 1 + (+hojeS.slice(8,10))/31 : 12;
+  return {ano:ano, Ob:Object.keys(Ob).map(function(k){ return Ob[k] }).sort(function(a,b){ return b.h-a.h }), L:L, tot:tot, pes:pes, set:set, M:M, W:W, sub:sub, Sb:Sb, top10:top10, fds:fds, totA:totA, ant:ant, sem:sem, lim:lim,
+    proj:pes.map(function(p){ return {n:p.n, s:p.s, h:p.h, prev:mesesDec>0? p.h/mesesDec*12 : p.h} }).filter(function(p){ return p.h>=lim*0.8 || (hojeS.slice(0,4)===ano && p.prev>=lim) }), mesesDec:mesesDec} }
+function indicadores(){
+  var anos=Array.from(new Set(regs().map(function(r){ return String(r.data).slice(0,4) }).concat([hoje().slice(0,4)]))).sort().reverse(), ano=F.ano||hoje().slice(0,4);
+  var K=calc(regs(), ano, limite(), hoje()), pc=function(a,b){ return b? Math.round(a/b*100)+'%' : '–' };
+  var filt='<div class="filters"><select id="hxAno">'+anos.map(function(a){ return '<option'+(a===ano?' selected':'')+'>'+a+'</option>' }).join('')+'</select><span class="small muted">'+(ano===hoje().slice(0,4)? 'Do início do ano até hoje' : 'Ano completo')+'</span></div>';
+  if(!K.L.length) return filt+'<div class="panel empty">Sem horas extra registadas em '+ano+'. '+(master()? 'Importe o histórico em Configuração › Importar do Excel.' : '')+'</div>';
+  var semanas=Math.max(1, K.mesesDec*4.345), var_=K.totA? (K.tot-K.totA)/K.totA : null;
+  /* leituras automáticas: onde está o peso das horas extra */
+  var dicas=[];
+  if(K.pes.length>=10) dicas.push('<b>'+pc(K.top10,K.tot)+'</b> das horas estão em <b>10 pessoas</b> ('+K.pes.length+' fizeram horas extra). Rever a carga destas pessoas reduz mais depressa.');
+  if(K.set[0]) dicas.push('O setor <b>'+esc(K.set[0].s)+'</b> tem <b>'+pc(K.set[0].h,K.tot)+'</b> das horas'+(K.set[1]? '; com '+esc(K.set[1].s)+' chega a <b>'+pc(K.set[0].h+K.set[1].h,K.tot)+'</b>' : '')+'.');
+  if(K.sub) dicas.push('<b>'+pc(K.sub,K.tot)+'</b> das horas são para <b>substituir quem faltou</b>: reduzir ausências ou ter polivalência baixa as horas extra.');
+  if(K.fds) dicas.push('<b>'+pc(K.fds,K.tot)+'</b> das horas são ao <b>fim de semana</b>, as mais caras.');
+  if(K.proj.length) dicas.push('<b>'+K.proj.length+' pessoa'+(K.proj.length>1?'s':'')+'</b> perto ou acima do limite de <b>'+K.lim+' h/ano</b> (ou a caminho, ao ritmo atual).');
+  var tipos=TIPOS.map(function(t){ return {name:t[1], vals:K.M.map(function(m){ return m[t[0]]||0 })} }).filter(function(s){ return s.vals.some(Boolean) });
+  return filt+A.kpis([{v:fmt(K.tot,0)+' h', l:'Horas extra '+ano, s:K.totA? (var_>0?'+':'')+Math.round(var_*100)+'% vs mesmo período de '+K.ant : '', cls:var_>0.05?'bad':var_!=null&&var_<-0.05?'ok':''},
+      {v:fmt(K.tot/semanas,0)+' h', l:'Por semana (média)'},{v:K.pes.length, l:'Pessoas com horas extra', s:fmt(K.tot/K.pes.length,1)+' h por pessoa'},
+      {v:pc(K.top10,K.tot), l:'Nas 10 pessoas com mais horas'},{v:pc(K.sub,K.tot), l:'Para substituir ausências'},{v:pc(K.fds,K.tot), l:'Ao fim de semana'},{v:K.proj.length, l:'Perto do limite ('+K.lim+' h/ano)', cls:K.proj.length?'warn':''}])+
+    '<div class="panel" style="margin-bottom:14px"><h2>Onde atuar</h2><ul class="hx-dicas">'+dicas.map(function(d){ return '<li>'+d+'</li>' }).join('')+'</ul></div>'+
+    '<div class="grid2"><div class="panel"><h2>Por mês e tipo</h2>'+Charts.bars({cats:MESES, series:tipos, unit:'h', dec:0, stacked:true})+'</div>'+
+      '<div class="panel"><h2>Últimas 12 semanas</h2>'+Charts.bars({cats:K.sem.map(function(s){ return s.l }), series:[{name:'Horas extra', color:C, vals:K.sem.map(function(s){ return s.v })}], unit:'h', dec:0})+'</div></div>'+
+    '<div class="grid2" style="margin-top:14px"><div class="panel"><h2>Quem faz mais horas</h2><p class="small muted" style="margin:2px 0 8px">Top 15 em '+ano+'. Vermelho = acima do limite anual; laranja = acima de 80%.</p>'+
+        Charts.hbars({rows:K.pes.slice(0,15).map(function(p){ return {l:p.n, v:p.h, s:'('+esc(p.s)+' · '+p.d+' dias)', c:p.h>=K.lim? 'var(--st-crit)' : p.h>=K.lim*0.8? 'var(--st-warn)' : C} }), unit:'h', dec:0})+'</div>'+
+      '<div class="panel"><h2>Por setor</h2><table class="t"><thead><tr><th>Setor</th><th class="n">Horas</th><th class="n">%</th><th class="n">Pessoas</th><th class="n">h/pessoa</th></tr></thead><tbody>'+
+        K.set.map(function(s){ return '<tr><td><b>'+esc(s.s)+'</b></td><td class="n">'+fmt(s.h,0)+'</td><td class="n">'+pc(s.h,K.tot)+'</td><td class="n">'+s.np+'</td><td class="n">'+fmt(s.h/s.np,1)+'</td></tr>' }).join('')+'</tbody></table></div></div>'+
+    '<div class="grid2" style="margin-top:14px"><div class="panel"><h2>Por dia da semana</h2>'+Charts.bars({cats:SEMANA, series:[{name:'Horas extra', color:C, vals:K.W}], unit:'h', dec:0})+'</div>'+
+      '<div class="panel"><h2>Ausências que mais geram horas extra</h2><p class="small muted" style="margin:2px 0 8px">Horas extra feitas a substituir cada pessoa (coluna “Substituição”).</p>'+
+        Charts.hbars({rows:Object.keys(K.Sb).sort(function(a,b){ return K.Sb[b]-K.Sb[a] }).slice(0,10).map(function(n){ return {l:n, v:K.Sb[n], c:'var(--st-warn)'} }), unit:'h', dec:0, empty:'Sem substituições registadas.'})+'</div></div>'+
+    '<div class="panel" style="margin-top:14px"><h2>Causas (observações)</h2><p class="small muted" style="margin:2px 0 8px">Horas extra por texto das observações (ex.: resposta a avaria, redução de capacidade, cliente). Escrever sempre a causa ajuda a reduzir.'+
+      (K.Ob.length? ' Sem observação: <b>'+pc(K.tot-K.Ob.reduce(function(s,o){ return s+o.h },0),K.tot)+'</b> das horas.' : '')+'</p>'+
+      Charts.hbars({rows:K.Ob.slice(0,12).map(function(o){ return {l:o.t, v:o.h, c:C} }), unit:'h', dec:0, empty:'Sem observações escritas.'})+'</div>'+
+    (K.proj.length? '<div class="panel" style="margin-top:14px"><h2>Perto do limite anual ('+K.lim+' h)</h2><table class="t"><thead><tr><th>Pessoa</th><th>Setor</th><th class="n">Horas '+ano+'</th><th class="n">% do limite</th>'+(ano===hoje().slice(0,4)?'<th class="n">Ao ritmo atual, no fim do ano</th>':'')+'</tr></thead><tbody>'+
+      K.proj.map(function(p){ return '<tr><td>'+esc(p.n)+'</td><td>'+esc(p.s)+'</td><td class="n"><b>'+fmt(p.h,0)+'</b></td><td class="n" style="color:'+(p.h>=K.lim?'var(--bad)':'var(--warn)')+'">'+pc(p.h,K.lim)+'</td>'+(ano===hoje().slice(0,4)?'<td class="n">'+fmt(p.prev,0)+' h</td>':'')+'</tr>' }).join('')+'</tbody></table></div>' : '');
+}
 function config(){
   if(!master()) return '';
   var U=users().slice().sort(function(a,b){ return String(a.nome||a.email).localeCompare(String(b.nome||b.email)) }), cur=uidsAcesso(), c=cfg();
   return '<div class="panel"><h2>Quem regista horas extra</h2><p class="small muted" style="margin:2px 0 8px">Só estas pessoas (e o master) veem e registam horas extra. '+(c.uids? '' : '<b style="color:var(--warn)">Ainda por gravar:</b> enquanto não gravar, a base de dados só deixa o master registar.')+'</p>'+
     '<div class="hx-row">'+U.map(function(u){ return chip(cur.indexOf(u.id)>=0, 'data-u="'+esc(u.id)+'"', esc(u.nome||u.email)) }).join('')+'</div>'+
-    '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="hxCfg">Gravar quem regista</button><button class="btn" id="hxImp">Importar do Excel (folha BD)</button></div></div>';
+    '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="hxCfg">Gravar quem regista</button><button class="btn" id="hxImp">Importar do Excel (folha BD)</button></div>'+
+    '<label class="fld" style="max-width:340px;margin-top:12px">Limite anual de horas extra por pessoa<input id="hxLim" type="text" inputmode="decimal" value="'+limite()+'"><small>150 h é o limite do art. 228.º do Código do Trabalho para médias e grandes empresas; confirme com os RH se a convenção coletiva tem outro.</small></label></div>';
 }
 A.register('horas-extra',{
   html:function(){
@@ -114,9 +173,9 @@ A.register('horas-extra',{
     ligar();
     var t=A.tab('hx','reg');
     var corpo=ERRO? '<div class="panel empty">Sem acesso aos registos de horas extra. '+(master()? 'Grave “Quem regista” no separador Configuração e publique o firestore.rules.' : 'Peça ao master para o incluir em “Quem regista”.')+'</div>'
-      : t==='res'? resumo() : t==='cfg'? config() : '<div class="hx-grid">'+registar()+recentes()+'</div>';
+      : t==='res'? resumo() : t==='ind'? indicadores() : t==='cfg'? config() : '<div class="hx-grid">'+registar()+recentes()+'</div>';
     return A.head({c:C, mod:MOD, title:'Horas extra', p:'Registo rápido das horas extra das equipas: dia, tipo, horas, tocar nas pessoas e registar.'})+
-      A.tabs('hx',[['reg','Registar'],['res','Resumo do mês']].concat(master()? [['cfg','Configuração']] : []), t)+corpo;
+      A.tabs('hx',[['reg','Registar'],['ind','Indicadores'],['res','Resumo do mês']].concat(master()? [['cfg','Configuração']] : []), t)+corpo;
   },
   bind:function(r){ if(!acesso()) return;
     var re=function(){ A.render() };
@@ -145,6 +204,8 @@ A.register('horas-extra',{
       A.openForm({title:'Horas extra · '+x.nome, values:x, fields:[{k:'data',l:'Dia',t:'date',req:1},{k:'motivo',l:'Tipo',t:'select',o:TIPOS,req:1},{k:'horas',l:'Horas',t:'number',req:1},{k:'setor',l:'Setor'},{k:'subst',l:'Substitui'},{k:'obs',l:'Observações',full:1}],
         validate:function(v){ if(!(v.horas>0 && v.horas<=16)) return 'Horas entre 0,25 e 16.' },
         submit:function(v){ return A.put('hext', x.id, Object.assign({}, A.clean(x), v)) } }) } });
+    if($('hxAno')) $('hxAno').onchange=function(){ F.ano=this.value; re() };
+    if($('hxLim')) $('hxLim').onchange=function(){ var v=parseFloat(String(this.value).replace(',','.')); if(!(v>0)) return; A.put('config','horasextra', Object.assign({}, A.clean(cfg()), {limiteAno:v})).then(function(){ A.toast('Limite gravado.') }).catch(function(){ A.toast('Não foi possível gravar.') }) };
     if($('hxMes')) $('hxMes').onchange=function(){ F.mes=this.value; re() };
     if($('hxXls')) $('hxXls').onclick=function(){ exportar(F.mes||hoje().slice(0,7)) };
     if($('hxXlsA')) $('hxXlsA').onclick=function(){ exportar((F.mes||hoje()).slice(0,4)) };
@@ -182,4 +243,5 @@ function importar(){
         A.closeModal(); A.toast(L.length+' registos importados.') }catch(e){ $('hiE').textContent='Parou em '+n+' de '+L.length+' (sem permissão ou sem ligação).'; b.disabled=false } };
   });
 }
+window.HorasExtra={calc:calc};
 })();

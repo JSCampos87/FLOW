@@ -876,3 +876,4 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 .hx-r .hx-o{order:9;width:100%;margin-top:-2px}
 .hx-l span{text-transform:none;letter-spacing:0;font-weight:400}
 .hx-r .btn{padding:2px 8px}
+.hx-dicas{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14.5px}

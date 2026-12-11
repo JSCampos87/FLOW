@@ -221,6 +221,11 @@ Todos os PDCA de projeto no mesmo sítio, em vez de um Excel por projeto.
   - `proj`: um documento por projeto, com `{nome, objetivo, dono, donoUids, equipa, area, estado, fase:'P'|'D'|'C'|'A', inicio, fim, pasta, notas:{P,D,C,A}, docs:[{titulo, tipo, fase, url, em, por}]}`.
   - `proj_acoes`: uma ação por documento, com `{proj, fase, acao, responsavel, respUids, inicio, fim, estado:'Por fazer'|'Em curso'|'Feita', feitaEm, obs}`.
   - Ambas seguem a regra geral do `firestore.rules`: escreve quem escreve; elimina o master ou o gestor.
+- **Importar PDCA existentes** (`importarForm` / `lerFolha`):
+  - Lê um ou vários Excel. Em cada folha procura a linha de cabeçalhos com a coluna da ação e mapeia as colunas pelas expressões de `CAB`.
+  - Lê também os campos escritos por cima da tabela ("Projeto:", "Objetivo:", "Responsável:").
+  - O projeto de cada ação vem da coluna "Projeto", do campo "Projeto:" ou do nome do ficheiro.
+  - Os ids são fixos (`imp_<ficheiro>_<folha>_<linha>`, `pj_<nome>`). Ao importar de novo, o que foi alterado no FLOW fica como está (`editado:true`, posto pelos formulários e pelo ✓).
 - **Ficheiros:** o FLOW não guarda ficheiros, porque o site é público. Ficam na pasta do projeto (SharePoint/OneDrive) e o FLOW guarda só os links.
 - **Gantt:** é HTML sem biblioteca. Tem uma linha por ação, ordenada por fase e início. A escala vai do início ao fim do projeto, alargada às datas das ações, e mostra a linha de hoje.
 - **Sino:** usa `A.alertasExtra`. Cada responsável vê as suas ações em atraso e as que acabam nos próximos 7 dias. O responsável é encontrado pelo uid ou pelo nome, com cada pessoa de "A / B" lida à parte.

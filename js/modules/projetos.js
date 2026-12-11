@@ -49,7 +49,7 @@ function projForm(p){
     after:datalist,
     validate:function(v){ if(v.pasta && !urlOk(v.pasta)) return 'O link da pasta tem de começar por https://'; if(v.fim && v.inicio && v.fim<v.inicio) return 'O fim não pode ser antes do início.' },
     del: edit && (S.admin || S.nivel==='master' || S.nivel==='gestor')? function(){ return A.del('proj', x.id).then(function(){ location.hash='#projetos' }) } : null,
-    submit:function(v){ var o=Object.assign({}, A.clean(x), v, {donoUids:uidsDe(v.dono)});
+    submit:function(v){ var o=Object.assign({}, A.clean(x), v, {donoUids:uidsDe(v.dono), editado:true});
       return edit? A.put('proj', x.id, o) : A.add('proj', Object.assign(o, {notas:{}, docs:[]})).then(function(id){ if(id) location.hash=link(id) }) } });
 }
 function acaoForm(pid, a, fase){
@@ -62,7 +62,7 @@ function acaoForm(pid, a, fase){
     after:datalist,
     validate:function(v){ if(v.fim<v.inicio) return 'O prazo não pode ser antes do início.' },
     del: edit? function(){ return A.del('proj_acoes', x.id) } : null,
-    submit:function(v){ var o=Object.assign({}, A.clean(x), v, {proj:pid, respUids:uidsDe(v.responsavel)});
+    submit:function(v){ var o=Object.assign({}, A.clean(x), v, {proj:pid, respUids:uidsDe(v.responsavel), editado:true});
       if(v.estado==='Feita' && x.estado!=='Feita') o.feitaEm=A.today(); if(v.estado!=='Feita') delete o.feitaEm;
       return edit? A.put('proj_acoes', x.id, o) : A.add('proj_acoes', o) } });
 }
@@ -105,6 +105,73 @@ function gantt(p, L){
       '<div class="pj-gt">'+lh+'<i class="'+(atrasada(a)?'late':'')+(aberta(a)?'':' done')+'" style="left:'+l.toFixed(2)+'%;width:'+w.toFixed(2)+'%;background:'+COR[a.fase]+'" title="'+esc(a.acao+' · '+fdate(s)+' → '+fdate(e)+' · '+(a.estado||''))+'"></i></div></div>' }).join('')+'</div>';
 }
 
+/* ---------- importar PDCA existentes (Excel) ----------
+   Um ou vários ficheiros. Em cada folha procura a linha de cabeçalhos com a coluna da ação (Ação, Acción, Action, Tarefa, Medida…)
+   e lê responsável, início, prazo, estado, fase e observações. Projeto de cada ação: a coluna "Projeto", se existir; senão o campo
+   "Projeto:" escrito por cima da tabela; senão o nome do ficheiro (ou ficheiro · folha, quando há várias folhas com ações).
+   Os ids são fixos (ficheiro + folha + linha): importar de novo atualiza, mas o que foi alterado no FLOW (editado) fica como está. */
+function xdata(v){ if(v instanceof Date) return isNaN(v)? '' : v.getFullYear()+'-'+('0'+(v.getMonth()+1)).slice(-2)+'-'+('0'+v.getDate()).slice(-2);   /* data local: toISOString recuava um dia no horário de verão */ if(typeof v==='number' && v>20000 && v<80000) return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10);
+  var t=String(v||'').trim(), m=/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(t); if(m) return (m[3].length===2?'20'+m[3]:m[3])+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2); m=/^(\d{4})-(\d{2})-(\d{2})/.exec(t); return m? m[0] : '' }
+var CAB={acao:/^(acao|acoes|accion|acciones|action|actions|tarefa|tarefas|medida|medidas|atividade|actividad|o que|what)/, resp:/^(responsavel|responsaveis|responsable|resp|owner|quem|who|lider)/,
+  ini:/^(data (de )?inicio|inicio|fecha inicio|start|data abertura|abertura)/, fim:/^(prazo|data (de )?fim|fim|data limite|fecha (tope|fin|limite)|deadline|due|quando|when|data prevista|previsto)/,
+  est:/^(estado|status|situacao|estado da acao|concluido|realizado|feito)/, pct:/^(%|percent|avanco|progresso|realizacao|% realiz)/, fase:/^(fase|etapa|pdca|phase|step)/,
+  proj:/^(projeto|projecto|proyecto|project|nome do projeto)$/, obs:/^(obs|observ|comentario|notas|notes|evidencia)/, feita:/^(data (de )?(conclusao|fecho|realizacao)|fecha (cierre|realiz)|closed)/};
+function nCab(x){ return String(x==null?'':x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9% ]+/g,' ').replace(/\s+/g,' ').trim() }
+function faseDe(v){ var t=nCab(v); if(!t) return ''; if(/^p\b|plan/.test(t)) return 'P'; if(/^d\b|^do\b|exec|implement|fazer|hacer/.test(t)) return 'D'; if(/^c\b|check|verif|control|compro/.test(t)) return 'C'; if(/^a\b|^act|agir|actuar|normaliz|padron|estandar/.test(t)) return 'A'; return '' }
+function estadoDe(v, pct, feita){ var t=nCab(v), n=typeof pct==='number'? (pct<=1? pct*100 : pct) : parseFloat(String(pct||'').replace(',','.'));
+  if(/feit|realiz|conclu|fechad|cerrad|termin|done|closed|complet|^ok$|^sim$|^si$|^x$/.test(t) || n>=100 || feita) return 'Feita';
+  if(/curso|andamento|inici|progress|parcial|ongoing|proceso/.test(t) || n>0) return 'Em curso'; return 'Por fazer' }
+function lerFolha(aoa){ var h=-1, c={};
+  for(var i=0;i<Math.min(60,aoa.length);i++){ var n=(aoa[i]||[]).map(nCab); if(n.some(function(x){ return CAB.acao.test(x) }) && n.filter(Boolean).length>=2){ h=i; n.forEach(function(x,j){ if(x && c[x]==null) c[x]=j }); break } }
+  if(h<0) return null;
+  var col=function(re){ var k=Object.keys(c).filter(function(x){ return re.test(x) })[0]; return k==null? -1 : c[k] }, K={}; Object.keys(CAB).forEach(function(k){ K[k]=col(CAB[k]) });
+  /* campos escritos por cima da tabela: "Projeto: …", "Objetivo: …", "Responsável: …" (no mesmo campo ou na célula ao lado) */
+  var topo={}; for(var r=0;r<h;r++) (aoa[r]||[]).forEach(function(v, j){ var t=String(v||''), m=/^\s*([^:]{3,30}):\s*(.*)$/.exec(t), k=nCab(m? m[1] : t), val=m && m[2].trim()? m[2].trim() : String((aoa[r]||[])[j+1]||'').trim(); if(!val) return;
+    if(/^(projeto|projecto|proyecto|project|nome do projeto|titulo)$/.test(k) && !topo.nome) topo.nome=val; else if(/^(objetivo|objectivo|objective|meta)$/.test(k) && !topo.objetivo) topo.objetivo=val;
+    else if(/^(responsavel|lider|lider do projeto|owner|dono)/.test(k) && !topo.dono) topo.dono=val; else if(/^(equipa|equipo|team)$/.test(k) && !topo.equipa) topo.equipa=val; else if(/^(area|setor|seccao)$/.test(k) && !topo.area) topo.area=val });
+  var g=function(a,k){ return K[k]<0? '' : a[K[k]] }, s=function(a,k){ var v=g(a,k); return String(v==null?'':v).replace(/\s+/g,' ').trim() }, L=[];
+  for(var r2=h+1;r2<aoa.length;r2++){ var a=aoa[r2]||[], ac=s(a,'acao'); if(!ac || ac.length<3) continue; var fd=xdata(g(a,'feita'));
+    L.push({linha:r2+1, acao:ac, responsavel:s(a,'resp'), inicio:xdata(g(a,'ini')), fim:xdata(g(a,'fim')), estado:estadoDe(g(a,'est'), g(a,'pct'), fd), fase:faseDe(g(a,'fase')), proj:s(a,'proj'), obs:s(a,'obs'), feitaEm:fd}) }
+  return {L:L, topo:topo, cols:Object.keys(K).filter(function(k){ return K[k]>=0 })} }
+function importarForm(){
+  var G=null;
+  A.showModal('<h2>Importar PDCA existentes</h2><p class="muted" style="margin:0">Escolha um ou vários Excel de PDCA. Em cada folha procuro a tabela de ações (coluna Ação / Acción / Tarefa / Medida) e leio responsável, início, prazo, estado, fase e observações. Cada ficheiro passa a um projeto, ou vários se houver uma coluna “Projeto”. Pode importar de novo: as ações alteradas no FLOW ficam como estão.</p>'+
+    '<label class="fld">Ficheiros Excel<input type="file" id="pmF" accept=".xlsx,.xls,.xlsm,.csv" multiple></label><div id="pmL" class="small"></div>'+
+    '<div class="foot"><span class="err" id="pmE"></span><button class="btn" id="pmX">Fechar</button><button class="btn primary" id="pmOk" disabled>Importar</button></div>',
+  function(){ $('pmX').onclick=A.closeModal;
+    $('pmF').onchange=async function(e){ var fs=[].slice.call(e.target.files||[]); if(!fs.length) return; $('pmL').textContent='A ler…'; G={};
+      try{ await A.loadX() }catch(err){ $('pmL').textContent='Não foi possível carregar o leitor de Excel.'; return }
+      for(var i=0;i<fs.length;i++){ var f=fs[i], base=f.name.replace(/\.[^.]+$/,''), wb;
+        try{ wb=XLSX.read(await f.arrayBuffer(),{type:'array', cellDates:true}) }catch(err){ G['erro|'+f.name]={erro:'Não foi possível ler '+f.name}; continue }
+        var folhas=wb.SheetNames.map(function(n){ return {n:n, x:lerFolha(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''}))} }).filter(function(y){ return y.x && y.x.L.length });
+        if(!folhas.length){ G['erro|'+f.name]={erro:f.name+': não encontrei uma tabela com a coluna da ação.'}; continue }
+        folhas.forEach(function(y){ y.x.L.forEach(function(a){ var nome=a.proj || y.x.topo.nome || (folhas.length>1? base+' · '+y.n : base), k=A.norm(nome);
+          var gr=G[k]=G[k]||{nome:nome, topo:{}, L:[], fontes:{}}; Object.keys(y.x.topo).forEach(function(t){ if(!gr.topo[t]) gr.topo[t]=y.x.topo[t] }); gr.fontes[f.name+' · '+y.n]=1;
+          a.id=A.idKey('imp_'+A.norm(base)+'_'+A.norm(y.n)+'_'+a.linha); gr.L.push(a) }) }) }
+      var grupos=Object.keys(G).filter(function(k){ return !G[k].erro }), erros=Object.keys(G).filter(function(k){ return G[k].erro }).map(function(k){ return G[k].erro });
+      var ops=projetos().slice().sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome)) });
+      $('pmL').innerHTML=(grupos.length? '<table class="t"><thead><tr><th>Projeto</th><th class="n">Ações</th><th>Importar para</th></tr></thead><tbody>'+grupos.map(function(k){ var gr=G[k], ab=gr.L.filter(function(a){ return a.estado!=='Feita' }).length,
+          ex=ops.filter(function(p){ return A.norm(p.nome)===k })[0];
+          return '<tr><td><input data-pmn="'+esc(k)+'" value="'+esc(gr.nome)+'" style="width:100%"><div class="small muted">'+esc(Object.keys(gr.fontes).join(', '))+'</div></td><td class="n">'+gr.L.length+'<div class="small muted">'+ab+' em aberto</div></td>'+
+            '<td><select data-pmp="'+esc(k)+'"><option value="">Novo projeto</option>'+ops.map(function(p){ return '<option value="'+esc(p.id)+'"'+(ex&&ex.id===p.id?' selected':'')+'>'+esc(p.nome)+'</option>' }).join('')+'<option value="-">Não importar</option></select></td></tr>' }).join('')+'</tbody></table>' : '')+
+        (erros.length? '<p style="color:var(--bad)">'+erros.map(esc).join('<br>')+'</p>' : '')+
+        (grupos.length? '<p class="muted">Sem coluna “Fase”, as ações entram em D · Executar. Mude depois a fase de cada ação ou do projeto em “Editar”.</p>' : '');
+      $('pmOk').disabled=!grupos.length };
+    $('pmOk').onclick=async function(){ var b=this; b.disabled=true; var nP=0, nA=0, nS=0;
+      try{ for(var k in G){ var gr=G[k]; if(gr.erro) continue; var sel=document.querySelector('[data-pmp="'+CSS.escape(k)+'"]'), dest=sel? sel.value : ''; if(dest==='-') continue;
+          var nome=(document.querySelector('[data-pmn="'+CSS.escape(k)+'"]')||{}).value||gr.nome, pid=dest, L=gr.L;
+          var dI=L.map(function(a){ return a.inicio }).filter(Boolean).sort(), dF=L.map(function(a){ return a.fim }).filter(Boolean).sort(), fs0=L.filter(aberta), fase=fs0.length? 'PDCA'.charAt(Math.min.apply(null, fs0.map(function(a){ return 'PDCA'.indexOf(a.fase||'D') }))) : 'A';
+          if(!pid){ pid=A.idKey('pj_'+A.norm(nome)); var ant=A.get('proj', pid);
+            var o=Object.assign({estado:'Em curso', fase:fase, inicio:dI[0]||A.today(), fim:dF[dF.length-1]||'', notas:{}, docs:[]}, gr.topo, {nome:nome}, ant? A.clean(ant) : {}, {importadoDe:Object.keys(gr.fontes), importadoEm:A.nowIso()});
+            if(!ant || !ant.editado){ o.donoUids=uidsDe(o.dono||''); await A.put('proj', pid, o); nP++ } }
+          for(var i=0;i<L.length;i+=20){ await Promise.all(L.slice(i,i+20).map(function(a){ var d=A.get('proj_acoes', a.id); if(d && d.editado){ nS++; return null } nA++;
+            var x={proj:pid, fase:a.fase||'D', acao:a.acao, responsavel:a.responsavel, respUids:uidsDe(a.responsavel), inicio:a.inicio||a.fim||'', fim:a.fim||a.inicio||'', estado:a.estado, obs:a.obs, origem:'importação', linha:a.linha, importadoEm:A.nowIso()};
+            if(a.estado==='Feita') x.feitaEm=a.feitaEm||a.fim||A.today(); return A.put('proj_acoes', a.id, x) })); $('pmE').textContent='A gravar… '+nA+' ações' } }
+        A.closeModal(); A.toast(nA+' ações importadas'+(nP? ' em '+nP+' projeto'+(nP>1?'s':'') : '')+(nS? ' ('+nS+' alteradas no FLOW ficaram como estavam)' : '')+'.') }
+      catch(err){ $('pmE').textContent=err&&err.user? err.message : 'Não foi possível gravar ('+nA+' gravadas).'; b.disabled=false } };
+  });
+}
+
 /* ---------- vista: lista de projetos ---------- */
 A.register('projetos',{
   html:function(){
@@ -116,13 +183,13 @@ A.register('projetos',{
         '<b>'+esc(p.nome)+'</b><span class="small muted">'+esc([p.dono, p.area].filter(Boolean).join(' · '))+'</span>'+barra(pr)+
         '<span class="small">'+nAc(L.length)+' · '+Math.round(pr*100)+'% feitas'+(at?' · <span class="pj-late">'+at+' atrasada'+(at>1?'s':'')+'</span>':'')+(p.fim?' · fim '+fdate(p.fim):'')+'</span></a>' }).join('');
     return A.head({c:C, mod:MOD, title:'Projetos', p:'Todos os PDCA de projeto no mesmo sítio: plano, ações, Gantt, documentos e a pasta de cada projeto.',
-        acts:escreve()? '<button class="btn primary" id="pjNovo">+ Novo projeto</button>' : ''})+
+        acts:escreve()? '<button class="btn" id="pjImp">Importar PDCA (Excel)</button><button class="btn primary" id="pjNovo">+ Novo projeto</button>' : ''})+
       A.tabs('pjEst',[['Em curso','Em curso'],['meus','Os meus'],['Concluído','Concluídos'],['todos','Todos']], est)+
       (meus.length? '<div class="panel" style="margin-bottom:14px"><h2>As minhas ações em aberto</h2>'+meus.map(function(a){ var p=A.get('proj', a.proj)||{};
         return '<a class="pj-minha" href="'+link(a.proj)+'"><span class="pill'+(atrasada(a)?' bad':' mute')+'">'+(a.fim? fdate(a.fim) : 'sem prazo')+'</span> <b>'+esc(p.nome||'Projeto')+'</b> · '+esc(a.acao)+'</a>' }).join('')+'</div>' : '')+
       (P.length? '<div class="tiles">'+tiles+'</div>' : '<div class="panel empty">Ainda não há projetos '+(est==='todos'?'':'nesta lista')+'. '+(escreve()?'Carregue em “+ Novo projeto”.':'')+'</div>');
   },
-  bind:function(r){ if($('pjNovo')) $('pjNovo').onclick=function(){ projForm(null) } }
+  bind:function(r){ if($('pjNovo')) $('pjNovo').onclick=function(){ projForm(null) }; if($('pjImp')) $('pjImp').onclick=importarForm }
 });
 
 /* ---------- vista: um projeto ---------- */
@@ -159,7 +226,7 @@ A.registerPrefix('projeto-',{
     r.querySelectorAll('[data-doc]').forEach(function(b){ b.onclick=function(){ docForm(p, +b.dataset.doc) } });
     r.querySelectorAll('[data-ac]').forEach(function(el){ var go=function(){ var a=A.get('proj_acoes', el.dataset.ac); if(a && escreve()) acaoForm(p.id, a) }; el.onclick=go; el.onkeydown=function(e){ if(e.key==='Enter') go() } });
     r.querySelectorAll('[data-feita]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var a=A.get('proj_acoes', b.dataset.feita); if(!a) return; var o=Object.assign({}, A.clean(a));
-      if(aberta(a)){ o.estado='Feita'; o.feitaEm=A.today() } else { o.estado='Em curso'; delete o.feitaEm }
+      o.editado=true; if(aberta(a)){ o.estado='Feita'; o.feitaEm=A.today() } else { o.estado='Em curso'; delete o.feitaEm }
       A.put('proj_acoes', a.id, o).catch(function(){ A.toast('Não foi possível guardar.') }) } });
   }
 });
@@ -174,5 +241,5 @@ A.alertasExtra=function(add){ if(alx0) alx0(add); if(!S.uid) return;
   if(br.length) add('warn','Projetos',br.length+' ações de projeto a seu cargo com prazo nos próximos 7 dias','#projetos','pj|br|'+br.length);
 };
 
-window.Projetos={projetos:projetos, acoes:acoes, atrasada:atrasada, FASES:FASES};
+window.Projetos={projetos:projetos, acoes:acoes, atrasada:atrasada, FASES:FASES, lerFolha:lerFolha};
 })();

@@ -242,6 +242,14 @@ Todos os PDCA de projeto no mesmo sítio, em vez de um Excel por projeto.
 - **Email e Teams:** precisam de uma função no servidor (ver `docs/ALERTAS.md`).
 - **API:** `window.Projetos = {projetos, acoes, atrasada, FASES, lerFolha, botao, ligadas, MODELOS}`. O Painel geral usa-a.
 
+## Horas extra (`#horas-extra`, `js/modules/horasextra.js`)
+
+Registo rápido das horas extra (HE, HE_LE limpeza, HE_RA avaria), a substituir a parte de horas extra do Excel "Registo Diário" (folha BD).
+
+- **Coleção** `hext`: um documento por pessoa e dia `{data, nome, opId, setor, motivo, horas, subst, obs, por, porNome}`. Não está em `COLS`: o módulo subscreve-a quando o ecrã abre (dados de pessoas, só para quem acede).
+- **Acesso:** master e `flow_config/horasextra.uids` (escolhidos no separador Configuração do ecrã; à partida Carlos Oliveira, Valério Pinto, Janete Gomes, Mónica Asensi e Jorge Guedes). Regra `hext()` em `firestore.rules`; `flow_config/horasextra` só o master grava.
+- **Exportar:** Excel no formato da folha BD. **Importar:** histórico da folha BD (só linhas HE…, ids fixos).
+
 ## Máquinas (`#maquinas`, em `js/modules/config.js`)
 
 Consulta, só de leitura, da tabela de máquinas dos dados mestre (`maqTabela`, a mesma de Configuração › Dados mestre). Está no setor Indicadores e em `ABERTAS` (`js/core.js`), por isso todos a veem. Tocar numa máquina abre a ficha; só os editores alteram, em `#dados`.

@@ -849,3 +849,30 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 .pc-tot{border-top:2px solid var(--fg)!important}
 .pc-tot .pc-n{background:var(--fg);color:var(--surface)}
 .pc-tot .pc-r{font-size:24px}
+
+/* horas extra: registo rápido por toques (dia, tipo, horas, pessoas), pensado para o telemóvel */
+.hx-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:900px){.hx-grid{grid-template-columns:minmax(0,1fr)}}
+.hx-reg{display:flex;flex-direction:column;gap:8px}
+.hx-l{font:600 13px var(--f-body);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:6px}
+.hx-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.hx-c{border:1.5px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:9px 14px;font:500 15px var(--f-body);cursor:pointer;min-height:42px;display:inline-flex;align-items:center;gap:6px}
+.hx-c:hover{border-color:var(--c-ind)}
+.hx-c.on{background:var(--c-ind);border-color:var(--c-ind);color:#fff;font-weight:600}
+.hx-date,.hx-num,.hx-q{border:1.5px solid var(--line);border-radius:999px;padding:8px 14px;font:500 15px var(--f-body);background:var(--surface);min-height:42px}
+.hx-num{width:90px}.hx-date.on,.hx-num.on{border-color:var(--c-ind);box-shadow:0 0 0 2px var(--c-ind)}
+.hx-q{width:100%;border-radius:10px}
+.hx-pp{display:flex;flex-wrap:wrap;gap:6px;max-height:340px;overflow-y:auto;padding:2px}
+.hx-ja{font-size:11px;background:var(--warn-soft);color:var(--warn);border-radius:6px;padding:1px 5px}
+.hx-c.on .hx-ja{background:var(--surface);}
+.hx-mais{align-self:flex-start;border:0;background:none;color:var(--muted);font:500 14px var(--f-body);cursor:pointer;padding:4px 0;text-decoration:underline}
+.hx-ex{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:620px){.hx-ex{grid-template-columns:1fr}}
+.hx-go{min-height:54px;font-size:17px;margin-top:8px}
+.hx-dia{margin:12px 0 4px;padding-top:8px;border-top:1px solid var(--line)}
+.hx-dia:first-of-type{border-top:0;margin-top:4px}
+.hx-r{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:5px 0;font-size:14px}
+.hx-r>span:first-child{flex:1;min-width:0}
+.hx-r .hx-o{order:9;width:100%;margin-top:-2px}
+.hx-l span{text-transform:none;letter-spacing:0;font-weight:400}
+.hx-r .btn{padding:2px 8px}

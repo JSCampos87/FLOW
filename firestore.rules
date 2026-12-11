@@ -68,11 +68,20 @@ service cloud.firestore {
     // "email" e "acessos" são lidos pela conta pendente para avisar o master de que há alguém à espera.
     match /flow_config/{id} {
       allow read: if aprovado() || (empresa() && id in ['email', 'acessos']);
-      allow write: if (id in ['acessos', 'perfis'] && master())
+      allow write: if (id in ['acessos', 'perfis', 'horasextra'] && master())
         || (id in ['relqualidade', 'qualidadeCab', 'qualidadeExport'] && cap('qualidade'))
         || (id in ['relproducao', 'kpiop'] && (cap('producao') || supKpi()))
         || (id == 'seguranca' && cap('seguranca'))
-        || (!(id in ['acessos', 'perfis', 'relqualidade', 'qualidadeCab', 'qualidadeExport', 'relproducao', 'kpiop', 'seguranca']) && (master() || cap('editor')));
+        || (!(id in ['acessos', 'perfis', 'horasextra', 'relqualidade', 'qualidadeCab', 'qualidadeExport', 'relproducao', 'kpiop', 'seguranca']) && (master() || cap('editor')));
+    }
+
+    // ---------- horas extra (dados de pessoas): só o master e quem está em flow_config/horasextra.uids ----------
+    function hext() {
+      return aprovado() && (master() || (exists(/databases/$(database)/documents/flow_config/horasextra)
+        && request.auth.uid in get(/databases/$(database)/documents/flow_config/horasextra).data.get('uids', [])));
+    }
+    match /flow_hext/{id} {
+      allow read, create, update, delete: if hext();
     }
 
     // ---------- registo de alterações: só se acrescenta ----------
@@ -123,9 +132,9 @@ service cloud.firestore {
 
     // ---------- restantes coleções do FLOW ----------
     match /{col}/{id} {
-      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes']) && aprovado();
-      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes']) && altera(col);
-      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes']) && elimina(col);
+      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext']) && aprovado();
+      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext']) && altera(col);
+      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext']) && elimina(col);
     }
 
     // ---------- Outras apps (PCV, Auditorias PCM, Contador de Folhas) ----------

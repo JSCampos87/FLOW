@@ -64,13 +64,16 @@ function quando(iso){ return iso? fdate(String(iso).slice(0,10)) : '' }
 function predOf(a){ return a && a.depende? A.get('proj_acoes', a.depende) : null }
 /* em risco: a ação anterior ainda não acabou e o prazo dela já passou ou é depois do início desta */
 function emRisco(a){ var d=predOf(a); return !!(d && aberta(d) && aberta(a) && (atrasada(d) || (d.fim && a.inicio && d.fim>=a.inicio))) }
-function cssVars(){ var cs=getComputedStyle(document.documentElement); return ':root{'+['--f-body','--f-display','--f-mono','--fg','--muted','--line','--surface-2','--bad','--warn','--st-good','--c-proj','--st-crit','--st-warn'].map(function(v){ return v+':'+cs.getPropertyValue(v) }).join(';')+'}' }
+function cssVars(){ var cs=getComputedStyle(document.documentElement); return ':root{'+['--f-body','--f-display','--f-mono','--fg','--muted','--line','--surface-2','--bad','--warn','--st-good','--c-proj','--st-crit','--st-warn','--bad-soft','--bg'].map(function(v){ return v+':'+cs.getPropertyValue(v) }).join(';')+'}' }
 /* imprimir (PDF pelo "Guardar como PDF" do browser) num iframe escondido, como o mapa de entregas */
-function imprimir(titulo, corpo){
+function imprimir(titulo, corpo, paisagem){
   var fontes=[].filter.call(document.querySelectorAll('link[rel=stylesheet]'),function(l){ return /fonts\.googleapis/.test(l.href) }).map(function(l){ return '<link rel="stylesheet" href="'+esc(l.href)+'">' }).join('');
-  var css=cssVars()+'@page{size:A4;margin:14mm}body{margin:0;font:12px/1.4 var(--f-body);color:var(--fg)}h1{font:700 20px var(--f-display);margin:0 0 4px;color:var(--c-proj)}h2{font:600 15px var(--f-display);margin:16px 0 6px}'+
-    'table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:1px solid var(--line);padding:4px 6px;vertical-align:top}th{font-size:11px;color:var(--muted);text-transform:uppercase}tr{page-break-inside:avoid}td.e{white-space:nowrap}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
-    '.m{color:var(--muted)}.late{color:var(--bad);font-weight:600}.f{display:inline-block;width:18px;text-align:center;color:#fff;border-radius:4px;font:700 11px var(--f-mono)}.nota{background:var(--surface-2);padding:6px 8px;border-radius:6px;white-space:pre-wrap}img{height:30px;margin-bottom:8px}';
+  var css=cssVars()+'@page{size:A4 '+(paisagem?'landscape':'portrait')+';margin:10mm}body{margin:0;font:12.5px/1.45 var(--f-body);color:var(--fg)}h1{font:700 20px var(--f-display);margin:0 0 4px;color:var(--c-proj)}h2{font:600 15px var(--f-display);margin:16px 0 6px}'+
+    'table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;border:1px solid var(--muted);padding:5px 7px;vertical-align:top}th{font-size:11px;color:var(--fg);background:var(--surface-2);text-transform:uppercase;letter-spacing:.03em}thead{display:table-header-group}'+
+    'tbody tr:nth-child(even) td{background:var(--bg)}tr.atr td{background:var(--bad-soft)}td.c{text-align:center;white-space:nowrap}td.o{width:24%;font-size:11.5px}'+
+    '.cab{display:flex;gap:14px;align-items:center;margin-bottom:8px}.pimg{height:64px;width:96px;object-fit:cover;border-radius:6px;margin:0}.res{margin-top:4px}'+
+    '.cod{display:inline-block;min-width:34px;text-align:center;border:2px solid var(--f);border-radius:4px;font:700 11px var(--f-mono);padding:1px 3px;color:var(--fg)}tr{page-break-inside:avoid}td.e{white-space:nowrap}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
+    '.m{color:var(--muted)}.late{color:var(--bad);font-weight:600}.f{display:inline-block;width:18px;text-align:center;color:#fff;border-radius:4px;font:700 11px var(--f-mono)}.nota{background:var(--surface-2);padding:6px 8px;border-radius:6px;white-space:pre-wrap;margin:4px 0}img{height:30px;margin-bottom:8px}';
   var doc='<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>'+esc(titulo)+'</title>'+fontes+'<style>'+css+'</style></head><body><img src="'+esc(new URL('assets/logo.png',location.href).href)+'" alt="">'+corpo+'</body></html>';
   var fr=document.createElement('iframe'); fr.setAttribute('aria-hidden','true'); fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(fr);
   var x=fr.contentDocument; x.open(); x.write(doc); x.close();
@@ -78,6 +81,16 @@ function imprimir(titulo, corpo){
   fr.onload=function(){ setTimeout(go,300) }; setTimeout(go,1500);
 }
 function fBadge(f){ return '<span class="f" style="background:'+COR[f]+'">'+esc(f)+'</span>' }
+/* código PDCA da ação, como no Excel da equipa: P (planear), PD (a executar), PDC (a verificar), PDCA (concluída) */
+var CODS=['P','PD','PDC','PDCA'];
+function pdcaCod(a){ return a.estado==='Feita'? 'PDCA' : 'PDCA'.slice(0, Math.min(3, Math.max(0,'PDCA'.indexOf(a.fase||'P'))+1)) }
+function deCod(c){ return {fase:c.slice(-1), estado:c==='PDCA'? 'Feita' : c==='P'? 'Por fazer' : 'Em curso'} }
+function codBadge(a){ var c=pdcaCod(a); return '<span class="cod" style="--f:'+COR[c.slice(-1)]+'">'+c+'</span>' }
+/* semanas ISO: "2026-W38" (valor do input week) ⇄ datas (início = segunda, fim = sexta) */
+function semIso(d){ if(!/^\d{4}-\d{2}-\d{2}/.test(d||'')) return ''; var t=new Date(Date.UTC(+d.slice(0,4), +d.slice(5,7)-1, +d.slice(8,10))); t.setUTCDate(t.getUTCDate()+3-(t.getUTCDay()+6)%7);
+  var y=t.getUTCFullYear(), w=1+Math.round((t-segunda(y,1))/6048e5); return y+'-W'+('0'+w).slice(-2) }
+function semData(v, fim){ var m=/^(\d{4})-W(\d{1,2})$/.exec(v||''); if(!m) return ''; var d=segunda(+m[1], +m[2]); return isoD(fim? new Date(d.getTime()+4*864e5) : d) }
+function semTxt(d){ var s=semIso(d); if(!s) return ''; return 'W'+(+s.slice(6))+(s.slice(0,4)!==String(new Date().getFullYear())? '/'+s.slice(2,4) : '') }
 
 /* ---------- indicador do projeto (fase Verificar) ----------
    Manual: medições escritas no projeto. Uptime de máquina: tiragem ÷ objetivo por mês, dos dados de Produção (KPI), no ano atual. */
@@ -134,14 +147,22 @@ function avisarResp(a, p){
   A.mail.send(em, '', '[FLOW] Nova ação · '+p.nome, txt).then(function(){ A.toast('Email enviado a '+em.join(', ')+'.') }).catch(function(e){ A.toast('Ação guardada. Email não enviado: '+(e&&e.message||e)) });
 }
 
+/* imagem do projeto: reduzida no browser (máx. 900 px, JPEG) e guardada no próprio projeto (campo img), para o cabeçalho e o botão da lista */
+function imgReduzir(file){ return new Promise(function(res, rej){ var fr=new FileReader(); fr.onerror=rej; fr.onload=function(){ var im=new Image(); im.onerror=rej; im.onload=function(){
+  var k=Math.min(1, 900/Math.max(im.width, im.height)), c=document.createElement('canvas'); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k); c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  res(c.toDataURL('image/jpeg',0.75)) }; im.src=fr.result }; fr.readAsDataURL(file) }) }
+
 /* ---------- formulários ---------- */
 function projForm(p){
   var edit=!!(p&&p.id), I=(p&&p.ind)||{}, x=Object.assign({estado:'Em curso', fase:'P', inicio:A.today(), dono:eu()}, p||{},
     {indNome:I.nome, indUn:I.un, indSentido:I.sentido||'subir', indBase:I.base, indMeta:I.meta, indFonte:I.fonte||'manual', indMaq:I.maq, indImpl:I.impl});
-  var maqs=maqOpts();
+  var maqs=maqOpts(), img=x.img||'';
   A.openForm({title:edit? 'Editar projeto' : 'Novo projeto', values:x,
     intro:'A pasta do projeto (SharePoint ou OneDrive) guarda os ficheiros; no FLOW ficam o PDCA, as ações, o Gantt e os links.',
-    fields:[{k:'nome',l:'Nome do projeto',req:1,full:1},{k:'objetivo',l:'Objetivo',t:'textarea',rows:2,full:1,ph:'O que queremos conseguir e como o medimos'}]
+    fields:[{k:'nome',l:'Nome do projeto',req:1,full:1},{t:'html',html:'<div class="pj-imgf"><div id="pjImgV" class="pj-imgv">'+(x.img? '<img src="'+esc(x.img)+'" alt="">' : '<span>Sem imagem</span>')+'</div>'+
+        '<div><b>Imagem do projeto</b><div class="small muted">Aparece no cabeçalho do projeto e no botão da lista (ex.: fotografia da máquina, layout).</div>'+
+        '<label class="btn sm" style="margin-top:6px">Escolher imagem<input type="file" id="pjImgF" accept="image/*" hidden></label> <button type="button" class="btn ghost sm" id="pjImgX"'+(x.img?'':' hidden')+'>Remover</button></div></div>'},
+      {k:'objetivo',l:'Objetivo',t:'textarea',rows:2,full:1,ph:'O que queremos conseguir e como o medimos'}]
       .concat(edit? [] : [{k:'modelo',l:'Começar a partir de um modelo',t:'select',o:Object.keys(MODELOS),ph:'— projeto vazio —',full:1,help:'Cria as ações típicas de cada fase, com prazos repartidos até ao fim previsto (ou 90 dias). Pode mudá-las depois.'}])
       .concat([{k:'dono',l:'Responsável do projeto',req:1,list:'pjUsers'},{k:'equipa',l:'Equipa',list:'pjUsers',help:'Nomes separados por " / "'},
       {k:'area',l:'Área',t:'select',o:A.SETORES},{k:'estado',l:'Estado',t:'select',o:ESTADOS,req:1},
@@ -155,7 +176,9 @@ function projForm(p){
       {k:'indMaq',l:'Máquina (uptime)',t:'select',o:maqs,help:maqs.length? '' : 'Abra Indicadores › Produção para carregar as máquinas'},
       {k:'indSentido',l:'Melhor quando',t:'select',o:[['subir','sobe'],['descer','desce']]},{k:'indImpl',l:'Data de implementação',t:'date',help:'Separa o antes e o depois no gráfico'},
       {k:'indBase',l:'Valor de base',t:'number',help:'Vazio = média antes da implementação'},{k:'indMeta',l:'Meta',t:'number'}]),
-    after:datalist,
+    after:function(box){ datalist(box);
+      $('pjImgF').onchange=function(e){ var fl=e.target.files[0]; if(!fl) return; imgReduzir(fl).then(function(u){ img=u; $('pjImgV').innerHTML='<img src="'+u+'" alt="">'; $('pjImgX').hidden=false }).catch(function(){ A.toast('Não foi possível ler a imagem.') }) };
+      $('pjImgX').onclick=function(){ img=''; $('pjImgV').innerHTML='<span>Sem imagem</span>'; this.hidden=true } },
     validate:function(v){ if(v.pasta && !urlOk(v.pasta)) return 'O link da pasta tem de começar por https://'; if(v.fim && v.inicio && v.fim<v.inicio) return 'O fim não pode ser antes do início.';
       if(v.indFonte==='uptime' && v.indNome && !v.indMaq) return 'Escolha a máquina do indicador.';
       if(v.restrito && !chefe() && uidsDe(v.dono).concat(uidsDe(v.equipa)).indexOf(S.uid)<0) return 'Com a edição restrita, tem de ser o responsável ou estar na equipa (senão deixa de poder editar).' },
@@ -163,7 +186,7 @@ function projForm(p){
     submit:function(v){ var ind=v.indNome? {nome:v.indNome, un:v.indUn, fonte:v.indFonte||'manual', maq:v.indFonte==='uptime'? v.indMaq : '', sentido:v.indSentido||'subir', impl:v.indImpl, base:v.indBase, meta:v.indMeta} : null;
       if(ind && ind.maq){ var mq=maqs.filter(function(m){ return m[0]===ind.maq })[0]; ind.maqNome=mq? mq[1] : ind.maq }
       var mod=v.modelo; ['indNome','indUn','indSentido','indBase','indMeta','indFonte','indMaq','indImpl','modelo'].forEach(function(k){ delete v[k] });
-      var o=Object.assign({}, A.clean(x), v, {donoUids:uidsDe(v.dono), equipaUids:uidsDe(v.equipa), editado:true, ind:ind});
+      var o=Object.assign({}, A.clean(x), v, {donoUids:uidsDe(v.dono), equipaUids:uidsDe(v.equipa), editado:true, ind:ind, img:img});
       ['indNome','indUn','indSentido','indBase','indMeta','indFonte','indMaq','indImpl'].forEach(function(k){ delete o[k] });
       if(edit) return A.put('proj', x.id, o);
       return A.add('proj', Object.assign(o, {notas:{}, docs:[], medicoes:[], modelo:mod||''})).then(function(id){ if(!id) return;
@@ -416,15 +439,17 @@ async function exportarXlsx(p){
 function tabelaAcoes(L){ return L.length? '<table><thead><tr><th></th><th>Ação</th><th>Responsável</th><th>Prazo</th><th>Estado</th></tr></thead><tbody>'+ordAcoes(L).map(function(a){
   return '<tr><td>'+fBadge(a.fase)+'</td><td>'+(a.marco?'◆ ':'')+esc(a.acao)+((a.prazos||[]).length? ' <span class="m">(adiada '+a.prazos.length+'×)</span>' : '')+'</td><td>'+esc(a.responsavel||'')+'</td><td class="'+(atrasada(a)?'late':'')+'">'+(a.fim? fdate(a.fim) : '–')+'</td><td class="e">'+esc(a.estado||'')+(a.feitaEm? '<br><span class="m">'+fdate(a.feitaEm)+'</span>' : '')+'</td></tr>' }).join('')+'</tbody></table>' : '<p class="m">Sem ações.</p>' }
 function exportarPdf(p){
-  var L=acoes(p.id), I=p.ind||{}, pts=I.nome? indPts(p)||[] : [], ult=pts.length? pts[pts.length-1] : null;
-  var c='<h1>'+esc(p.nome)+'</h1><div class="m">'+esc([p.dono? 'Responsável: '+p.dono : '', p.equipa? 'Equipa: '+p.equipa : '', p.area, 'Fase '+(p.fase||'')+' · '+faseNome(p.fase), p.estado, (p.inicio? fdate(p.inicio) : '')+(p.fim? ' → '+fdate(p.fim) : '')].filter(Boolean).join(' · '))+'</div>'+
-    (p.objetivo? '<h2>Objetivo</h2><div class="nota">'+esc(p.objetivo)+'</div>' : '')+
-    (I.nome? '<h2>Indicador</h2><div>'+esc(I.nome)+' · base '+(I.base==null?'–':fmt(I.base,1))+' · meta '+(I.meta==null?'–':fmt(I.meta,1))+(ult? ' · último '+fmt(ult.y,1)+' ('+fdate(ult.x)+')' : '')+' '+esc(I.un||'')+'</div>' : '')+
-    FASES.map(function(f){ var La=L.filter(function(a){ return a.fase===f[0] }), n=(p.notas||{})[f[0]];
-      return '<h2>'+fBadge(f[0])+' '+esc(f[1])+' <span class="m">· '+nAc(La.length)+(La.length? ', '+Math.round(progresso(La)*100)+'% feitas' : '')+'</span></h2>'+(n? '<div class="nota">'+esc(n)+'</div>' : '')+(La.length? tabelaAcoes(La) : '') }).join('')+
-    ((p.docs||[]).length? '<h2>Documentos</h2>'+p.docs.map(function(d){ return '<div>'+esc(d.titulo)+' <span class="m">('+esc(d.tipo||'')+') '+esc(d.url)+'</span></div>' }).join('') : '')+
-    '<p class="m" style="margin-top:16px">FLOW · '+fdate(A.today())+'</p>';
-  imprimir('PDCA '+p.nome, c);
+  var L=tabOrd(acoes(p.id)), I=p.ind||{}, pts=I.nome? indPts(p)||[] : [], ult=pts.length? pts[pts.length-1] : null, at=L.filter(atrasada).length;
+  var c='<div class="cab">'+(p.img? '<img class="pimg" src="'+esc(p.img)+'" alt="">' : '')+'<div><h1>'+esc(p.nome)+'</h1><div class="m">'+esc([p.dono? 'Responsável: '+p.dono : '', p.equipa? 'Equipa: '+p.equipa : '', p.area, p.estado, (p.inicio? semTxt(p.inicio) : '')+(p.fim? ' → '+semTxt(p.fim) : '')].filter(Boolean).join(' · '))+'</div>'+
+      '<div class="res"><b>'+L.length+'</b> ações · <b>'+L.filter(function(a){ return !aberta(a) }).length+'</b> concluídas · <b'+(at?' class="late"':'')+'>'+at+'</b> atrasadas · impresso em '+fdate(A.today())+'</div></div></div>'+
+    (p.objetivo? '<div class="nota"><b>Objetivo.</b> '+esc(p.objetivo)+'</div>' : '')+
+    (I.nome? '<div class="nota"><b>Indicador.</b> '+esc(I.nome)+' · base '+(I.base==null?'–':fmt(I.base,1))+' · meta '+(I.meta==null?'–':fmt(I.meta,1))+(ult? ' · último '+fmt(ult.y,1)+' ('+fdate(ult.x)+')' : '')+' '+esc(I.un||'')+'</div>' : '')+
+    FASES.map(function(f){ var n=(p.notas||{})[f[0]]; return n? '<div class="nota"><b>'+esc(f[0]+' · '+f[1])+'.</b> '+esc(n)+'</div>' : '' }).join('')+
+    '<table><thead><tr><th>N.º</th><th>PDCA</th><th>Ação</th><th>Responsável</th><th>Início</th><th>Fim previsto</th><th>Fim real</th><th>Observações</th></tr></thead><tbody>'+
+    L.map(function(a,i){ return '<tr'+(atrasada(a)?' class="atr"':'')+'><td class="c">'+(i+1)+'</td><td>'+codBadge(a)+'</td><td>'+esc(a.acao)+((a.prazos||[]).length? ' <span class="m">(adiada '+a.prazos.length+'×)</span>' : '')+'</td><td>'+esc(a.responsavel||'')+'</td>'+
+      '<td class="c">'+(semTxt(a.inicio)||'–')+'</td><td class="c'+(atrasada(a)?' late':'')+'">'+(semTxt(a.fim)||'–')+'</td><td class="c">'+(a.feitaEm? fdate(a.feitaEm) : '')+'</td><td class="o">'+esc(a.obs||'')+'</td></tr>' }).join('')+'</tbody></table>'+
+    ((p.docs||[]).length? '<h2>Documentos</h2>'+p.docs.map(function(d){ return '<div>'+esc(d.titulo)+' <span class="m">('+esc(d.tipo||'')+') '+esc(d.url)+'</span></div>' }).join('') : '');
+  imprimir('PDCA '+p.nome, c, true);
 }
 function emails(p, L){ var u={}; (p.donoUids||[]).concat(p.equipaUids||[]).forEach(function(id){ u[id]=1 }); L.forEach(function(a){ (a.respUids||[]).forEach(function(id){ u[id]=1 }) });
   return users().filter(function(x){ return u[x.id] && x.email }).map(function(x){ return x.email }) }
@@ -516,7 +541,7 @@ A.register('projetos',{
       .sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome)) });
     var meus=acoes().filter(function(a){ return aberta(a) && minha(a) }).sort(A.by('fim'));
     var tiles=P.map(function(p){ var L=acoes(p.id), at=L.filter(atrasada).length, pr=progresso(L);
-      return '<a class="tile pj-tile" href="'+link(p.id)+'" style="--c:'+COR[p.fase||'P']+'"><div class="pj-tt">'+pdcaMini(p.fase||'P')+(p.estado&&p.estado!=='Em curso'?'<span class="pill mute">'+esc(p.estado)+'</span>':'')+'</div>'+
+      return '<a class="tile pj-tile" href="'+link(p.id)+'" style="--c:'+COR[p.fase||'P']+'">'+(p.img? '<span class="pj-ti"><img src="'+esc(p.img)+'" alt="" loading="lazy"></span>' : '')+'<div class="pj-tt">'+pdcaMini(p.fase||'P')+(p.estado&&p.estado!=='Em curso'?'<span class="pill mute">'+esc(p.estado)+'</span>':'')+'</div>'+
         '<b>'+esc(p.nome)+'</b><span class="small muted">'+esc([p.dono, p.area].filter(Boolean).join(' · '))+'</span>'+barra(pr)+
         '<span class="small">'+nAc(L.length)+' · '+Math.round(pr*100)+'% feitas'+(at?' · <span class="pj-late">'+at+' atrasada'+(at>1?'s':'')+'</span>':'')+(p.fim?' · fim '+fdate(p.fim):'')+'</span></a>' }).join('');
     return head+
@@ -530,50 +555,58 @@ A.register('projetos',{
 });
 
 /* ---------- vista em tabela (como o PDCA em Excel): uma linha por ação, editável na própria linha ----------
-   Responsável escolhido da lista de utilizadores, datas com calendário, observações em texto livre. Cada campo grava ao sair dele.
-   Mudar o prazo pede o motivo (histórico); mudar o responsável ou acrescentar uma linha envia o email ao responsável. */
-function respOpts(v){ var U=users().map(nomeU), L=v && U.indexOf(v)<0? [v].concat(U) : U;
-  return '<option value="">— escolher —</option>'+L.map(function(n){ return '<option'+(n===v?' selected':'')+'>'+esc(n)+'</option>' }).join('') }
-function faseSel(v, attr){ return '<select class="pj-fsel" '+attr+' style="--f:'+COR[v||'P']+'">'+FASES.map(function(f){ return '<option value="'+f[0]+'"'+(f[0]===v?' selected':'')+'>'+f[0]+' · '+esc(f[1])+'</option>' }).join('')+'</select>' }
-function estSel(v, attr){ return '<select '+attr+'>'+EST_AC.map(function(e){ return '<option'+(e===v?' selected':'')+'>'+e+'</option>' }).join('')+'</select>' }
+   Coluna PDCA: P / PD / PDC / PDCA é a fase e o estado ao mesmo tempo (PDCA = concluída), como no Excel da equipa.
+   Início e fim previsto por semana (input week: o calendário mostra as semanas); fim real = data em que ficou feita.
+   Responsável: escreve-se ou escolhe-se da lista (utilizadores do FLOW + nomes já usados nos projetos), por isso é fácil acrescentar alguém.
+   Mudar o fim previsto pede o motivo (histórico); mudar o responsável ou acrescentar uma linha envia o email ao responsável. */
+function respLista(){ var o={}; users().forEach(function(u){ o[nomeU(u)]=1 }); acoes().forEach(function(a){ pessoas(a.responsavel).forEach(function(n){ o[n]=1 }) });
+  projetos().forEach(function(p){ pessoas(p.dono).concat(pessoas(p.equipa)).forEach(function(n){ o[n]=1 }) });
+  return Object.keys(o).filter(Boolean).sort(function(a,b){ return a.localeCompare(b) }) }
+function codSel(a, attr){ var c=pdcaCod(a); return '<select class="pj-fsel" '+attr+' style="--f:'+COR[c.slice(-1)]+'" title="P planear · PD executar · PDC verificar · PDCA concluída">'+
+  CODS.map(function(k){ return '<option value="'+k+'"'+(k===c?' selected':'')+'>'+k+'</option>' }).join('')+'</select>' }
+function tabOrd(L){ return L.slice().sort(function(a,b){ return ('PDCA'.indexOf(a.fase)-'PDCA'.indexOf(b.fase)) || ((a.linha||0)-(b.linha||0)) || String(a.inicio||'').localeCompare(String(b.inicio||'')) }) }
 function tabela(p, L){
-  var ed=podeEd(p), ord=L.slice().sort(function(a,b){ return ('PDCA'.indexOf(a.fase)-'PDCA'.indexOf(b.fase)) || String(a.inicio||'').localeCompare(String(b.inicio||'')) || ((a.linha||0)-(b.linha||0)) });
+  var ed=podeEd(p), ord=tabOrd(L);
   var linha=function(a, i){ var ok=podeAc(p, a), so=!ed, cls=(atrasada(a)?' late':'')+(aberta(a)?'':' done'), d=function(k){ return 'data-tc="'+k+'" data-id="'+esc(a.id)+'"' };
-    if(!ok) return '<tr class="'+cls+'"><td class="n">'+(i+1)+'</td><td>'+fBadge(a.fase)+'</td><td>'+esc(a.acao)+'</td><td>'+esc(a.responsavel||'–')+'</td><td>'+(a.inicio? fdate(a.inicio) : '–')+'</td><td>'+(a.fim? fdate(a.fim) : '–')+'</td><td>'+esc(a.estado||'')+'</td><td>'+esc(a.obs||'')+'</td><td></td></tr>';
+    if(!ok) return '<tr class="'+cls+'"><td class="n">'+(i+1)+'</td><td>'+codBadge(a)+'</td><td>'+esc(a.acao)+'</td><td>'+esc(a.responsavel||'–')+'</td><td>'+(semTxt(a.inicio)||'–')+'</td><td>'+(semTxt(a.fim)||'–')+'</td><td>'+(a.feitaEm? fdate(a.feitaEm) : '–')+'</td><td>'+esc(a.obs||'')+'</td><td></td></tr>';
     return '<tr class="'+cls+'"><td class="n">'+(i+1)+'</td>'+
-      '<td>'+(so? fBadge(a.fase) : faseSel(a.fase, d('fase')))+'</td>'+
+      '<td>'+codSel(a, d('pdca'))+'</td>'+
       '<td>'+(so? esc(a.acao) : '<textarea rows="2" '+d('acao')+'>'+esc(a.acao)+'</textarea>')+'</td>'+
-      '<td><select '+d('responsavel')+'>'+respOpts(a.responsavel)+'</select></td>'+
-      '<td><input type="date" '+d('inicio')+' value="'+esc(a.inicio||'')+'"></td>'+
-      '<td><input type="date" '+d('fim')+' value="'+esc(a.fim||'')+'">'+((a.prazos||[]).length? '<div class="small pj-adia">adiada '+a.prazos.length+'×</div>' : '')+'</td>'+
-      '<td>'+estSel(a.estado, d('estado'))+'</td>'+
+      '<td><input list="pjResp" '+d('responsavel')+' value="'+esc(a.responsavel||'')+'" placeholder="escrever ou escolher"></td>'+
+      '<td><input type="week" '+d('inicio')+' value="'+semIso(a.inicio)+'" title="'+(a.inicio? 'Segunda '+fdate(a.inicio) : '')+'"></td>'+
+      '<td><input type="week" '+d('fim')+' value="'+semIso(a.fim)+'" title="'+(a.fim? 'Sexta '+fdate(a.fim) : '')+'">'+((a.prazos||[]).length? '<div class="small pj-adia">adiada '+a.prazos.length+'×</div>' : '')+'</td>'+
+      '<td><input type="date" '+d('feitaEm')+' value="'+esc(a.feitaEm||'')+'" title="Data em que ficou feita (passa a PDCA)"></td>'+
       '<td><textarea rows="2" '+d('obs')+' placeholder="Observações">'+esc(a.obs||'')+'</textarea></td>'+
-      '<td><button class="btn ghost sm" data-ac="'+esc(a.id)+'" title="Abrir a ação: histórico, comentários, evidência, dependência">⋯</button></td></tr>' };
-  var nova=ed? '<tr class="pj-nova"><td class="n">+</td><td>'+faseSel(p.fase||'P','id="tnF"')+'</td><td><textarea rows="2" id="tnA" placeholder="Nova ação…"></textarea></td><td><select id="tnR">'+respOpts('')+'</select></td>'+
-      '<td><input type="date" id="tnI" value="'+A.today()+'"></td><td><input type="date" id="tnP"></td><td>'+estSel('Por fazer','id="tnE"')+'</td><td><textarea rows="2" id="tnO" placeholder="Observações"></textarea></td>'+
+      '<td><button class="btn ghost sm" data-ac="'+esc(a.id)+'" title="Mais: histórico, comentários, evidência, dependência">⋯</button></td></tr>' };
+  var nova=ed? '<tr class="pj-nova"><td class="n">+</td><td>'+codSel({fase:'P', estado:'Por fazer'},'id="tnF"')+'</td><td><textarea rows="2" id="tnA" placeholder="Escreva aqui uma nova ação…"></textarea></td><td><input list="pjResp" id="tnR" placeholder="escrever ou escolher"></td>'+
+      '<td><input type="week" id="tnI" value="'+semIso(A.today())+'"></td><td><input type="week" id="tnP"></td><td></td><td><textarea rows="2" id="tnO" placeholder="Observações"></textarea></td>'+
       '<td><button class="btn primary sm" id="tnOk">Adicionar</button></td></tr>' : '';
-  return '<div class="pj-tab-w"><table class="pj-tab"><thead><tr><th>N.º</th><th>Fase</th><th>Ação</th><th>Responsável</th><th>Início</th><th>Prazo</th><th>Estado</th><th>Observações</th><th></th></tr></thead><tbody>'+
+  return '<datalist id="pjResp">'+respLista().map(function(n){ return '<option value="'+esc(n)+'">' }).join('')+'</datalist>'+
+    '<div class="pj-tab-w"><table class="pj-tab"><thead><tr><th>N.º</th><th title="P planear · PD executar · PDC verificar · PDCA concluída">PDCA</th><th>Ação</th><th>Responsável</th><th>Início</th><th>Fim previsto</th><th>Fim real</th><th>Observações</th><th></th></tr></thead><tbody>'+
     ord.map(linha).join('')+nova+'</tbody></table></div>'+(L.length? '' : '<div class="empty small">Ainda sem ações. Escreva a primeira na última linha.</div>');
 }
 function bindTabela(r, p){
-  var gravar=function(a, o){ return A.put('proj_acoes', a.id, Object.assign({}, A.clean(a), o, {editado:true})).catch(function(){ A.toast('Não foi possível guardar.'); A.render() }) };
+  var gravar=function(a, o){ var n=Object.assign({}, A.clean(a), o, {editado:true}); Object.keys(o).forEach(function(k){ if(o[k]===undefined) delete n[k] });
+    return A.put('proj_acoes', a.id, n).then(function(){ return n }).catch(function(){ A.toast('Não foi possível guardar.'); A.render() }) };
   r.querySelectorAll('[data-tc]').forEach(function(el){ el.onchange=function(){ var a=A.get('proj_acoes', el.dataset.id); if(!a) return; var k=el.dataset.tc, v=el.value.trim(), o={};
-    if(k==='acao' && !v){ A.toast('A ação não pode ficar vazia.'); A.render(); return }
-    if(k==='fim' && a.fim && v!==a.fim){
-      if(!v){ A.toast('O prazo não pode ficar vazio.'); A.render(); return }
-      A.openForm({title:'Mudar o prazo', intro:esc(a.acao)+'<br>'+fdate(a.fim)+' → <b>'+fdate(v)+'</b>', fields:[{k:'motivo',l:'Motivo da mudança de prazo',req:1,full:1,ph:'Fica no histórico da ação'}],
-        submit:function(x){ return gravar(a, {fim:v, prazos:(a.prazos||[]).concat([{de:a.fim, para:v, motivo:x.motivo, por:eu(), em:A.nowIso()}])}) } });
-      return }
-    o[k]=v;
-    if(k==='inicio' && a.fim && v>a.fim){ A.toast('O início não pode ser depois do prazo.'); A.render(); return }
-    if(k==='estado'){ if(v==='Feita' && a.estado!=='Feita') o.feitaEm=A.today(); }
-    if(k==='responsavel') o.respUids=uidsDe(v);
-    var n=Object.assign({}, A.clean(a), o, {editado:true}); if(k==='estado' && v!=='Feita') delete n.feitaEm;
-    A.put('proj_acoes', a.id, n).then(function(){ if(k==='responsavel' && v) avisarResp(n, p) }).catch(function(){ A.toast('Não foi possível guardar.'); A.render() }) } });
-  var ok=$('tnOk'); if(ok) ok.onclick=function(){ var v={fase:$('tnF').value, acao:$('tnA').value.trim(), responsavel:$('tnR').value, inicio:$('tnI').value, fim:$('tnP').value, estado:$('tnE').value, obs:$('tnO').value.trim()};
-    if(!v.acao || !v.responsavel || !v.fim){ A.toast('Falta preencher: '+[!v.acao?'ação':'', !v.responsavel?'responsável':'', !v.fim?'prazo':''].filter(Boolean).join(', ')+'.'); return }
-    if(v.inicio && v.fim<v.inicio){ A.toast('O prazo não pode ser antes do início.'); return }
-    if(!v.inicio) v.inicio=A.today();
+    if(k==='acao'){ if(!v){ A.toast('A ação não pode ficar vazia.'); A.render(); return } o.acao=v }
+    else if(k==='obs') o.obs=v;
+    else if(k==='pdca'){ Object.assign(o, deCod(v)); if(o.estado==='Feita'){ if(!a.feitaEm) o.feitaEm=A.today() } else o.feitaEm=undefined }
+    else if(k==='feitaEm'){ if(v){ o.feitaEm=v; o.estado='Feita'; o.fase='A' } else { o.feitaEm=undefined; o.estado='Em curso'; if(a.fase==='A') o.fase='C' } }
+    else if(k==='inicio'){ var di=semData(v); if(di && a.fim && di>a.fim){ A.toast('O início não pode ser depois do fim previsto.'); A.render(); return } o.inicio=di }
+    else if(k==='responsavel'){ o.responsavel=v; o.respUids=uidsDe(v) }
+    else if(k==='fim'){ var df=semData(v, 1);
+      if(!df){ A.toast('Escolha a semana do fim previsto.'); A.render(); return }
+      if(a.inicio && df<a.inicio){ A.toast('O fim previsto não pode ser antes do início.'); A.render(); return }
+      if(a.fim && df!==a.fim){
+        A.openForm({title:'Mudar o fim previsto', intro:esc(a.acao)+'<br>'+semTxt(a.fim)+' → <b>'+semTxt(df)+'</b>', fields:[{k:'motivo',l:'Motivo da mudança',req:1,full:1,ph:'Fica no histórico da ação'}],
+          submit:function(x){ return gravar(a, {fim:df, prazos:(a.prazos||[]).concat([{de:a.fim, para:df, motivo:x.motivo, por:eu(), em:A.nowIso()}])}) } });
+        return }
+      o.fim=df }
+    gravar(a, o).then(function(n){ if(n && k==='responsavel' && v) avisarResp(n, p) }) } });
+  var ok=$('tnOk'); if(ok) ok.onclick=function(){ var c=deCod($('tnF').value), v={fase:c.fase, estado:c.estado, acao:$('tnA').value.trim(), responsavel:$('tnR').value.trim(), inicio:semData($('tnI').value)||A.today(), fim:semData($('tnP').value, 1), obs:$('tnO').value.trim()};
+    if(!v.acao || !v.responsavel || !v.fim){ A.toast('Falta preencher: '+[!v.acao?'ação':'', !v.responsavel?'responsável':'', !v.fim?'fim previsto':''].filter(Boolean).join(', ')+'.'); return }
+    if(v.fim<v.inicio){ A.toast('O fim previsto não pode ser antes do início.'); return }
     var o=Object.assign(v, {proj:p.id, respUids:uidsDe(v.responsavel), editado:true}); if(v.estado==='Feita') o.feitaEm=A.today(); ok.disabled=true;
     A.add('proj_acoes', o).then(function(){ avisarResp(o, p) }).catch(function(){ ok.disabled=false; A.toast('Não foi possível guardar.') }) };
 }
@@ -599,7 +632,7 @@ A.registerPrefix('projeto-',{
           (ed? '<button class="btn ghost" data-doc="'+i+'" title="Editar">editar</button>' : '')+'</div>' }).join('')+'</div>'
       : '<div class="empty">Sem documentos. Ponha propostas, imagens e esquemas na pasta do projeto e acrescente aqui o link.</div>';
     var adiadas=L.filter(function(a){ return (a.prazos||[]).length }).length;
-    return A.head({c:C, mod:MOD, title:p.nome, p:esc([p.dono? 'Responsável: '+p.dono : '', p.equipa? 'Equipa: '+p.equipa : '', p.area].filter(Boolean).join(' · '))+(p.restrito? ' <span class="pill mute" title="Só o responsável, a equipa e os gestores editam; cada responsável atualiza as suas ações">edição restrita à equipa</span>' : ''), acts:acts})+
+    return (p.img? '<div class="pj-hero"><img src="'+esc(p.img)+'" alt=""></div>' : '')+A.head({c:C, mod:MOD, title:p.nome, p:esc([p.dono? 'Responsável: '+p.dono : '', p.equipa? 'Equipa: '+p.equipa : '', p.area].filter(Boolean).join(' · '))+(p.restrito? ' <span class="pill mute" title="Só o responsável, a equipa e os gestores editam; cada responsável atualiza as suas ações">edição restrita à equipa</span>' : ''), acts:acts})+
       (p.objetivo? '<div class="panel" style="margin-bottom:14px"><b>Objetivo.</b> '+esc(p.objetivo)+'</div>' : '')+
       A.kpis([{v:'<em style="font-style:normal;color:'+COR[p.fase||'P']+'">'+esc((p.fase||'P')+' · '+faseNome(p.fase||'P'))+'</em>', l:'Fase atual'},{v:Math.round(pr*100)+'%', l:'Ações feitas', s:nAc(L.length)},{v:at, l:'Ações atrasadas', cls:at?'bad':''},
         {v:adiadas, l:'Ações adiadas', s:adiadas? L.reduce(function(s,a){ return s+(a.prazos||[]).length },0)+' mudanças de prazo' : '', cls:adiadas>L.length/3? 'warn' : ''},

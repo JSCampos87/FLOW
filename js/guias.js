@@ -168,6 +168,8 @@ var G={
        ['list','As contas','No portal de cada operador, “Como chegaste aos … pontos” mostra a conta passo a passo: uptime, exposição, volume, qualidade e o produto final.']],
     x:[[OK,'No objetivo / sem penalização'],[WARN,'Qualidade a perder pontos'],[BAD,'Abaixo do objetivo / FIQ']],
     d:'Os critérios (tolerância, penalizações, níveis) mudam-se em “Critérios”. Conta o operador em “Onde foi cometido o erro”.'},
+  maquinas:{s:'Consultar as máquinas',
+    p:[['search','Procurar','Escreva parte do nome, modelo ou setor para filtrar a lista.'],['eye','Ficha','Toque numa máquina para ver a ficha (fotografia, modelo, ano, formatos, velocidade nominal, corpos e verniz). Só leitura: as alterações fazem-se em Configuração › Dados mestre.']]},
   projetos:{s:'Todos os PDCA de projeto no mesmo sítio',
     p:[['excel','Importar PDCA','“Importar PDCA (Excel)”: escolha um ou vários Excel de PDCA. O FLOW encontra a tabela de ações (Ação/Tarea, Responsável, Início, Prazo, Estado, Fase…) e o “Projeto:” / “Objetivo:” escritos por cima. Entende semanas (W38), estados P / PD / PDC / PDCA, siglas de responsáveis com legenda e cronogramas com ■ por semanas (entram no Gantt). Confirme o nome de cada projeto ou junte-o a um que já exista. Pode importar de novo: o que foi alterado no FLOW não é substituído.'],
        ['plus','Novo projeto','“+ Novo projeto”: nome, objetivo, responsável, equipa, datas e o link da pasta do projeto (SharePoint/OneDrive). Pode começar de um modelo (SMED, 5S, Redução de desperdício, A3, 8D), que já traz as ações típicas de cada fase.'],

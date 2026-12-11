@@ -385,10 +385,25 @@ function dmImport(){
       catch(err){ $('dmS').textContent='Parou com erro: '+esc(err&&err.message||err); this.disabled=false } };
   });
 }
+/* tabela das máquinas (dados mestre): usada em Configuração › Dados mestre e na página #maquinas, aberta a todos */
+function maqTabela(){ return A.table(A.list('maquinas').slice().sort(function(a,b){ return ORD[maqEstado(a)]-ORD[maqEstado(b)] || String(a.nome).localeCompare(String(b.nome)) }),[{l:'Máquina',v:function(m){ var f=maqFoto(m); return (f?'<img class="maq-mini" src="'+esc(f)+'" alt="" loading="lazy">':'')+'<b>'+esc(m.nome)+'</b>'}},{l:'Modelo',v:function(m){return '<span class="small">'+esc(m.modelo||'–')+'</span>'}},{l:'Setor',v:function(m){return esc(m.setor||'–')}},{l:'Ano',n:1,v:function(m){return m.ano||'–'}},{l:'Formato máx.',v:function(m){return '<span class="mono small">'+esc(m.formatoMax||'–')+'</span>'}},{l:'Velocidade',n:1,v:function(m){return m.velocidade?fmt(m.velocidade,0)+'/h':'–'}},{l:'Corpos',n:1,v:function(m){return m.corpos||'–'}},{l:'Verniz',v:function(m){return m.verniz===false?'Não':'Sim'}},{l:'Estado',v:function(m){return estPill(maqEstado(m))}}],{click:1,max:2000,empty:'Ainda sem máquinas.'}) }
+/* filtro da pesquisa: esconde as linhas já desenhadas (sem acentos nem maiúsculas); fica guardado em S._dmQ */
+function bindPesquisa(r){ var q=$('dmQ'); if(!q) return; var fil=function(){ var t=A.norm(q.value), n=0, tot=0; S._dmQ=q.value;
+    r.querySelectorAll('tr[data-row]').forEach(function(tr){ tot++; var ok=!t || A.norm(tr.textContent).indexOf(t)>=0; tr.hidden=!ok; if(ok) n++ });
+    $('dmN').textContent=t? n+' de '+tot : '' };
+  q.oninput=fil; if(q.value) fil() }
+/* Máquinas: consulta dos dados mestre das máquinas para todos (pedido João, 11/12/2026). Só leitura; quem edita continua em Dados mestre. */
+A.register('maquinas',{
+  html:function(){ return A.head({c:'var(--c-ind)', mod:'Indicadores', title:'Máquinas', p:'Dados mestre das máquinas: modelo, setor, ano, formato, velocidade, corpos e verniz. Toque numa máquina para ver a ficha.',
+      acts:S.admin? '<a class="btn" href="#dados">Editar em Dados mestre</a>' : ''})+
+    '<div class="filters"><input type="search" id="dmQ" placeholder="Procurar máquina, modelo, setor…" value="'+esc(S._dmQ||'')+'" style="font-size:16px"><span class="small muted" id="dmN"></span></div>'+
+    '<div class="panel">'+maqTabela()+'</div>' },
+  bind:function(r){ A.bindRows(r,function(id){ maqForm(A.get('maquinas',id)) }); bindPesquisa(r) }
+});
 A.register('dados',{
   html:function(){
     var t=A.tab('dm','maq');
-    var body = t==='maq'? A.table(A.list('maquinas').slice().sort(function(a,b){ return ORD[maqEstado(a)]-ORD[maqEstado(b)] || String(a.nome).localeCompare(String(b.nome)) }),[{l:'Máquina',v:function(m){ var f=maqFoto(m); return (f?'<img class="maq-mini" src="'+esc(f)+'" alt="" loading="lazy">':'')+'<b>'+esc(m.nome)+'</b>'}},{l:'Modelo',v:function(m){return '<span class="small">'+esc(m.modelo||'–')+'</span>'}},{l:'Setor',v:function(m){return esc(m.setor||'–')}},{l:'Ano',n:1,v:function(m){return m.ano||'–'}},{l:'Formato máx.',v:function(m){return '<span class="mono small">'+esc(m.formatoMax||'–')+'</span>'}},{l:'Velocidade',n:1,v:function(m){return m.velocidade?fmt(m.velocidade,0)+'/h':'–'}},{l:'Corpos',n:1,v:function(m){return m.corpos||'–'}},{l:'Verniz',v:function(m){return m.verniz===false?'Não':'Sim'}},{l:'Estado',v:function(m){return estPill(maqEstado(m))}}],{click:1,max:2000,empty:'Ainda sem máquinas.'})
+    var body = t==='maq'? maqTabela()
       : A.table(A.list('operadores').slice().sort(function(a,b){ return ORD[opEstado(a)]-ORD[opEstado(b)] || String(a.nome).localeCompare(String(b.nome)) }),[{l:'Nome',v:function(o){return '<b>'+esc(o.nome)+'</b>'+(o.nomeCompleto&&A.norm(o.nomeCompleto)!==A.norm(o.nome)?'<div class="small muted">'+esc(o.nomeCompleto)+'</div>':'')}},{l:'N.º',v:function(o){return esc(o.numero||'–')}},{l:'Setor',v:function(o){return esc(o.setor||'–')}},{l:'Máquina',v:function(o){return esc(o.maquina||'–')}},{l:'Turno',v:function(o){return '<span class="mono small">'+esc(o.turno||'–')+'</span>'}},{l:'Anos de casa',n:1,v:function(o){ var a=anosCasa(o.admissao); return a==null?'–':a }},{l:'Função',v:function(o){return esc(o.funcao||'–')+(o.formacao?' <span class="pill info">formação</span>':'')+(o.obs?' <span class="pill mute">'+esc(o.obs)+'</span>':'')}},{l:'Estado',v:function(o){return estPill(opEstado(o))}}],{click:1,max:2000,empty:'Ainda sem operadores. Use “Carregar lista”.'});
     return A.head({c:C,mod:'Configuração',title:'Dados mestre',p:'Máquinas e operadores partilhados por todas as ferramentas desta app.'+(S.admin?'':' Só os editores podem alterar.'),
         acts:(A.master()?'<button class="btn" id="dmExp">Exportar dados mestre</button><button class="btn" id="dmImp">Carregar dados mestre</button>':'')+(A.master()&&t==='op'?'<button class="btn" id="dRh">Carregar colaboradores</button><button class="btn" id="dSap" title="Junta os operadores dos registos do SAP (indicadores de produção) aos dados mestre pelo n.º de colaborador">Ligar ao SAP</button>':'')+(S.admin?(t==='maq'?'<button class="btn primary" id="dNew">+ Máquina</button>':'<button class="btn" id="dImp">Carregar lista</button><button class="btn primary" id="dNew">+ Operador</button>'):'')})+

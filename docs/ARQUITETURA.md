@@ -239,6 +239,10 @@ Todos os PDCA de projeto no mesmo sítio, em vez de um Excel por projeto.
 - **Email e Teams:** precisam de uma função no servidor (ver `docs/ALERTAS.md`).
 - **API:** `window.Projetos = {projetos, acoes, atrasada, FASES, lerFolha, botao, ligadas, MODELOS}`. O Painel geral usa-a.
 
+## Máquinas (`#maquinas`, em `js/modules/config.js`)
+
+Consulta, só de leitura, da tabela de máquinas dos dados mestre (`maqTabela`, a mesma de Configuração › Dados mestre). Está no setor Indicadores e em `ABERTAS` (`js/core.js`), por isso todos a veem. Tocar numa máquina abre a ficha; só os editores alteram, em `#dados`.
+
 ## Painel geral (`js/modules/indicadores.js`)
 
 O painel mostra um pouco de tudo:

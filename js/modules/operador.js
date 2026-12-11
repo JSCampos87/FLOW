@@ -62,7 +62,7 @@ function secao(s){ SECOES=SECOES.filter(function(x){ return x.id!==s.id }).conca
 fator({id:'uptime', nome:'Uptime vs objetivo', base:1,
   calc:function(ctx){ var ob=KP().objMap(ctx.p.ano), o={};
     ctx.F.forEach(function(f){ if(!(f.ht>0 || f.qOut>0)) return; var op=A.opNome(f.op, f.opNum); if(!op) return; var obj=+ob[f.maq]||0;
-      var x=o[op]=o[op]||{ht:0, q:0, ini:0, eq:0, htObj:0, maq:{}}; x.ht+=f.ht||0; x.q+=f.qOut||0; x.ini+=f.iniciar||0;
+      var x=o[op]=o[op]||{ht:0, q:0, ini:0, eq:0, htObj:0, maq:{}, nomes:{}}; x.nomes[f.op]=1; x.ht+=f.ht||0; x.q+=f.qOut||0; x.ini+=f.iniciar||0;
       if(obj>0){ x.htObj+=f.ht||0; x.eq+=(f.qOut||0)/obj } var m=x.maq[f.maq]=x.maq[f.maq]||{ht:0, q:0, obj:obj}; m.ht+=f.ht||0; m.q+=f.qOut||0 });
     Object.keys(o).forEach(function(k){ var x=o[k]; x.v=x.htObj>0.01? x.eq/x.htObj : null; x.up=x.ht>0.01? x.q/x.ht : null });
     return o }});
@@ -78,13 +78,28 @@ function penInc(i, c){
   if(r==null) return {pen:c.penFIIsem, r:null, motivo:'Sem quantidade rejeitada / encomenda'};
   if(r<=c.tolFII) return {pen:0, r:r, motivo:'Dentro da tolerância ('+fmt(c.tolFII,1)+'%)'};
   return {pen:Math.min(c.penFIImax, (r-c.tolFII)*c.penFIIpp), r:r, motivo:fmt(r,2)+'% rejeitado'} }
-function opsDe(i){ var v={}; String(i.opOrigem||'').split(/[,;]/).forEach(function(x){ x=x.trim(); if(x){ var n=A.opNome(x); if(n) v[n]=1 } }); return Object.keys(v) }
+/* Nas FII/FIQ o operador vem pelo nome curto ("Gisela Oliveira"); na produção vem o nome completo do SAP com o n.º
+   ("Gisela Filipa Bacelar Pimenta de Oliveira (00000450)"). Se o nome dos dados mestre não bater com nenhum operador com horas,
+   procura o operador cujo nome completo tem o mesmo primeiro nome e todos os outros nomes (só se houver um). */
+var NAO_OP=/^(nao aplicavel|n\/?a|na|-|desconhecido|varios|outros?)$/;
+function palavras(s){ return String(s||'').replace(/\s*\(\d+\)\s*$/,'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(function(w){ return w.length>1 && ['da','de','do','das','dos','e'].indexOf(w)<0 }) }
+function resolver(ctx){ if(ctx._res) return ctx._res; var up=ctx.up||{}, cand=[];
+  Object.keys(up).forEach(function(op){ var r=A.opRec? A.opRec(op) : null, nomes=[op].concat(Object.keys(up[op].nomes||{}), r&&r.nomeCompleto? [r.nomeCompleto] : [], (r&&r.aliases)||[]);
+    nomes.forEach(function(n){ var w=palavras(n); if(w.length) cand.push({op:op, w:w}) }) });
+  var memo={};
+  return ctx._res=function(x){ if(x in memo) return memo[x]; var n=A.opNome(x), r=n;
+    if(NAO_OP.test(String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim())) r='';
+    else if(!up[n]){ var w=palavras(x), ops={};
+      if(w.length>=2) cand.forEach(function(c){ if(c.w[0]===w[0] && w.every(function(p){ return c.w.indexOf(p)>=0 })) ops[c.op]=1 });
+      var k=Object.keys(ops); if(k.length===1) r=k[0] }
+    return memo[x]=r } }
+function opsDe(i, ctx){ var v={}, res=ctx? resolver(ctx) : A.opNome; String(i.opOrigem||'').split(/[,;]/).forEach(function(x){ x=x.trim(); if(x){ var n=res(x); if(n) v[n]=1 } }); return Object.keys(v) }
 
 fator({id:'qualidade', nome:'Qualidade (FII / FIQ)', base:1,
   vazio:function(){ return {v:1, pen:0, L:[]} },
   calc:function(ctx){ var o={};
     ctx.inc.forEach(function(i){ if(i.tipo==='FII' && (i.contaInd==='nao' || i.contaInd===false)) return;
-      var p=penInc(i, ctx.c); opsDe(i).forEach(function(op){ var x=o[op]=o[op]||{pen:0, L:[]}; x.pen+=p.pen; x.L.push({i:i, pen:p.pen, r:p.r, motivo:p.motivo}) }) });
+      var p=penInc(i, ctx.c); opsDe(i, ctx).forEach(function(op){ var x=o[op]=o[op]||{pen:0, L:[]}; x.pen+=p.pen; x.L.push({i:i, pen:p.pen, r:p.r, motivo:p.motivo}) }) });
     /* ponderação pela exposição: quem tirou muito mais folhas / horas do que o operador típico do período tem mais ocasiões de errar,
        por isso cada penalização vale menos (÷ E). Ver exposicao() */
     Object.keys(o).forEach(function(k){ var x=o[k]; x.E=(ctx.exp && ctx.exp[k])||1; x.penEf=x.pen/x.E; x.v=Math.max(0, 1-x.penEf/100) });
@@ -114,7 +129,7 @@ function avaliar(p){
   var ctx={p:p, c:c, F:F.filter(function(f){ return noPer(p, f) }), inc:Q? Q.incList().filter(function(i){ return dataNoPer(p, Q.incDate(i)) }) : []};
   var R={}; FATORES.forEach(function(f){ R[f.id]=f.calc(ctx)||{};
     /* logo a seguir ao uptime: quem entra na avaliação e a exposição de cada um (usada pela qualidade e por fatores futuros) */
-    if(f.id==='uptime'){ var u=R.uptime, ops=Object.keys(u).filter(function(op){ return u[op].v!=null && u[op].ht>=c.horasMin && !fora(op, c) }), x=exposicao(u, ops, c); ctx.exp=x.E; ctx.ref=x.ref; ctx.raw=x.raw } });
+    if(f.id==='uptime'){ var u=R.uptime, ops=Object.keys(u).filter(function(op){ return u[op].v!=null && u[op].ht>=c.horasMin && !fora(op, c) }), x=exposicao(u, ops, c); ctx.exp=x.E; ctx.ref=x.ref; ctx.raw=x.raw; ctx.up=u } });
   var up=R.uptime, linhas=[], semHoras=[];
   Object.keys(up).forEach(function(op){ var u=up[op]; if(u.v==null || fora(op, c)) return; if(u.ht<c.horasMin){ semHoras.push(op); return }
     var fs={}, prod=1; FATORES.forEach(function(f){ var x=R[f.id][op] || (f.vazio? f.vazio(c) : null); if(!x) return; fs[f.id]=x; if(x.v!=null) prod*=x.v });

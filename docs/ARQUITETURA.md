@@ -77,6 +77,8 @@ Papéis em `config/perfis`: `stock` (Marcelo / Inkmaker), `tecnico` (supervisor 
 Os editores da app podem tudo. Um papel sem pessoas atribuídas fica aberto a todos.
 **Hoje a verificação é feita na interface** — com um servidor próprio deve passar para regras no servidor.
 
+**Apps embutidas — nível herdado do FLOW (11/12/2026):** a PCV Ferramentas tem níveis próprios por password (OP / PCV / SUPV). Aberta dentro do FLOW (mesmo site), lê `parent.App.S.nivel`: master, gestor e supervisor → SUPV · diretor → PCV · operador e posto → OP, sem password (`flowRole()` em `js/defs.js` do repositório PCV). Se o browser já tinha entrado num nível mais alto, fica o mais alto. Fora do FLOW continua por password.
+
 ## Acrescentar uma ferramenta
 
 1. Criar a vista num ficheiro de `js/modules/` (ou num novo, incluído no `index.html`):
@@ -203,6 +205,7 @@ Base para o futuro portal do operador (contratos, férias, faltas, pontualidade 
   - Volume de trabalho (João, 10/12/2026: quem trabalha mais e tira mais vale mais; poucas horas não chegam ao topo): `V = 1 + volBonus × log2(exposição)`, entre `volMin` e `volMax` (por omissão 25%, 50%–125%). A exposição (sem limites) é a mesma da qualidade: horas em tiragem e folhas face à mediana do período.
   - Uptime vs objetivo = Σ(tiragem ÷ objetivo da máquina) ÷ Σ horas trabalhadas (os factos do painel de produção, `window.KPI.carregarAno`, com as correções). Só máquinas com objetivo.
   - Fator de qualidade = 1 − Σ penalizações (mín. 0), pelas FII/FIQ em que o operador está em `opOrigem` ("Onde foi cometido o erro"):
+    Nome do operador na FII/FIQ (nome curto, ex. "Gisela Oliveira") ≠ nome na produção (nome completo do SAP com n.º): se o nome dos dados mestre não bater com ninguém com horas, `resolver()` procura o operador cujo nome completo tem o mesmo primeiro nome e todos os outros (só se houver um). "Não aplicável" é ignorado. Os que não batem aparecem em "com incidências mas sem horas" — corrigir com um alias em Dados mestre (11/12/2026).
     FIQ −`penFIQ`%; FII com rejeição (`qtdRejeitada ÷ qtdPedido`) até `tolFII`% → 0, acima −`penFIIpp`% por ponto percentual (máx. `penFIImax`%); FII sem quantidades −`penFIIsem`%. FII com "Conta para indicadores: Não" fica de fora.
   - **Exposição** (João, 10/12/2026): quem trabalha mais tem mais ocasiões de errar, por isso as penalizações dividem-se por `E = pesoHoras × (horas em tiragem ÷ mediana) + (1 − pesoHoras) × (folhas ÷ mediana)`, entre 1 e `maxExp`. Horas em tiragem = `f.iniciar` (estado "Iniciar" do SAP). Medianas dos operadores avaliados no mesmo período. Por omissão 50% / 50%, máx. ×5; desliga-se em Critérios (`exposicao`). Abaixo da mediana não agrava (E mín. 1).
   - Período: ano (acumulado), mês ou semana ISO; mínimo `horasMin` horas.

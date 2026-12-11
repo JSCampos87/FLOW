@@ -36,7 +36,7 @@ function canonInc(r){
   if(r.opOrigem){ var ops=String(r.opOrigem).split(',').map(function(x){ return canon('operador',x.trim()) }).join(', '); if(ops!==r.opOrigem){ o=o||Object.assign({},r); o._opOrigem=r.opOrigem; o.opOrigem=ops } }
   return o||r;
 }
-function numN(x){ return String(x==null?'':x).replace(/D/g,'').replace(/^0+/,'') }
+function numN(x){ return String(x==null?'':x).replace(/\D/g,'').replace(/^0+/,'') }
 /* ficha do operador nos dados mestre: pelo n.º (se houver) ou por qualquer nome dele */
 function opPorNum(n){ n=numN(n); return n? maps().opNum[n]||null : null }
 function opRec(v, num){ var r=num? opPorNum(num) : null; if(r) return r; if(v==null||v==='') return null; return maps().opPorNome[norm(canon('operador', v))]||null }

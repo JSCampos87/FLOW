@@ -110,7 +110,11 @@ try {
   } else {
     Ligar; $lista = Fila
     $sapAberta = [bool](Get-Process saplogon -ErrorAction SilentlyContinue)
-    if (-not $Teste) { Patch '_leitor' @{ visto = (Get-Date).ToUniversalTime().ToString('o'); estado = $(if (-not $lista.Count) { 'sem pedidos' } elseif ($sapAberta) { 'a ler ' + $lista.Count + ' OF' } else { 'SAP fechada' }); pc = $env:COMPUTERNAME } }
+    # fila vazia: grava o estado no máximo 1 vez por hora (poupa escritas; o FLOW só avisa se houver OF à espera)
+    $marca = Join-Path $FlowDir 'prep_visto.txt'
+    $gravar = $lista.Count -or -not (Test-Path -LiteralPath $marca) -or ((Get-Date) - (Get-Item -LiteralPath $marca).LastWriteTime).TotalMinutes -ge 60
+    if ($gravar) { Set-Content -LiteralPath $marca -Value (Get-Date -Format o) }
+    if (-not $Teste -and $gravar) { Patch '_leitor' @{ visto = (Get-Date).ToUniversalTime().ToString('o'); estado = $(if (-not $lista.Count) { 'sem pedidos' } elseif ($sapAberta) { 'a ler ' + $lista.Count + ' OF' } else { 'SAP fechada' }); pc = $env:COMPUTERNAME } }
     if (-not $lista.Count) { return }
     if (-not $sapAberta) { Log ("{0} OF à espera, mas a SAP não está aberta." -f $lista.Count); return }
   }

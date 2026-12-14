@@ -64,7 +64,32 @@ function wkSeg(wk){ var a=+wk.slice(0,4), s=+wk.slice(6); var l=idx().filter(fun
 function wkAnt(wk){ var l=idx().filter(function(x){ return x.id<wk }); return l.length? l[l.length-1].id : null }
 /* primeiro evento de tempo de cada máquina na semana seguinte: fecha o último segmento desta semana */
 function fronteira(prox){ var vis={}, out=[]; (prox||[]).forEach(function(e){ if(vis[e.maq] || !K.EV_TEMPO[e.ev]) return; vis[e.maq]=1; out.push(Object.assign({}, e, {fronteira:true, k:'fr|'+e.k})) }); return out }
-function horasLista(){ var out=[]; A.list('kpi_horas').forEach(function(h){ Object.keys(h.maqs||{}).forEach(function(m){ var x=h.maqs[m]||{}; out.push({maq:m, data:h.data, turno:h.turno, disp:+x.disp||0, ops:x.ops||[]}) }) }); return out }
+/* ---------- horário padrão (João, 14/12/2026) ----------
+   Cada máquina tem os turnos em que trabalha por omissão (8 h cada). No registo só se mexe no que foge ao padrão.
+   kpi_horas/_padrao {turnos:{<máq>:['0M','0T',…]}, desde}: dia da semana 0 = segunda … 6 = domingo; M 06–14, T 14–22, N 22–06 (do dia em que começa).
+   Turno sem registo dessa máquina = 8 h se estiver no padrão (de "desde" até hoje). Registado (mesmo 0) manda o registo. */
+var PAD_BASE=['6N','0M','0T','0N','1M','1T','1N','2M','2T','2N','3M','3T','3N','4M','4T'];   /* 120 h: domingo 22h a sexta 22h */
+var PAD_DEF={R908:PAD_BASE.concat(['4N','5M','5T','5N','6M']), XL105:PAD_BASE.concat(['4N','5M','5T','5N','6M']),   /* 160 h: sem domingo à tarde */
+  B145:PAD_BASE.concat(['4N','5M','5T','5N']),   /* 152 h: + sexta à noite e sábado manhã, tarde e noite */
+  B106:PAD_BASE, B104:PAD_BASE, B142:['0M','0T','1M','1T','2M','2T','3M','3T','4M','4T'], B142E:['0M','1M','2M','3M','4M'],
+  BMASTER:PAD_BASE, BVISION:PAD_BASE, CORCT:PAD_BASE, IOBOX:PAD_BASE, CD2:[]};
+var HT=8, DSEM=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+function padDoc(){ return A.get('kpi_horas','_padrao')||{} }
+function padrao(m){ var t=(padDoc().turnos||{})[m]; return Array.isArray(t)? t : (PAD_DEF[m]||[]) }
+function dowDe(d){ return (new Date(d+'T12:00:00').getDay()+6)%7 }
+function somaDias(d, n){ var x=new Date(d+'T12:00:00'); x.setDate(x.getDate()+n); return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate()) }
+function segundaDe(d){ return somaDias(d, -dowDe(d)) }
+/* o padrão conta a partir do dia a seguir ao último turno importado do Excel (ou da data escolhida em "Horário padrão") */
+function padDesde(){ var p=padDoc(); if(p.desde) return p.desde; var u=''; A.list('kpi_horas').forEach(function(h){ if(h.fonte==='excel' && h.data>u) u=h.data }); return u? somaDias(u,1) : segundaDe(hoje()) }
+function hPad(m, d, t){ return padrao(m).indexOf(dowDe(d)+t)>=0? HT : 0 }
+function regDe(m, d, t){ var h=A.get('kpi_horas', d+'_'+t); return h && h.maqs && h.maqs[m] || null }
+var _HL=null;
+function horasLista(){ var L=A.list('kpi_horas'), p=padDoc(), k=L.length+'|'+(p.alteradoEm||'')+'|'+L.reduce(function(m,h){ return (h.alteradoEm||'')>m? h.alteradoEm : m },'')+'|'+hoje();
+  if(_HL && _HL.k===k) return _HL.v;
+  var out=[], tem={}; L.forEach(function(h){ if(!h.data) return; Object.keys(h.maqs||{}).forEach(function(m){ var x=h.maqs[m]||{}; tem[m+'|'+h.data+'|'+h.turno]=1; out.push({maq:m, data:h.data, turno:h.turno, disp:+x.disp||0, ops:x.ops||[]}) }) });
+  for(var d=padDesde(), fim=hoje(), n=0; d<=fim && n<800; d=somaDias(d,1), n++) K.MAQ.forEach(function(mq){ ['M','T','N'].forEach(function(t){
+    if(!tem[mq.id+'|'+d+'|'+t] && hPad(mq.id, d, t)) out.push({maq:mq.id, data:d, turno:t, disp:HT, ops:[], padrao:true}) }) });
+  _HL={k:k, v:out}; return out }
 function corrSemana(wk){ return A.list('kpi_corr').filter(function(c){ return c.estado!=='anulada' && (c.wk===wk || K.semanaDaChave(c.k)===wk) }) }
 function ordenar(e){ return e.sort(function(a,b){ return a.maq<b.maq?-1 : a.maq>b.maq?1 : a.s-b.s }) }
 /* recalcula a semana (factos + validação) e grava; evs = eventos da semana (sem fronteira) */
@@ -107,21 +132,19 @@ function opsDaMaq(m){ var n=A.norm? A.norm : function(s){ return String(s||'').t
   return A.operadores().filter(function(o){ return String(o.maquina||'').split(',').some(function(x){ x=n(x.trim()); return x && (x===n(m.nome) || x===n(m.id) || x.indexOf(n(m.id))>=0) }) }) }
 function sapTurno(data, turno){ var wk=wkDe(data), F=MEM.fac[wk]? MEM.fac[wk].f : null; if(!F) return null; var o={};
   F.filter(function(f){ return f.dia===data && f.turno===turno }).forEach(function(f){ var m=o[f.maq]=o[f.maq]||{ht:0,dur:0,ops:{}}; m.ht+=f.ht; m.dur+=f.dur; var k=nomeOp(f.op, f.opNum)||'(sem operador)'; m.ops[k]=(m.ops[k]||0)+f.ht }); return o }
-A.register('kpi-horas',{
-  html:function(){
+function turnoHtml(){ {
     if(!H.data){ var ti=turnoInicial(); H.data=ti[0]; H.turno=ti[1] }
     var d=H.data||hoje(), t=H.turno||turnoAgora(), doc=A.get('kpi_horas', d+'_'+t)||{maqs:{}}, ed=podeEditar(), wk=wkDe(d);
     if(idxDe(wk) && !MEM.fac[wk]) factosSemana(wk).then(function(){ A.render() });
     var sap=sapTurno(d,t), opsTodos=A.operadores().map(function(o){ return o.nome });
-    var linhas=K.MAQ.map(function(m){ var x=(doc.maqs||{})[m.id]||null, ops=x? x.ops||[] : opsDaMaq(m).filter(function(o){ return turnoOk(o.turno||'',t) }).map(function(o){ return {nome:o.nome, horas:''} });
+    var linhas=K.MAQ.map(function(m){ var x=(doc.maqs||{})[m.id]||null, hp=hPad(m.id, d, t), ops=x? x.ops||[] : opsDaMaq(m).filter(function(o){ return turnoOk(o.turno||'',t) }).map(function(o){ return {nome:o.nome, horas:''} });
       var s=sap&&sap[m.id];
       return '<tr data-maq="'+m.id+'"><td><b>'+esc(m.nome)+'</b><div class="small muted">'+esc(m.setor)+'</div></td>'+
-        '<td><input class="kh-disp" type="number" step="0.5" min="0" max="12" value="'+esc(x&&x.disp!=null? x.disp : '')+'" placeholder="0"'+(ed?'':' disabled')+'></td>'+
+        '<td><input class="kh-disp" type="number" step="0.5" min="0" max="12" value="'+esc(x&&x.disp!=null? x.disp : '')+'" placeholder="'+hp+' (padrão)" title="Vazio = horário padrão ('+hp+' h)"'+(ed?'':' disabled')+'></td>'+
         '<td><div class="kh-ops">'+ops.map(function(o){ return opLinha(o, ed) }).join('')+'</div>'+(ed?'<button type="button" class="btn sm ghost" data-khadd>+ Operador</button>':'')+'</td>'+
         '<td class="n">'+(s? '<b class="mono">'+K.fmtH(s.ht)+'</b><div class="small muted">'+Object.keys(s.ops).map(function(o){ return esc(o.split(' ')[0])+' '+K.fmtH(s.ops[o]) }).join(' · ')+'</div>' : '<span class="muted">–</span>')+'</td></tr>' }).join('');
-    var ult=A.list('kpi_horas').slice().sort(function(a,b){ return a.id<b.id?1:-1 }).slice(0,40);
-    return A.head({c:C, mod:'Indicadores · Produção', title:'Registo de horas', p:'Horas por máquina, operador e turno. As <b>horas disponíveis</b> (máquina com operador) entram no relatório; as horas de cada operador ficam para a análise por operador; as horas do SAP aparecem ao lado para comparar.',
-        acts:(ed&&S.nivel==='master'?'<button class="btn" id="khImp">Importar Excel de horas disponíveis</button>':'')})+
+    var ult=A.list('kpi_horas').filter(function(h){ return h.data }).slice().sort(function(a,b){ return a.id<b.id?1:-1 }).slice(0,40);
+    return '<p class="small muted">Um turno: horas disponíveis de cada máquina (vazio = horário padrão), operadores e horas trabalhadas, e as horas do SAP ao lado para comparar.</p>'+
       '<datalist id="khDl">'+opsTodos.map(function(n){ return '<option value="'+esc(n)+'">' }).join('')+'</datalist>'+
       '<div class="filters"><label class="small">Data <input type="date" id="khD" value="'+d+'"></label><label class="small">Turno <select id="khT">'+Object.keys(TN).map(function(k){ return '<option value="'+k+'"'+(k===t?' selected':'')+'>'+TN[k]+'</option>' }).join('')+'</select></label>'+
         '<span class="small muted">Semana '+wk.slice(6)+(doc.alteradoEm?' · guardado '+esc(String(doc.alteradoEm).slice(0,16).replace('T',' ')):' · ainda não registado')+'</span></div>'+
@@ -133,8 +156,8 @@ A.register('kpi-horas',{
         {l:'Máquinas',n:1,v:function(h){ return Object.keys(h.maqs||{}).filter(function(m){ return h.maqs[m].disp>0 }).length }},
         {l:'Horas disponíveis',n:1,v:function(h){ return fmt(Object.keys(h.maqs||{}).reduce(function(s,m){ return s+(+h.maqs[m].disp||0) },0),1) }},
         {l:'Horas dos operadores',n:1,v:function(h){ return fmt(Object.keys(h.maqs||{}).reduce(function(s,m){ return s+(h.maqs[m].ops||[]).reduce(function(a,o){ return a+(+o.horas||0) },0) },0),1) }}],{click:1, empty:'Ainda sem turnos registados.'});
-  },
-  bind:function(r){
+  } }
+function bindTurno(r){
     $('khD').onchange=function(){ H.data=this.value; A.render() }; $('khT').onchange=function(){ H.turno=this.value; A.render() };
     A.bindRows(r,function(id){ var h=A.get('kpi_horas',id); if(h){ H.data=h.data; H.turno=h.turno; A.render(); window.scrollTo(0,0) } });
     r.querySelectorAll('[data-khadd]').forEach(function(b){ b.onclick=function(){ b.previousElementSibling.insertAdjacentHTML('beforeend', opLinha({nome:'',horas:''}, true)); bindX(r) } });
@@ -143,18 +166,91 @@ A.register('kpi-horas',{
       ops.forEach(function(o){ var h=o.querySelector('[data-h]'); if(o.querySelector('[data-n]').value.trim() && !h.value) h.value=8 });
       if(ops.length && [].some.call(ops,function(o){ return o.querySelector('[data-n]').value.trim() }) && !d.value) d.value=8 }) };
     if($('khOk')) $('khOk').onclick=async function(){ var b=this, d=H.data||hoje(), t=H.turno||turnoAgora(), maqs={}, erro='';
-      r.querySelectorAll('tr[data-maq]').forEach(function(tr){ var disp=parseFloat(tr.querySelector('.kh-disp').value)||0, ops=[];
+      r.querySelectorAll('tr[data-maq]').forEach(function(tr){ var raw=String(tr.querySelector('.kh-disp').value).trim(), disp=parseFloat(raw.replace(',','.'))||0, ops=[];
         tr.querySelectorAll('.kh-op').forEach(function(o){ var n=o.querySelector('[data-n]').value.trim(), h=parseFloat(o.querySelector('[data-h]').value)||0; if(n) ops.push({nome:nomeOp(n), horas:h}); if(h>12) erro='Há operadores com mais de 12 h num turno.' });
         if(disp>12) erro='As horas disponíveis de uma máquina num turno não passam de 12.';
-        if(disp || ops.length) maqs[tr.dataset.maq]={disp:disp, ops:ops} });
+        if(raw!=='' || ops.length) maqs[tr.dataset.maq]={disp:raw===''? hPad(tr.dataset.maq, d, t) : disp, ops:ops} });
       if(erro){ $('khE').textContent=erro; return }
       b.disabled=true; var id=d+'_'+t, ant=A.get('kpi_horas',id);
       try{ await A.put('kpi_horas', id, Object.assign({}, ant? A.clean(ant) : {}, {data:d, turno:t, maqs:maqs, por:S.uid||'', porNome:S.names[S.uid]||''}));
         A.toast('Turno guardado.'); var wk=wkDe(d); if(idxDe(wk) && podeEditar()) recalcular(wk).catch(function(){}) }
       catch(e){ $('khE').textContent=e&&e.user? e.message : 'Não foi possível guardar.'; b.disabled=false } };
     if($('khImp')) $('khImp').onclick=importarHoras;
-  }
+}
+/* ---------- registo de horas: Semana (por omissão), Turno (detalhe com operadores) e Horário padrão ---------- */
+var CG='var(--c-gp)';
+function rotT(t){ return t==='M'? 'Manhã' : t==='T'? 'Tarde' : 'Noite' }
+function semanaHtml(ed){
+  var seg=H.seg||(H.seg=segundaDe(hoje())), dias=[0,1,2,3,4,5,6].map(function(i){ return somaDias(seg,i) }), wk=wkDe(seg), TT=['M','T','N'];
+  var cab='<tr><th rowspan="2">Máquina</th>'+dias.map(function(d,i){ return '<th colspan="3" class="kw-dia'+(d===hoje()?' hoje':'')+'">'+DSEM[i]+' <span class="muted">'+d.slice(8,10)+'/'+d.slice(5,7)+'</span></th>' }).join('')+'<th rowspan="2" class="n">Semana</th><th rowspan="2" class="n">Padrão</th></tr>'+
+    '<tr>'+dias.map(function(d){ return TT.map(function(t){ return '<th class="kw-t"><button type="button" class="lk" data-kt="'+d+'|'+t+'" title="'+rotT(t)+' de '+d+': operadores e SAP">'+t+'</button></th>' }).join('') }).join('')+'</tr>';
+  var tot=0, totP=0;
+  var linhas=K.MAQ.map(function(m){ var s=0, sp=0;
+    var cel=dias.map(function(d){ return TT.map(function(t){ var hp=hPad(m.id,d,t), x=regDe(m.id,d,t), v=x? +x.disp||0 : hp; s+=v; sp+=hp;
+      var cls=!x? (hp? 'pad' : 'zero') : v>hp? 'mais' : v<hp? 'menos' : 'pad';
+      return '<td class="kw-c '+cls+'">'+(ed? '<input type="number" min="0" max="12" step="0.5" inputmode="decimal" data-kc="'+m.id+'|'+d+'|'+t+'" value="'+(v||(x?0:''))+'" placeholder="'+(hp?hp:'·')+'" aria-label="'+esc(m.nome)+' '+d+' '+rotT(t)+'">' : (v||'·'))+'</td>' }).join('') }).join('');
+    tot+=s; totP+=sp; var dif=s-sp;
+    return '<tr><th class="kw-m">'+esc(m.nome)+'</th>'+cel+'<td class="n"><b class="mono">'+fmt(s,0)+'</b>'+(dif? ' <span class="kw-d '+(dif>0?'mais':'menos')+'">'+(dif>0?'+':'')+fmt(dif,1)+'</span>' : '')+'</td><td class="n muted mono">'+fmt(sp,0)+'</td></tr>' }).join('');
+  return '<div class="filters"><button class="btn sm" id="kwAnt" aria-label="Semana anterior">‹</button><input type="date" id="kwD" value="'+seg+'"><button class="btn sm" id="kwSeg" aria-label="Semana seguinte">›</button>'+
+      '<span class="small muted">Semana '+wk.slice(6)+' · '+fmt(tot,0)+' h de '+fmt(totP,0)+' h do padrão'+(tot!==totP? ' ('+(tot>totP?'+':'')+fmt(tot-totP,1)+' h)' : '')+'</span></div>'+
+    '<p class="small muted" style="margin:0 0 8px">Cada célula é um turno (M manhã, T tarde, N noite) com as horas do <b>horário padrão</b>. Só mexa no que mudou: escreva as horas reais (0 = parada, 4 = meio turno, 12 = turno longo). '+
+      '<span class="kw-leg menos">menos</span> <span class="kw-leg mais">mais</span> que o padrão. Apagar o valor volta ao padrão. Carregue na letra do turno para registar operadores.</p>'+
+    '<div class="tw"><table class="t kw"><thead>'+cab+'</thead><tbody>'+linhas+'</tbody></table></div>' }
+function bindSemana(r){
+  var q=function(id){ return r.querySelector('#'+id) };
+  q('kwAnt').onclick=function(){ H.seg=somaDias(H.seg,-7); A.render() }; q('kwSeg').onclick=function(){ H.seg=somaDias(H.seg,7); A.render() };
+  q('kwD').onchange=function(){ if(this.value){ H.seg=segundaDe(this.value); A.render() } };
+  r.querySelectorAll('[data-kt]').forEach(function(b){ b.onclick=function(){ var p=b.dataset.kt.split('|'); H.data=p[0]; H.turno=p[1]; S.tabs.kh='turno'; A.render(); window.scrollTo(0,0) } });
+  r.querySelectorAll('[data-kc]').forEach(function(inp){
+    inp.onkeydown=function(e){ if(e.key==='Enter'){ e.preventDefault(); inp.blur() } };
+    inp.onchange=function(){ var p=inp.dataset.kc.split('|'), raw=String(inp.value).replace(',','.').trim(), v=raw===''? null : +raw;
+      if(v!=null && !(v>=0 && v<=12)){ A.toast('Horas de 0 a 12 por turno.'); inp.value=''; return }
+      gravarCel(p[0], p[1], p[2], v).catch(function(e){ A.toast(e&&e.user? e.message : 'Não foi possível guardar.') }) } }) }
+/* uma célula: igual ao padrão (ou vazio) e sem operadores apaga o registo, para valer o padrão */
+async function gravarCel(m, d, t, v){
+  var id=d+'_'+t, ant=A.get('kpi_horas',id)||{}, maqs=Object.assign({}, ant.maqs||{}), x=maqs[m]||{}, hp=hPad(m,d,t), ops=x.ops||[];
+  if(v==null || (v===hp && !ops.length)){ if(!maqs[m]) return; if(ops.length) maqs[m]={disp:hp, ops:ops}; else delete maqs[m] }
+  else maqs[m]=Object.assign({}, x, {disp:v, ops:ops});
+  await A.put('kpi_horas', id, Object.assign({}, A.clean(ant), {data:d, turno:t, maqs:maqs, por:S.uid||'', porNome:S.names[S.uid]||''}));
+  var wk=wkDe(d); clearTimeout(gravarCel._t); gravarCel._t=setTimeout(function(){ if(idxDe(wk) && podeEditar()) recalcular(wk).catch(function(){}) }, 4000) }
+
+function padraoHtml(ed){
+  var TT=['M','T','N'], p=padDoc();
+  var cab='<tr><th rowspan="2">Máquina</th>'+DSEM.map(function(n){ return '<th colspan="3" class="kw-dia">'+n+'</th>' }).join('')+'<th rowspan="2" class="n">h / semana</th></tr><tr>'+DSEM.map(function(){ return TT.map(function(t){ return '<th class="kw-t">'+t+'</th>' }).join('') }).join('')+'</tr>';
+  var linhas=K.MAQ.map(function(m){ var P=padrao(m.id);
+    return '<tr data-pm="'+m.id+'"><th class="kw-m">'+esc(m.nome)+'</th>'+DSEM.map(function(n,i){ return TT.map(function(t){ var on=P.indexOf(i+t)>=0;
+      return '<td class="kw-c '+(on?'pad':'zero')+'"><input type="checkbox" data-pt="'+i+t+'"'+(on?' checked':'')+(ed?'':' disabled')+' aria-label="'+esc(m.nome)+' '+n+' '+rotT(t)+'"></td>' }).join('') }).join('')+
+      '<td class="n"><b class="mono" data-ph>'+fmt(P.length*HT,0)+'</b></td></tr>' }).join('');
+  return '<p class="small muted" style="margin:0 0 8px">Os turnos em que cada máquina trabalha numa semana normal ('+HT+' h cada). É a base do registo: na semana só se corrige o que foge a isto. '+
+      'A noite (N) começa às 22h do dia indicado: a semana normal começa domingo às 22h.</p>'+
+    '<div class="tw"><table class="t kw"><thead>'+cab+'</thead><tbody>'+linhas+'</tbody></table></div>'+
+    '<div class="filters"><label class="small">O padrão conta a partir de <input type="date" id="kpDesde" value="'+esc(padDesde())+'"'+(ed?'':' disabled')+'></label>'+
+      '<span class="small muted">Antes desta data valem só os turnos registados (ex.: o Excel importado).</span></div>'+
+    (ed? '<div class="foot" style="justify-content:flex-start"><button class="btn primary" id="kpOk">Gravar horário padrão</button><button class="btn ghost" id="kpDef">Repor o padrão inicial</button></div>' : '') }
+function bindPadrao(r){
+  var soma=function(tr){ tr.querySelector('[data-ph]').textContent=fmt(tr.querySelectorAll('[data-pt]:checked').length*HT,0) };
+  r.querySelectorAll('[data-pt]').forEach(function(c){ c.onchange=function(){ c.parentNode.className='kw-c '+(c.checked?'pad':'zero'); soma(c.closest('tr')) } });
+  var ok=r.querySelector('#kpOk'); if(!ok) return;
+  r.querySelector('#kpDef').onclick=function(){ r.querySelectorAll('tr[data-pm]').forEach(function(tr){ var P=PAD_DEF[tr.dataset.pm]||[];
+    tr.querySelectorAll('[data-pt]').forEach(function(c){ c.checked=P.indexOf(c.dataset.pt)>=0; c.parentNode.className='kw-c '+(c.checked?'pad':'zero') }); soma(tr) }) };
+  ok.onclick=function(){ var T={}; r.querySelectorAll('tr[data-pm]').forEach(function(tr){ T[tr.dataset.pm]=[].map.call(tr.querySelectorAll('[data-pt]:checked'), function(c){ return c.dataset.pt }) });
+    var ant=padDoc(), novo=Object.assign({}, A.clean(ant), {turnos:T, desde:r.querySelector('#kpDesde').value||padDesde()});
+    ok.disabled=true; A.put('kpi_horas','_padrao', novo).then(function(){ A.toast('Horário padrão gravado.'); S.tabs.kh='semana'; A.render() })
+      .catch(function(e){ ok.disabled=false; A.toast(e&&e.user? e.message : 'Não foi possível gravar.') }) } }
+
+A.register('kpi-horas',{
+  html:function(){ var ed=podeEditar(), t=A.tab('kh','semana');
+    return A.head({c:CG, mod:'Gestão de produção', title:'Registo de horas', p:'Horas disponíveis de cada máquina por turno. Parte do <b>horário padrão</b> de cada máquina: só regista o que mudou (paragens, meio turno, turnos a mais).',
+        acts:(ed&&S.nivel==='master'?'<button class="btn" id="khImp">Importar Excel de horas disponíveis</button>':'')})+
+      A.tabs('kh', [['semana','Semana'], ['turno','Turno (operadores)'], ['padrao','Horário padrão']], t)+
+      (t==='turno'? turnoHtml() : t==='padrao'? padraoHtml(ed) : semanaHtml(ed))+
+      (ed? '' : '<p class="small muted">Só consulta: o registo de horas pede a permissão "Indicadores de produção" ou perfil de supervisor.</p>') },
+  bind:function(r){ var t=A.tab('kh','semana');
+    if(t==='turno') return bindTurno(r);
+    if($('khImp')) $('khImp').onclick=importarHoras;
+    if(t==='padrao') bindPadrao(r); else bindSemana(r) }
 });
+
 function turnoOk(tx, t){ tx=String(tx).toLowerCase(); return (t==='M' && /(1|manh|06)/.test(tx)) || (t==='T' && /(2|tard|14)/.test(tx)) || (t==='N' && /(3|noit|22)/.test(tx)) || !/(1|2|3|manh|tard|noit)/.test(tx) }
 function opLinha(o, ed){ return '<div class="kh-op"><input data-n list="khDl" placeholder="Operador" value="'+esc(o.nome||'')+'"'+(ed?'':' disabled')+'><input data-h type="number" step="0.5" min="0" max="12" placeholder="h" value="'+esc(o.horas===''||o.horas==null? '' : o.horas)+'"'+(ed?'':' disabled')+'>'+(ed?'<button type="button" class="btn sm ghost" data-khx title="Tirar">×</button>':'')+'</div>' }
 function bindX(r){ r.querySelectorAll('[data-khx]').forEach(function(b){ b.onclick=function(){ b.parentNode.remove() } }) }

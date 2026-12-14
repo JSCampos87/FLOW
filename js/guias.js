@@ -238,10 +238,11 @@ var G={
     x:[[OK,'Conforme'],[BAD,'Não conforme'],[WARN,'Leituras fora'],[MUTE,'Sem critério']]},
 
   /* ---------- Indicadores ---------- */
-  'kpi-horas':{s:'Horas por máquina, operador e turno',
-    p:[['filter','Escolher','Abre no primeiro turno da semana anterior ainda sem horas (regista-se na segunda ou terça seguintes). Mude a data e o turno (manhã 06–14, tarde 14–22, noite 22–06) se precisar.'],
-       ['clock','Preencher','Horas disponíveis da máquina e horas de cada operador. "Preencher 8 h" completa as linhas com operador.'],
-       ['chart','Comparar','A coluna do SAP mostra as horas trabalhadas que o SAP apurou nesse turno.']]},
+  'kpi-horas':{s:'Horas das máquinas: só o que foge ao padrão',
+    p:[['calendar','Semana','Cada célula é um turno (M, T, N) já com as horas do horário padrão. ‹ › muda de semana.'],
+       ['edit','Corrigir','Só mexa no que mudou: 0 = máquina parada, 4 = meio turno, 8 num turno fora do padrão = turno a mais. Laranja = menos, verde = mais. Apagar volta ao padrão.'],
+       ['people','Operadores','Carregue na letra do turno (ou no separador “Turno”) para registar operadores e comparar com o SAP.'],
+       ['gear','Horário padrão','Os turnos de uma semana normal de cada máquina. Muda-se aqui quando o horário muda.']]},
   'kpi-sap':{s:'Excel do SAP: importar, comparar e corrigir',
     p:[['upload','Carregar','"Carregar Excel do SAP" (Document Export). Pode voltar a carregar o mesmo ficheiro: não duplica.'],
        ['list','Resumo','Período, linhas, registos novos, alterados, retirados e correções afetadas, por semana.'],

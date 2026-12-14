@@ -251,6 +251,12 @@ Todos os PDCA de projeto no mesmo sítio, em vez de um Excel por projeto.
 Setor novo (João, 14/12/2026) para a gestão das pessoas e do tempo da produção: Escala de fim de semana, Horas extra e Registo de horas (estes dois saíram de Indicadores; o código do Registo de horas continua em `kpi.js`). A seguir: marcação de férias e horários das máquinas (à espera dos ficheiros de exemplo).
 `aberto:true` no setor: `setorOk` deixa-o aberto a todos, como Indicadores; cada ferramenta decide o acesso (`App.TOOLOK`). Cor `--c-gp`.
 
+### Registo de horas com horário padrão (`#kpi-horas`, `js/modules/kpi.js`, 14/12/2026)
+
+Cada máquina tem um **horário padrão** (turnos de 8 h numa semana normal) em `kpi_horas/_padrao` `{turnos:{<máq>:['0M',…,'6N']}, desde}` (0 = segunda … 6 = domingo; a noite começa às 22h do dia indicado). Por omissão `PAD_DEF`: R908 e XL105 160 h (sem domingo à tarde), B145 152 h, B106 / B104 / BMaster / BVision / Pasaban / IOBOX 120 h (domingo 22h a sexta 22h), B142 80 h (manhã e tarde, segunda a sexta), B142E 40 h (manhãs), CD2 0 h.
+`horasLista()` (que alimenta a validação, o PDF e o painel) junta aos turnos registados os turnos do padrão sem registo, de `desde` (por omissão o dia a seguir ao último turno importado do Excel) até hoje. Um registo (mesmo 0) manda sobre o padrão; gravar o valor do padrão sem operadores apaga o registo.
+Ecrã: separadores Semana (grelha máquina × 21 turnos, só se escreve o que muda), Turno (o detalhe antigo, com operadores e SAP; vazio = padrão) e Horário padrão.
+
 ### Escala de fim de semana (`#escala`, `js/modules/escala.js`)
 
 Substitui o Excel "Gestão de equipas fim de semana" que a supervisão envia todas as semanas.

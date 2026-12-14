@@ -67,9 +67,7 @@ function assunto(r){ return 'Requisição '+r.numero+' · '+A.mName(r.maquina)+(
 function gas(){ var g=A.cfg('email')||{}; return g.scriptUrl&&g.token? g : null }
 async function gasSend(to, subject, message){
   var g=gas(); if(!g) throw new Error('Apps Script não configurado');
-  var r=await fetch(g.scriptUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:g.token, to:[to], cc:[], subject:subject, message:message})});
-  var j=null; try{ j=await r.json() }catch(e){}
-  if(!r.ok||!j||!j.ok) throw new Error((j&&j.err)||('HTTP '+r.status));
+  await A.mail.send([to], [], subject, message, []);   /* com a assinatura do FLOW */
 }
 function abrirCorreio(r){ location.href='mailto:'+encodeURIComponent(destino())+'?subject='+encodeURIComponent(assunto(r))+'&body='+encodeURIComponent(textoEmail(r)) }
 /* devolve true se seguiu automaticamente; regista no documento quando foi enviado */

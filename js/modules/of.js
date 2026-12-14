@@ -51,7 +51,11 @@ function eventos(of){
 function timeline(ev){ return ev.length? '<div class="tl">'+ev.map(function(e){ return '<div class="tl-i" style="--c:'+e.c+'"><i></i><div><div class="tl-h"><span class="tl-d">'+esc(e.d.slice(0,16).replace('T',' '))+'</span><b>'+(e.href?'<a href="'+e.href+'" style="color:inherit">'+esc(e.t)+'</a>':esc(e.t))+'</b></div><p>'+esc(e.txt)+'</p></div></div>' }).join('')+'</div>' : '<div class="cht-empty">Ainda não há registos desta OF no FLOW.</div>' }
 function specBox(mm){
   var s=sapMM(mm); if(!s.mm&&!s.descricao) return '<p class="muted small">MM sem specs na biblioteca.</p>';
-  var kv=[['Descrição',s.descricao],['Cortante',s.cortante],['Maços por base',s.macosBase],['Maços por altura',s.camadas],['Unidades por palete',s.unPalete],['Altura da palete',s.alturaPalete?s.alturaPalete+' mm':''],['Cantoneiras',s.cantoneiras===true?'Sim':s.cantoneiras===false?'Não':''],['Tampo',s.tampo?'Sim':''],['Filme',s.filme]];
+  var kv=[['Descrição',s.descricao],['Cortante',s.cortante],['Maços por base',s.macosBase],['Maços por altura',s.camadas],['Unidades por palete',s.unPalete],['Altura da palete',s.alturaPalete?s.alturaPalete+' mm':''],['Cantoneiras',s.cantoneiras===true?'Sim':s.cantoneiras===false?'Não':''],['Tampo',s.tampo?'Sim':''],['Filme',s.filme],
+    /* classificação do SAP (tarefa agendada scripts/atualizar_sap.ps1) */
+    ['Cód. cortante SAP',s.codCortante],['Desenho técnico',s.desenho],['Cliente (n.º SAP)',s.nCliente],['Código do cliente',s.codCliente],['Mercado',s.mercado],['Tipo de artigo',s.tipoArtigo],
+    ['Dimensões',s.comprimento&&s.largura? s.comprimento+' × '+s.largura+' mm' : ''],['Gramagem',s.gramagem?s.gramagem+' g/m²':''],['Tipo de cartão',s.tipoCartao],['ETP',s.etp],['N.º de cores',s.nCores],
+    ['Colagem',s.colagem],['Utilização prevista',s.utilizacao],['Certificação florestal',s.certificacao]];
   return '<dl class="detail">'+kv.filter(function(x){return x[1]!=null&&x[1]!==''}).map(function(x){return '<div><dt>'+x[0]+'</dt><dd>'+esc(x[1])+'</dd></div>'}).join('')+'</dl>';
 }
 

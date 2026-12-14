@@ -68,14 +68,26 @@ try {
   $C = [ordered]@{ mm = (Ix '^(Objeto|Material)\b'); descricao = (Ix 'Denomina|Descri'); protecao = (Ix 'Prote[cç][aã]o'); separacao = (Ix 'Separa[cç][aã]o');
     altura = (Ix 'Alt_MAX|Altura.*Palete'); cantoneiras = (Ix 'Cantoneira'); retratil = (Ix 'Retr[aá]til'); base = (Ix 'Ma.o Base|Ma.os.*Base'); camadas = (Ix 'Ma.o Altura|Camadas');
     brick = (Ix 'Brick'); filme = (Ix 'Filme'); cintaL = (Ix 'Cinta Longitudinal'); cintaT = (Ix 'Cinta Transversal');
-    cortante = (Ix '^Cortante'); unMaco = (Ix 'Unid.*Ma[cç]o|Uni.*por.*Ma[cç]o'); unPalete = (Ix 'Unid.*Palete|Uni.*por.*Palete'); exemplares = (Ix 'Exemplares|Poses') }
+    cortante = (Ix '^Cortante'); unMaco = (Ix 'Unid.*Ma[cç]o|Uni.*por.*Ma[cç]o'); unPalete = (Ix 'Unid.*Palete|Uni.*por.*Palete'); exemplares = (Ix 'Exemplares|Poses')
+    # classificação Z_PRODUTOACABADO (CL20N): dados gerais do MM, para preencher FII, FIQ, embalamento…
+    cliente = (Ix '^(Nome.*Cliente|Cliente)$'); nCliente = (Ix 'N.{0,3}\s*de Cliente|^N.*Cliente$'); mercado = (Ix '^Mercado'); desenho = (Ix 'Desenho T'); codCliente = (Ix 'Material do Cli');
+    comprimento = (Ix '^Comprimento'); largura = (Ix '^Largura'); nCores = (Ix 'N[uú]mero de Cores'); tipoCor = (Ix '^Tipo de Cor'); hepta = (Ix 'Hepta');
+    verniz = (Ix '^Tipo de Verniz$'); vernizVerso = (Ix 'Verniz Verso'); embalagem = (Ix '^Tipo de Embalagem'); colagem = (Ix '^Tipo de Colagem'); utilizacao = (Ix 'Utiliza[cç][aã]o Prevista');
+    cartolinaBase = (Ix 'Cartolina Base'); tipoArtigo = (Ix '^Tipo de Artigo'); processoImp = (Ix 'Processo de impress'); tipoCV = (Ix 'Tipo corte e vinco'); tipoEstampagem = (Ix '^Tipo de estampagem');
+    plastificacao = (Ix 'pl[aá]sti(fica|ciza)'); braille = (Ix '^Braille'); relevo = (Ix '^Relevo'); estampagem = (Ix '^Estampagem'); reservaVerniz = (Ix '^Reserva Verniz');
+    gramagem = (Ix '^Gramagem'); espessura = (Ix '^Espessura'); etp = (Ix '^ETP$'); tipoCartao = (Ix '^Tipo de Cart[aã]o'); certificacao = (Ix 'Certifica[cç][aã]o Florestal') }
   if ($C.mm -lt 0) { throw 'Falta a coluna do material (Objeto / Material) na primeira linha.' }
   $usadas = ($C.Keys | Where-Object { $C[$_] -ge 0 }) -join ', '
   # rápido: índices das colunas em variáveis e JSON escrito à mão (o ConvertTo-Json do PowerShell 5 demora minutos com 39 000 MM)
   $inv = [Globalization.CultureInfo]::InvariantCulture
   function Q([string]$t) { '"' + $t.Replace('\', '\\').Replace('"', '\"').Replace("`r", ' ').Replace("`n", ' ').Replace("`t", ' ') + '"' }
-  $TXT = @(@('descricao', $C.descricao), @('protecao', $C.protecao), @('separacao', $C.separacao), @('brick', $C.brick), @('filme', $C.filme), @('cortante', $C.cortante)) | Where-Object { $_[1] -ge 0 }
-  $NUM = @(@('macosBase', $C.base), @('camadas', $C.camadas), @('cintaL', $C.cintaL), @('cintaT', $C.cintaT), @('unMaco', $C.unMaco), @('unPalete', $C.unPalete), @('exemplares', $C.exemplares)) | Where-Object { $_[1] -ge 0 }
+  $TXT = @(@('descricao', $C.descricao), @('protecao', $C.protecao), @('separacao', $C.separacao), @('brick', $C.brick), @('filme', $C.filme), @('codCortante', $C.cortante),
+    @('cliente', $C.cliente), @('nCliente', $C.nCliente), @('mercado', $C.mercado), @('desenho', $C.desenho), @('codCliente', $C.codCliente), @('tipoCor', $C.tipoCor), @('hepta', $C.hepta),
+    @('verniz', $C.verniz), @('vernizVerso', $C.vernizVerso), @('embalagem', $C.embalagem), @('colagem', $C.colagem), @('utilizacao', $C.utilizacao), @('cartolinaBase', $C.cartolinaBase),
+    @('tipoArtigo', $C.tipoArtigo), @('processoImp', $C.processoImp), @('tipoCV', $C.tipoCV), @('tipoEstampagem', $C.tipoEstampagem), @('plastificacao', $C.plastificacao),
+    @('braille', $C.braille), @('relevo', $C.relevo), @('estampagem', $C.estampagem), @('reservaVerniz', $C.reservaVerniz), @('etp', $C.etp), @('tipoCartao', $C.tipoCartao), @('certificacao', $C.certificacao)) | Where-Object { $_[1] -ge 0 }
+  $NUM = @(@('macosBase', $C.base), @('camadas', $C.camadas), @('cintaL', $C.cintaL), @('cintaT', $C.cintaT), @('unMaco', $C.unMaco), @('unPalete', $C.unPalete), @('exemplares', $C.exemplares),
+    @('comprimento', $C.comprimento), @('largura', $C.largura), @('nCores', $C.nCores), @('gramagem', $C.gramagem), @('espessura', $C.espessura)) | Where-Object { $_[1] -ge 0 }
   $YNC = @(@('cantoneiras', $C.cantoneiras), @('retratil', $C.retratil)) | Where-Object { $_[1] -ge 0 }
   $iMM = $C.mm; $iAlt = $C.altura; $iPro = $C.protecao
   $sb = New-Object Text.StringBuilder; [void]$sb.Append('['); $n = 0
@@ -85,7 +97,7 @@ try {
     foreach ($c in $TXT) { $v = ([string]$r[$c[1]]).Trim(); if ($v) { $p.Add('"' + $c[0] + '":' + (Q $v)) } }
     if ($iAlt -ge 0) { $t = (([string]$r[$iAlt]).Trim() -replace '\s*cm$', '').Replace(',', '.'); $x = 0.0
       if ($t -and [double]::TryParse($t, [Globalization.NumberStyles]::Float, $inv, [ref]$x)) { $p.Add('"alturaPalete":' + [math]::Round($x * 10).ToString($inv)) } }   # cm -> mm
-    foreach ($c in $NUM) { $t = ([string]$r[$c[1]]).Trim().Replace(',', '.'); $x = 0.0
+    foreach ($c in $NUM) { $t = ([string]$r[$c[1]]).Trim().Replace(',', '.'); if ($t -match '^-?[0-9]+(\.[0-9]+)?') { $t = $Matches[0] }; $x = 0.0
       if ($t -and [double]::TryParse($t, [Globalization.NumberStyles]::Float, $inv, [ref]$x)) { $p.Add('"' + $c[0] + '":' + $x.ToString($inv)) } }
     foreach ($c in $YNC) { $t = ([string]$r[$c[1]]).Trim().ToUpper(); if ($t -match '^(SIM|S|X|1)\b') { $p.Add('"' + $c[0] + '":true') } elseif ($t -match '^(NAO|NÃO|N|0)\b') { $p.Add('"' + $c[0] + '":false') } }
     if ($iPro -ge 0 -and ([string]$r[$iPro]) -match 'madeira') { $p.Add('"tampo":true') }

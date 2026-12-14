@@ -468,12 +468,26 @@ A.register('perfis',{
 var SCRIPT_GH='https://github.com/jscampos87/FLOW/blob/main/scripts/email-apps-script.gs';
 function mcfg(){ return A.cfg('email')||{} }
 function lista(v){ return (Array.isArray(v)? v : String(v||'').split(/[\s,;]+/)).map(function(x){return String(x).trim()}).filter(Boolean) }
+/* assinatura de todos os emails do FLOW: banner FLOW · Graphicsleader (assets/assinatura-email.png), embutido no corpo em HTML (cid:flowsig).
+   Os emails só em texto passam a HTML com o mesmo texto; quem já manda HTML recebe a assinatura no fim. extra.semAssinatura desliga-a. */
+var SIG=null;
+function sigB64(){ if(!SIG) SIG=fetch('assets/assinatura-email.png').then(function(r){ if(!r.ok) throw 0; return r.blob() }).then(function(b){ return new Promise(function(res){ var f=new FileReader(); f.onload=function(){ res(String(f.result).split(',')[1]) }; f.onerror=function(){ res(null) }; f.readAsDataURL(b) }) }).catch(function(){ SIG=null; return null });
+  return SIG }
+function textoHtml(t){ return '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5;color:#1d2327">'+esc(String(t||'').replace(/\n-- ?\n[\s\S]*$/,'')).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1">$1</a>').replace(/\n/g,'<br>')+'</div>' }
+async function comAssinatura(message, extra){
+  extra=Object.assign({}, extra||{}); if(extra.semAssinatura){ delete extra.semAssinatura; return extra }
+  var b64=null; try{ b64=await sigB64() }catch(e){} if(!b64) return extra;
+  var img='<p style="margin:24px 0 0"><img src="cid:flowsig" width="553" height="110" alt="FLOW · Graphicsleader" style="display:block;width:553px;max-width:100%;height:auto;border:0"></p>';
+  extra.html=(extra.html||textoHtml(message))+img;
+  extra.inline=(extra.inline||[]).filter(function(x){ return x.cid!=='flowsig' }).concat([{cid:'flowsig', mime:'image/png', b64:b64}]);
+  return extra }
 A.mail={
   cfg:mcfg,
   ok:function(){ var c=mcfg(); return !!(c.scriptUrl&&c.token) },
   /* extra (opcional, Apps Script versão 3): {html, inline:[{cid, mime, b64}]} — corpo em HTML com imagens embutidas (ex.: assinatura) */
   send:async function(to, cc, subject, message, attachments, extra){
     var c=mcfg(); if(!c.scriptUrl||!c.token) throw new Error('Envio de emails não configurado (Configuração › Email).');
+    extra=await comAssinatura(message, extra);
     var r=await fetch(c.scriptUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({token:c.token,to:lista(to),cc:lista(cc),subject:subject,message:message,attachments:attachments||[]}, extra||{}))});
     var j=null; try{ j=await r.json() }catch(e){}
     if(!r.ok||!j||!j.ok) throw new Error((j&&j.err)||('HTTP '+r.status));

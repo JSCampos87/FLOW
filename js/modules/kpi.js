@@ -830,22 +830,6 @@ function janelaPdf(){
     $('ppOk').onclick=function(){ gerar(this, false) }; $('ppMail').onclick=function(){ gerar(this, true) };
   });
 }
-/* assinatura do email numa imagem: "Email gerado automaticamente pelo FLOW" em pequeno e, por baixo, o logotipo Hinojosa + FLOW.
-   Desenhada no browser com as variáveis de css/flow.css. */
-async function assinaturaPng(){
-  var cs=getComputedStyle(document.documentElement), tk=function(n){ return cs.getPropertyValue(n).trim() }, T={fg:tk('--fg'), muted:tk('--muted'), faint:tk('--faint'), line:tk('--line'), brand:tk('--brand'), surface:tk('--surface'), fd:tk('--f-display'), fb:tk('--f-body')};
-  var img=await new Promise(function(res){ var i=new Image(); i.onload=function(){ res(i) }; i.onerror=function(){ res(null) }; i.src='assets/logo.png' });
-  try{ if(document.fonts) await document.fonts.ready }catch(e){}
-  var W=360, Hh=70, k=2, cv=document.createElement('canvas'); cv.width=W*k; cv.height=Hh*k; var g=cv.getContext('2d'); g.scale(k,k);
-  g.fillStyle=T.surface; g.fillRect(0,0,W,Hh);
-  g.fillStyle=T.faint; g.font='italic 11px '+T.fb; g.textBaseline='top'; g.fillText('Email gerado automaticamente pelo FLOW', 0, 2);
-  g.strokeStyle=T.line; g.lineWidth=1; g.beginPath(); g.moveTo(0,21.5); g.lineTo(W,21.5); g.stroke();
-  var x=0; if(img){ var h=26, w=img.width*h/img.height; g.drawImage(img, 0, 34, w, h); x=w+12 }
-  g.strokeStyle=T.line; g.beginPath(); g.moveTo(x+.5,32); g.lineTo(x+.5,62); g.stroke(); x+=12;
-  g.fillStyle=T.brand; g.font='700 24px '+T.fd; g.textBaseline='alphabetic'; g.fillText('FLOW', x, 52);
-  g.fillStyle=T.muted; g.font='500 10px '+T.fb; g.fillText('Graphicsleader', x, 64);
-  return {b64:cv.toDataURL('image/png').split(',')[1], w:W, h:Hh, fg:T.fg, fb:T.fb};
-}
 /* "à semana W48" / "às semanas W45, W46 e W47" / "ao período de 01/11/2026 a 22/11/2026" */
 function relativoA(r){ var o=r.o||{modo:'sem'}, ws=function(L){ L=L.map(function(w){ return 'W'+pad(w) }); return L.length>1? L.slice(0,-1).join(', ')+' e '+L[L.length-1] : L[0] };
   return o.modo==='sem'? 'à semana W'+pad(r.sem) : o.modo==='semanas'? (o.sems.length>1? 'às semanas ' : 'à semana ')+ws(o.sems.slice().sort(function(a,b){ return a-b })) : 'ao período de '+fdt(o.de)+' a '+fdt(o.ate) }
@@ -854,11 +838,10 @@ async function enviarPdf(r){
   var c=rcfg(), to=emails(c.lista), cc=emails(c.cc), assunto=(c.assunto||'Indicadores de Produção · {periodo}').replace('{periodo}', r.periodo);
   var frase='Seguem os indicadores de produção relativos '+relativoA(r)+'.', msg='Bom dia,\n\n'+frase+'\n\n--\nEmail gerado automaticamente pelo FLOW · Hinojosa';
   if(!A.mail.ok()){ location.href='mailto:'+encodeURIComponent(to.join(','))+'?'+(cc.length?'cc='+encodeURIComponent(cc.join(','))+'&':'')+'subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(msg+'\n\n(anexar o ficheiro '+r.nome+')'); return {ok:false, err:'Apps Script não configurado: abriu o programa de correio. Anexe o PDF descarregado.'} }
-  var sig=null; try{ sig=await assinaturaPng() }catch(e){}
-  var html=sig? '<div style="font-family:'+esc(sig.fb)+';font-size:14px;line-height:1.5;color:'+esc(sig.fg)+'"><p>Bom dia,</p><p>'+esc(frase)+'</p><p style="margin-top:28px"><img src="cid:assinatura" width="'+sig.w+'" height="'+sig.h+'" alt="Email gerado automaticamente pelo FLOW · Hinojosa"></p></div>' : '';
-  var j; try{ j=await A.mail.send(to, cc, assunto, msg, [{name:r.nome, mime:'application/pdf', b64:r.doc.output('datauristring').split(',')[1]}], sig? {html:html, inline:[{cid:'assinatura', mime:'image/png', b64:sig.b64}]} : null) }catch(e){ return {ok:false, err:String(e.message||e)} }
+  /* a assinatura (banner FLOW · Graphicsleader) junta-se em A.mail.send, como em todos os emails do FLOW */
+  var j; try{ j=await A.mail.send(to, cc, assunto, msg, [{name:r.nome, mime:'application/pdf', b64:r.doc.output('datauristring').split(',')[1]}]) }catch(e){ return {ok:false, err:String(e.message||e)} }
   if(!j.anexos) return {ok:false, err:'o email seguiu mas SEM o PDF: o Apps Script ainda não aceita anexos (atualizar com scripts/email-apps-script.gs).'};
-  return {ok:true, to:to, aviso:sig&&!j.html? 'Seguiu sem a imagem de assinatura: atualize o Apps Script (versão 3).' : ''};
+  return {ok:true, to:to, aviso:!j.html? 'Seguiu sem a imagem de assinatura: atualize o Apps Script (versão 3).' : ''};
 }
 /* horas disponíveis por máquina, para um filtro sobre {ano, mes, anoSem, sem (semana do bloco), cal (semana do calendário), data (dia do turno)} */
 function horasDisp(filtro){ var o={}; horasLista().forEach(function(h){ var wd=h.turno==='N'? K.ymd(K.segDe(h.data,0)+86400) : h.data, ws=K.periodo(K.segDe(wd,0)), p=K.periodo(K.segDe(h.data,0));

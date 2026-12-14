@@ -310,3 +310,16 @@ O painel mostra um pouco de tudo:
 - **Cortante**: `specs()` traduz `codCortante` pela ficha do cortante em `sapmp` (descrição = nome no formato do FLOW, ex. `C_S3584AM01_…`, e `Número de exemplares`) quando o MM não tem cortante.
 - **Reclamações a fornecedores** (`fornecedores.js`, `rfInfo`): ao escrever o MM preenche produto (SAP), fornecedor e código (última reclamação do mesmo MM, `Código do Fornecedor` da SAP ou a mesma marca / fornecedor MP). O detalhe mostra todas as características SAP do MM.
 - Os campos aparecem na ficha do MM da página da OF (`specBox` em `of.js`).
+
+## Oficina Técnica › Preparação do plano (`#prepress`, `js/modules/prepress.js`, 14/12/2026)
+
+A prepress importa o plano de produção e vê, por OF, o que tem de preparar: chapas (quantidade e formato), cartolina e formato, tintas e verniz, folhas a imprimir e os exemplares de cada SKU por folha (folha combinada). Os dados vêm da SAP tal e qual.
+
+- **Importar:** PDF da SAP (pdf.js a pedido), Excel, CSV ou texto colado. Tiram-se os n.º de OF (`12xxxxx`, `30xxxxx`) pela ordem do plano; a máquina do ficheiro só serve enquanto a SAP não foi lida.
+- **Coleção `prep`** (em `COLS`, regras gerais):
+  - `plano_<AAAAMMDDhhmmss>` `{tipo:'plano', em, por, ficheiro, ofs:[…], maq:{of:máquina}, conf:{novas, sairam, mantidas, prepMantidas, prepSairam, prepNovas}}`. O plano atual é o mais recente.
+  - `of_<OF>` `{of, sapJson, lidoEm, prep:{por, em, h}}`. `sapJson` = `{material, descricao, estado, qtd, um, inicio, fim, ex:[{mm,d,n}], ops:[{op,posto,d,qtd,um,ini}], comp:[{it,mm,d,qtd,um,op,dep}], erro}`, com os textos e números como a SAP os mostra.
+  - `_fila` `{ofs:[…]}`: OF pedidas à SAP (importar um plano pede todas, para a conferência). `_leitor` `{visto, estado, pc}`: última passagem do leitor.
+- **Leitura da SAP:** `scripts/prepress_sap.ps1` (tarefa "FLOW - prepress SAP", de 10 em 10 min, só com a sessão do Windows aberta; criar com `-Agendar`). Lê a fila e chama `scripts/ler_ofs.vbs`, que abre cada OF na CO03 numa sessão nova da SAP (só visualização): cabeçalho, separador "Nº Exemplares/Produto" (grelha `+COI`), síntese de operações e de componentes (com deslocação). Grava só `of`, `sapJson` e `lidoEm` (PATCH com `updateMask`): o visto da oficina não se perde. Cerca de 6 s por OF, em lotes de 10. `-OFs 1216066 -Teste` lê sem enviar e grava `%LOCALAPPDATA%\FLOW\prep_teste.json`.
+- **Classificação dos componentes** (`analisa`): chapas = descrição "Chapa…"; cartolina = MM `1…` em FL na operação de impressão; tintas e verniz = MM `2…` na impressão (fora colas, biocida, aditivo); semi-acabados `SAI*` só no detalhe. A máquina é o posto da operação "Impressão". Sem exemplares na SAP (produto único), usa os do cortante (`Embalamento.specs`).
+- **Conferência:** o visto "Já preparado" guarda `h` (assinatura de chapas, cartolina, tintas, verniz e exemplares). Se a SAP mudar depois, a OF passa a "A verificar". Um plano novo mostra as OF novas, as que saíram (e as que saíram já preparadas) e as que se mantêm preparadas.

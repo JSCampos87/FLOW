@@ -1,6 +1,6 @@
 /* Graphicsleader Operações — núcleo: estado, base de dados, perfis, navegação, formulários e tabelas. */
 (function(){
-var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_mat','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp','emb_cortreg','emb_fichas','seg_riscos','seg_acoes','seg_acidentes','proj','proj_acoes'];
+var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_mat','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp','emb_cortreg','emb_fichas','seg_riscos','seg_acoes','seg_acidentes','proj','proj_acoes','prep'];
 var S = { hist:{fii:[],fiq:[],rf:[],mm:[],cort:null,sap:[],ok:false}, db:null, user:null, uid:null, admin:false, live:false, data:{}, names:{}, route:'inicio', views:{}, tabs:{} };
 COLS.forEach(function(c){ S.data[c] = [] });
 
@@ -195,7 +195,7 @@ var SECTORS=[
   {id:'logistica',nome:'Logística',c:'var(--c-log)',desc:'Entregas, matérias-primas, obsoletos, forecasting e cargas.',tools:['entregas','contador']},
   {id:'qualidade',nome:'Qualidade',c:'var(--c-qual)',desc:'Incidências internas, reclamações de clientes e de fornecedores, controlo de matérias-primas.',tools:['incidencias','fornecedores','laboratorio','auditorias']},
   {id:'manutencao',nome:'Manutenção',c:'var(--c-man)',desc:'Pedidos de intervenção, preventivas e histórico de equipamentos.',tools:[]},
-  {id:'oficina',nome:'Oficina Técnica',curto:'Oficina',c:'var(--c-ofi)',desc:'Ferramentas e apoio técnico da oficina.',tools:[]},
+  {id:'oficina',nome:'Oficina Técnica',curto:'Oficina',c:'var(--c-ofi)',desc:'Preparação do plano de produção (chapas, cartolina, tintas e exemplares por SKU) e apoio técnico.',tools:['prepress']},
   {id:'seguranca',nome:'Segurança',c:'var(--c-seg)',desc:'Comunicados de risco, acidentes de trabalho e o PDCA de segurança com todas as ações.',tools:['riscos','acidentes','pdca']},
   {id:'projetos',nome:'Projetos',c:'var(--c-proj)',desc:'Os PDCA de projeto num só sítio: plano, ações, Gantt, documentos e a pasta de cada projeto.',tools:['projetos'],pref:['projeto-']},
   /* Gestão de produção (João, 14/12/2026): registo de horas, horas extra, escala de fim de semana; a seguir férias e horários das máquinas.
@@ -210,7 +210,7 @@ var TOOLS={'producao-imp':'Produção e OEE','producao-cv':'Produção e OEE','p
   cargas:'Plano de cargas',specs:'Specs de embalamento',incidencias:'FII / FIQ',fornecedores:'Reclamações a fornecedores',cartolina:'Controlo de cartolina',ensaios:'Laboratório',laboratorio:'Laboratório',
   painel:'Painel geral','ind-qualidade':'Indicadores de qualidade',kpi:'Indicadores de produção','kpi-op':'Uptime por operador','kpi-perf':'Performance dos operadores','kpi-sap':'Importar SAP e validar','kpi-horas':'Registo de horas',dados:'Dados mestre',maquinas:'Máquinas','horas-extra':'Horas extra',escala:'Escala de fim de semana',perfis:'Perfis',email:'Email',ferramentas:'Ferramentas externas',
   projetos:'Projetos (PDCA)',riscos:'Comunicados de risco',acidentes:'Acidentes de trabalho',pdca:'PDCA de segurança',
-  entregas:'Mapa de entregas',pcv:'PCV Ferramentas',auditorias:'Auditorias PCM',contador:'Contador de Folhas'};
+  prepress:'Preparação do plano',entregas:'Mapa de entregas',pcv:'PCV Ferramentas',auditorias:'Auditorias PCM',contador:'Contador de Folhas'};
 /* apps da Graphicsleader que correm dentro do FLOW (mesmo site jscampos87.github.io, cada uma no seu repositório) */
 var APPS={pcv:{url:'https://jscampos87.github.io/PCV-GESTAO-DE-FERRAMENTAS/',d:'Pré-corte e vinco: armazém, pedidos, FAMAG, requisições e plano.'},
   auditorias:{url:'https://jscampos87.github.io/auditorias-pcm/',d:'Auditorias PCM por setor, detetor de metais e histórico.'},

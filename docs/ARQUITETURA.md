@@ -246,6 +246,14 @@ Todos os PDCA de projeto no mesmo sítio, em vez de um Excel por projeto.
 - **Email e Teams:** precisam de uma função no servidor (ver `docs/ALERTAS.md`).
 - **API:** `window.Projetos = {projetos, acoes, atrasada, FASES, lerFolha, botao, ligadas, MODELOS}`. O Painel geral usa-a.
 
+## Plano de cargas: clientes por quantidade (14/12/2026)
+
+Lactogal e Grohe (`POR_QTD` em `js/modules/embalamento.js`; outra lista em `config/embalamento.porQuantidade`) não se planeiam por OF: `jobs()` junta todas as entregas do cliente no período num cartão `cli_<cliente>` (quantidade total, tempo = soma do tempo de cada OF). Divide-se com as partes normais (`split`); se entrarem mais entregas depois de dividir, a diferença aparece como parte `resto`, por atribuir.
+
+## Comunicados de risco: só funcionários (14/12/2026)
+
+O comunicante é sempre um funcionário (`seguranca.js` `eChefia`): uma chefia (supervisor ou acima) só regista em nome de um funcionário, com o nome obrigatório (o papel digitalizado pode ser anónimo); nome de chefia é recusado. Grava `registadoPor` e `registadoPorChefia`.
+
 ## Gestão de produção (`gestao`, dez. 2026)
 
 Setor novo (João, 14/12/2026) para a gestão das pessoas e do tempo da produção: Escala de fim de semana, Horas extra e Registo de horas (estes dois saíram de Indicadores; o código do Registo de horas continua em `kpi.js`). A seguir: marcação de férias e horários das máquinas (à espera dos ficheiros de exemplo).

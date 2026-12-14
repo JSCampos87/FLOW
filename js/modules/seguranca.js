@@ -229,8 +229,15 @@ function souResp(r){ return r.resp && (r.resp.uid===S.uid || (!r.resp.uid && tem
 var CAMPOS_RISCO=[{k:'maquina',l:'Máquina / Posto'},{k:'respArea',l:'Responsável (chefia da área)'},{k:'danos',l:'Podem ocorrer danos',opcoes:['Pessoais','Materiais','Pessoais e materiais']},
   {k:'comunicante',l:'Comunicante: nome (pode estar em branco)'},{k:'dataRisco',l:'Data do risco'},{k:'dataComunicacao',l:'Data da comunicação'},{k:'posto',l:'Posto de trabalho'},
   {k:'tipo',l:'Tipo de incidência',opcoes:Seg.TIPOS_RISCO},{k:'descricao',l:'Descrição do risco identificado'},{k:'acaoImediata',l:'Foi possível ação corretiva imediata',opcoes:['Sim','Não']},{k:'acaoImediataQual',l:'Em caso afirmativo, qual'}];
+/* O comunicado de risco é sempre de um funcionário, nunca de uma chefia (sugestão Janette Gomes, 14/12/2026).
+   Uma chefia (supervisor ou acima) só regista o comunicado de um funcionário: o comunicante é obrigatório (exceto o formulário em papel
+   digitalizado, que pode ser anónimo) e não pode ser uma chefia: utilizadores supervisor, gestor, diretor ou master, ou operador com função de chefia. */
+function souChefia(){ return !!(S.admin || (S.nivel && (A.NIVEL_R[S.nivel]||0)>=2)) }
+function eChefia(nome){ if(!nome) return false;
+  return users().some(function(u){ return (A.NIVEL_R[u.nivel]||0)>=2 && temNome(nome, u.nome) }) ||
+    A.operadores().some(function(o){ return /supervis|chefe|respons|diret|gestor|encarreg/i.test(o.funcao||'') && temNome(nome, o.nome) }) }
 function riscoForm(r, lido){
-  var edit=!!(r&&r.id), x=Object.assign({dataComunicacao:A.today(), comunicante:edit?'':eu()}, r||{}), duv=[];
+  var edit=!!(r&&r.id), chefia=souChefia(), x=Object.assign({dataComunicacao:A.today(), comunicante:edit||chefia?'':eu()}, r||{}), duv=[];
   if(lido && lido.campos){ CAMPOS_RISCO.forEach(function(c){ var o=lido.campos[c.k]; if(!o) return; if(o.duvida) duv.push(c.k);
     if(c.k==='danos'){ var d=A.norm(o.valor); x.danosPessoais=/pesso/.test(d); x.danosMateriais=/materi/.test(d) }
     else if(c.k==='tipo'){ var t=Seg.TIPOS_RISCO.filter(function(z){ return A.norm(z).slice(0,14)===A.norm(o.valor).slice(0,14) })[0]; x.tipo=t||''; if(!t && o.valor) duv.push('tipo') }
@@ -238,19 +245,22 @@ function riscoForm(r, lido){
   var foto=lido&&lido.img? lido.img.url : (x.foto||'');
   A.openForm({title:edit?'Comunicado de risco '+(x.numero||''):'Novo comunicado de risco', values:x, noFocus:!!lido,
     intro:(lido? (lido.erro? '<span style="color:var(--warn)">'+esc(lido.erro)+'</span>' : duv.length? '<span style="color:var(--warn)"><b>Confirme os campos a amarelo:</b> a letra não estava legível ou a leitura não é certa.</span>' : 'Lido da fotografia: confirme os campos antes de submeter.')+
-      (foto?'<br><a href="#" id="crFoto"><img src="'+foto+'" alt="Fotografia do formulário" style="max-width:100%;max-height:180px;margin-top:8px;border:1px solid var(--line);border-radius:8px"></a>':'') : 'Os mesmos campos do formulário em papel. O nome do comunicante pode ficar em branco (anónimo).'),
+      (foto?'<br><a href="#" id="crFoto"><img src="'+foto+'" alt="Fotografia do formulário" style="max-width:100%;max-height:180px;margin-top:8px;border:1px solid var(--line);border-radius:8px"></a>':'') : chefia&&!edit? '<b>O comunicado de risco é aberto pelo funcionário que identificou o risco, nunca por uma chefia.</b> Aqui regista o comunicado de um funcionário: indique o nome dele em Comunicante.' : 'Os mesmos campos do formulário em papel. O nome do comunicante pode ficar em branco (anónimo).'),
     fields:[{k:'maquina',l:'Máquina / Posto',req:1},{k:'respArea',l:'Responsável (chefia da área)'},
       {k:'danosPessoais',l:'Podem ocorrer danos pessoais',t:'check'},{k:'danosMateriais',l:'Podem ocorrer danos materiais',t:'check'},
-      {t:'sep',l:'Comunicante'},{k:'comunicante',l:'Nome (pode ficar em branco)'},{k:'posto',l:'Posto de trabalho'},{k:'dataRisco',l:'Data do risco',t:'date'},{k:'dataComunicacao',l:'Data da comunicação',t:'date',req:1},
+      {t:'sep',l:'Comunicante'},{k:'comunicante',l:chefia&&!edit&&!lido? 'Nome do funcionário que comunicou' : 'Nome (pode ficar em branco)',req:chefia&&!edit&&!lido? 1 : 0,list:'segOps',help:chefia&&!edit? 'Um funcionário, nunca uma chefia.' : ''},{k:'posto',l:'Posto de trabalho'},{k:'dataRisco',l:'Data do risco',t:'date'},{k:'dataComunicacao',l:'Data da comunicação',t:'date',req:1},
       {t:'sep',l:'Risco'},{k:'tipo',l:'Tipo de incidência',t:'select',o:Seg.TIPOS_RISCO,req:1,full:1},{k:'descricao',l:'Descrição do risco identificado',t:'textarea',req:1,rows:4},
       {k:'acaoImediata',l:'Foi possível ação corretiva imediata?',t:'select',o:['Sim','Não']},{k:'acaoImediataQual',l:'Em caso afirmativo, qual?',t:'textarea',rows:2}],
-    after:function(box){ duv.forEach(function(k){ var el=$('f_'+(k==='danos'?'danosPessoais':k)); if(el){ var lb=el.closest('.fld'); lb.classList.add('duv'); var s=document.createElement('small'); s.textContent='Confirme: leitura duvidosa'; lb.appendChild(s) } });
+    after:function(box){ if(!$('segOps')){ var dl=document.createElement('datalist'); dl.id='segOps'; dl.innerHTML=A.operadores().filter(function(o){ return !/supervis|chefe|respons|diret|gestor|encarreg/i.test(o.funcao||'') }).map(function(o){ return '<option value="'+esc(o.nome)+'">' }).join(''); box.appendChild(dl) }
+      duv.forEach(function(k){ var el=$('f_'+(k==='danos'?'danosPessoais':k)); if(el){ var lb=el.closest('.fld'); lb.classList.add('duv'); var s=document.createElement('small'); s.textContent='Confirme: leitura duvidosa'; lb.appendChild(s) } });
       if($('crFoto')) $('crFoto').onclick=function(e){ e.preventDefault(); var w=window.open(); if(w) w.document.write('<img src="'+foto+'" style="max-width:100%">') } },
     del: edit && gestor()? function(){ return A.del('seg_riscos', x.id) } : null,
     ok: edit? 'Guardar' : 'Submeter',
     submit:async function(v){
+      if(v.comunicante && eChefia(v.comunicante)) throw A.uerr('O comunicante tem de ser um funcionário, não uma chefia. O comunicado de risco é aberto por quem identificou o risco.');
+      if(chefia && !edit && !lido && (!v.comunicante || temNome(v.comunicante, eu()))) throw A.uerr('Indique o funcionário que comunicou o risco: uma chefia não abre comunicados de risco.');
       if(edit) return A.put('seg_riscos', x.id, Object.assign({}, A.clean(x), v, {hist:hist(x,'Editou')}));
-      var o=Object.assign({numero:prox('seg_riscos','CR'), estado:'Por validar', origemPapel:!!lido}, v, {hist:hist({},lido?'Digitalizou o formulário em papel':'Submeteu')});
+      var o=Object.assign({numero:prox('seg_riscos','CR'), estado:'Por validar', origemPapel:!!lido, registadoPor:eu(), registadoPorChefia:chefia}, v, {hist:hist({},lido?'Digitalizou o formulário em papel':'Submeteu')});
       if(lido && lido.img) o.foto=await miniatura(lido.img.url);
       var id=await A.add('seg_riscos', o); A.toast('Comunicado '+o.numero+' submetido: segue para validação do supervisor.');
       if(supervisor() && id) setTimeout(function(){ var n=A.get('seg_riscos',id); if(n) validarForm(n) }, 400) } });

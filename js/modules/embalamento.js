@@ -97,15 +97,35 @@ function temSpec(s){ return !!(s && (s.macosBase||s.camadas||s.unMaco||s.unPalet
 
 /* tarefas entre duas datas de entrega (ate vazio = só um dia). Velocidade: uptime da spec do MM > medições do cortante > média geral.
    split = {chave:[{id,q}]}: uma OF dividida dá uma tarefa por parte (chave~id), cada uma com a sua quantidade. */
+/* Clientes planeados por quantidade, sem OF (sugestão Valério Pinto, 14/12/2026): Lactogal e Grohe têm muitas OF pequenas.
+   Todas as entregas do cliente no período juntam-se num só cartão "cliente · quantidade total"; divide-se a quantidade por equipas,
+   turnos e dias (as partes normais do plano) e o que sobra fica por atribuir. O tempo é a soma do tempo de cada OF (velocidade de cada MM).
+   Só estes clientes; os outros continuam por OF. Lista em config/embalamento.porQuantidade (por omissão os dois). */
+var POR_QTD=['lactogal','grohe'];
+function grupoQtd(r){ var L=A.cfg('embalamento').porQuantidade, c=A.norm(r.cliente||''); L=Array.isArray(L)&&L.length? L : POR_QTD;
+  for(var i=0;i<L.length;i++){ var x=A.norm(L[i]); if(x && c.indexOf(x)>=0) return x } return null }
 function jobs(mapa, data, ate, split){
-  var SP=specs(), CT=cortantes(), MED=mediana(), out=[]; ate=ate||data; split=split||{};
-  (mapa? mapa.linhas : []).filter(function(r){ return r.data>=data && r.data<=ate }).forEach(function(r){
-    var j=mk(r), L=split[j.k];
+  var SP=specs(), CT=cortantes(), MED=mediana(), out=[], AG={}; ate=ate||data; split=split||{};
+  var porPartes=function(j){ var r=j.r, L=split[j.k];
     if(!L||!L.length||!r.qtd){ out.push(j); return }
-    L.forEach(function(p){ var pr=Object.assign({},r,{qtd:p.q,paletes:r.paletes? Math.ceil(r.paletes*p.q/r.qtd) : null}), x=mk(pr); x.k=j.k+'~'+p.id; x.base=j.k; x.part=p.id; x.tot=r.qtd; out.push(x) });
+    var soma=0; L.forEach(function(p){ soma+=p.q; var pr=Object.assign({},r,{qtd:p.q,paletes:r.paletes? Math.ceil(r.paletes*p.q/r.qtd) : null}), x=mk(pr); x.k=j.k+'~'+p.id; x.base=j.k; x.part=p.id; x.tot=r.qtd; out.push(x) });
+    /* cliente por quantidade: se entraram mais entregas depois de dividir, o que falta aparece como parte por atribuir */
+    if(r.agregado && r.qtd>soma){ var pr=Object.assign({},r,{qtd:r.qtd-soma}), x=mk(pr); x.k=j.k+'~resto'; x.base=j.k; x.part='resto'; x.tot=r.qtd; out.push(x) } };
+  (mapa? mapa.linhas : []).filter(function(r){ return r.data>=data && r.data<=ate }).forEach(function(r){
+    var g=grupoQtd(r); if(g){ (AG[g]=AG[g]||[]).push(r); return }
+    porPartes(mk(r));
   });
+  Object.keys(AG).forEach(function(g){ var R=AG[g], q=0, h=0, pal=0, ob={}, semSp=0, est=false;
+    R.forEach(function(r){ var x=mk(r); q+=r.qtd||0; if(r.qtd && x.ps) h+=r.qtd/x.ps; pal+=x.pal||0; if(!temSpec(x.s)) semSp++; if(x.est) est=true; var o=String(r.obs||'').trim(); if(o) ob[o]=1 });
+    var ds=R.map(function(r){ return r.data }).sort(), ofs=R.map(function(r){ return r.of }).filter(Boolean);
+    var ag={cliente:R[0].cliente, qtd:q, paletes:pal||null, of:'', mm:'', data:ds[0], hora:'', agregado:true, nOF:R.length, ofs:ofs, ps:h>0? q/h : MED,
+      descricao:R.length+' OF'+(ds[0]!==ds[ds.length-1]? ' · entregas de '+fdate(ds[0])+' a '+fdate(ds[ds.length-1]) : ''), obs:Object.keys(ob).join(' · '),
+      warn:semSp? [semSp+' OF sem specs (velocidade estimada)'] : [], est:est, _i:'agr'};
+    var j=mk(ag); j.k='cli_'+A.idKey(g); porPartes(j) });
   return out;
   function mk(r){
+    if(r.agregado){ var ta=r.qtd&&r.ps? r.qtd/r.ps*60 : null;
+      return {k:'cli_'+A.idKey(grupoQtd(r)||r.cliente||''), r:r, s:{udsH:r.ps}, desc:r.descricao, cort:null, pal:r.paletes, ps:r.ps, h1:r.ps, h2:r.ps*2, t1:ta, t2:ta!=null? ta/2 : null, est2:false, est:r.est, fonte:'soma das OF do cliente', warn:r.warn||[], agr:true} }
     var s=SP[String(r.mm)], cId=(s&&s.cortante)||r.cortante, c=cId? CT[String(cId)] : null, up=unPal(s);
     var pal=r.paletes || (r.qtd&&up? Math.ceil(r.qtd/up) : null);
     var fonte='spec', ps=s&&s.udsH;
@@ -270,7 +290,7 @@ function savePlan(id, plano){ clearTimeout(saveT); saveT=setTimeout(function(){ 
 function uid(){ return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,5) }
 function turnosDe(plano){ var t=JSON.parse(JSON.stringify(plano.turnos||{})); TURNOS.forEach(function(x){ t[x[0]]=t[x[0]]||[] }); return t }
 /* nome a mostrar de uma entrega: a OF (o MM só quando o mapa não traz OF) */
-function ofDe(j){ return j.r.of? String(j.r.of) : 'MM '+j.r.mm }
+function ofDe(j){ return j.r.agregado? String(j.r.cliente||'') : j.r.of? String(j.r.of) : 'MM '+j.r.mm }
 /* cores por OF (paleta --s1…--s8, pela ordem em que aparecem no dia) */
 function corOFs(js){ var m={}, n=0; js.forEach(function(j){ var o=ofDe(j); if(!m[o]) m[o]='var(--s'+(n++%8+1)+')'; j.cor=m[o] }) }
 /* specs de embalamento em frases curtas (para a pilha) */
@@ -296,11 +316,11 @@ function tipHtml(j, n, ini, fim, cap){
 }
 function jobCard(j, multi){
   return '<div class="eb-job'+(temSpec(j.s)?'':' nospec')+'" draggable="true" data-job="'+esc(j.k)+'" style="'+(temSpec(j.s)?'border-left-color:'+j.cor:'')+'" title="Arraste para uma equipa, ou clique e depois clique na equipa">'+
-    '<b>'+esc(j.r.of?'OF '+j.r.of:'MM '+j.r.mm)+'</b> <span class="small">'+esc(j.r.cliente||'–')+'</span>'+(multi?' <span class="pill mute">'+esc(fdate(j.r.data))+'</span>':'')+(j.r.hora?' <span class="small muted">'+esc(j.r.hora)+'</span>':'')+
+    (j.agr? '<b>'+esc(j.r.cliente||'')+'</b> <span class="pill info" title="Planeado por quantidade, sem OF: divida a quantidade pelas equipas, turnos e dias">por quantidade · '+j.r.nOF+' OF</span>' : '<b>'+esc(j.r.of?'OF '+j.r.of:'MM '+j.r.mm)+'</b> <span class="small">'+esc(j.r.cliente||'–')+'</span>')+(multi?' <span class="pill mute">'+esc(fdate(j.r.data))+'</span>':'')+(j.r.hora?' <span class="small muted">'+esc(j.r.hora)+'</span>':'')+
     (j.grupoN>1?' <span class="pill info" title="OF na mesma palete: movem-se juntas">grupo · '+j.grupoN+' OF</span>':'')+
     (j.ofN?' <span class="pill warn" title="Esta OF tem várias entregas no mapa: este cartão é só uma delas">1 de '+j.ofN+' entregas · OF '+fmt(j.ofQ,0)+' uds</span>':'')+
     (j.base?' <span class="pill info">parte · '+fmt(j.r.qtd,0)+' de '+fmt(j.tot,0)+'</span>':'')+
-    '<div class="small"><a href="#" data-spec="'+esc(j.r.mm)+'" class="mono">MM '+esc(j.r.mm)+'</a> · '+esc((j.desc||'').slice(0,48))+' '+(temFicha(j.r.mm)? '<a href="#" class="pill info" data-verficha="'+esc(j.r.mm)+'" title="Ficha de paletização">PDF</a>' : '<a href="#" class="small" data-novaficha="'+esc(j.k)+'" title="Não há ficha de paletização para este MM">+ ficha</a>')+'</div>'+
+    (j.agr? '<div class="small" title="'+esc((j.r.ofs||[]).join(', '))+'">'+esc(j.desc)+'</div>' : '<div class="small"><a href="#" data-spec="'+esc(j.r.mm)+'" class="mono">MM '+esc(j.r.mm)+'</a> · '+esc((j.desc||'').slice(0,48))+' '+(temFicha(j.r.mm)? '<a href="#" class="pill info" data-verficha="'+esc(j.r.mm)+'" title="Ficha de paletização">PDF</a>' : '<a href="#" class="small" data-novaficha="'+esc(j.k)+'" title="Não há ficha de paletização para este MM">+ ficha</a>')+'</div>')+
     '<div class="small muted">'+(j.pal!=null?fmt(j.pal,0)+' pal · ':'')+(j.r.qtd!=null?fmt(j.r.qtd,0)+' uds · ':'')+hm(j.t1)+' (1 pessoa)'+(j.est?' · estimado':'')+'</div>'+
     (temSpec(j.s)?'<div class="small muted">'+esc(specCurta(j.s).join(' · '))+'</div>':'<div class="small"><a href="#" data-addspec="'+esc(j.r.mm)+'" style="color:var(--bad)">sem specs · preencher</a></div>')+obsHtml(j)+'</div>';
 }
@@ -488,7 +508,7 @@ A.register('cargas',{
       /* divide a entrega j: q unidades ficam onde ela está; o resto passa a ser outra parte, por atribuir */
       var partir=function(j,q,T){ var base=j.base||j.k, sp=JSON.parse(JSON.stringify(E.X.split||{})), nid=Date.now().toString(36), a;
         if(!j.base){ sp[base]=[{id:'a',q:q},{id:nid,q:j.r.qtd-q}]; a=base+'~a'; TURNOS.forEach(function(x){ T[x[0]].forEach(function(c){ c.jobs=(c.jobs||[]).map(function(y){ return y===base? a : y }) }) }) }
-        else { var L=sp[base]||[], i=L.findIndex(function(p){return p.id===j.part}); if(i<0) return null; L.splice(i,1,{id:j.part,q:q},{id:nid,q:j.r.qtd-q}); a=j.k }
+        else { var L=sp[base]=sp[base]||[], i=L.findIndex(function(p){return p.id===j.part}); if(i<0 && j.part==='resto'){ L.push({id:'resto', q:j.r.qtd}); i=L.length-1 } if(i<0) return null; L.splice(i,1,{id:j.part,q:q},{id:nid,q:j.r.qtd-q}); a=j.k }
         saveX({split:sp}); return a };
       /* pôr a entrega k na equipa c; se não couber no turno, propõe dividir */
       /* as outras OF do mesmo grupo (mesma palete) que ainda estão por atribuir */

@@ -1,6 +1,6 @@
 # FLOW · Graphicsleader
 
-Plataforma interna da Graphicsleader (Hinojosa). App web estática (HTML/CSS/JS, sem build), publicada no GitHub Pages: https://jscampos87.github.io/FLOW/
+Plataforma interna da Graphicsleader (Hinojosa). App web estática (HTML/CSS/JS, sem build), publicada no **Firebase Hosting**: https://pcv-ferramentas.web.app (desde 14/12/2026; o antigo https://jscampos87.github.io/FLOW/ redireciona para lá). Publica-se com `scripts/publicar_firebase.ps1` (só os ficheiros do site que estão no Git: index.html, sw.js, manifest, css/, js/, img/, assets/), que corre sozinho no hook auto-push depois do push. Projeto Firebase `pcv-ferramentas` no plano Blaze (uma só fatura Google: base de dados, alojamento; os emails são Apps Script, gratuitos).
 
 ## Regras obrigatórias
 

@@ -35,7 +35,7 @@ Tablets no chão de fábrica (sem login para os operadores): Configuração › 
 
 ## Situação atual (a corrigir)
 
-- O site está publicado no GitHub Pages (`https://jscampos87.github.io/FLOW/`), que é **público**.
+- O site está publicado no Firebase Hosting (`https://pcv-ferramentas.web.app`) e o código no GitHub (`jscampos87.github.io/FLOW/` redireciona): ambos são **públicos**. `scripts/publicar_firebase.ps1` publica só os ficheiros do site que estão no Git, nunca a pasta (que tem data/, Segurança/, Excel).
 - A app entra no Firebase com **login anónimo automático**. Quem souber o endereço consegue ler e gravar
   tudo o que está nas coleções `flow_*` — incluindo o histórico de FII/FIQ/fornecedores enviado por
   `scripts/upload_hist.mjs` (clientes, operadores, custos).

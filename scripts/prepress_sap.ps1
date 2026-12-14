@@ -52,7 +52,13 @@ function Patch([string]$id, [hashtable]$campos) {
   Invoke-RestMethod -Method Patch -Uri ($script:URL + $id + '?' + ($mask -join '&')) -Headers $script:H -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) | Out-Null
 }
 function Fila {
-  try { $d = Invoke-RestMethod -Method Get -Uri ($script:URL + '_fila') -Headers $script:H } catch { return @() }
+  # 404 = ainda não há fila; outro erro (ex.: 429 quota de leituras esgotada) tem de aparecer, não passar por "sem pedidos"
+  try { $d = Invoke-RestMethod -Method Get -Uri ($script:URL + '_fila') -Headers $script:H }
+  catch {
+    if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { return @() }
+    $m = $_.Exception.Message; if ($_.ErrorDetails.Message -match '"message":\s*"([^"]+)"') { $m = $Matches[1] }
+    throw ('Não consegui ler a fila do FLOW: ' + $m)
+  }
   $v = $d.fields.ofs.arrayValue.values
   if (-not $v) { return @() }
   @($v | ForEach-Object { [string]$_.stringValue } | Where-Object { $_ -match '^\d{6,8}$' } | Select-Object -Unique)

@@ -260,9 +260,11 @@ Ecrã: separadores Semana (grelha máquina × 21 turnos, só se escreve o que mu
 ### Escala de fim de semana (`#escala`, `js/modules/escala.js`)
 
 Substitui o Excel "Gestão de equipas fim de semana" que a supervisão envia todas as semanas.
-- **Coleção** `escala` (em `COLS`): `w<ano>-<semana ISO da sexta>` = `{semana, sexta, piquete, tel, c:{"<linha>|<turno>":[{n, v}]}, obs:{<turno>}, envios:[{em, por, para}]}`. Turnos: `sex-N`, `sab-M/T/N`, `dom-M/T/N`. `v:1` = a verde.
+- **Coleção** `escala` (lida a pedido, não em `COLS`): `w<ano>-<semana ISO da sexta>` = `{semana, sexta, piquete, tel, c:{"<linha>|<turno>":[{n, v}]}, obs:{<turno>}, envios:[{em, por, para}]}`. Turnos: `sex-N`, `sab-M/T/N`, `dom-M/T/N`. `v:1` = a verde.
 - **`escala/_config`**: `{grupos:[{s, c, l:[linhas]}], para, cc, legenda, tel}`, alterado pela supervisão em "Linhas e destinatários" (por omissão as linhas do Excel da semana 50).
-- **Acesso:** todos leem; supervisor, gestor e master preparam e enviam (`firestore.rules` `match /flow_escala`).
+- **Acesso** (João, 14/12/2026): só quem está em `config/escala.uids` (Janete Gomes, Mónica Asensi, Jorge Oliveira, Valério Pinto; escolhidos pelo master em "Linhas, destinatários e acessos") e o master (`App.TOOLOK.escala`, `firestore.rules` `function escala()`).
+- **Várias pessoas por célula** (ex.: colagem = operador + 3 ajudantes; a portaria tem de saber quem está na fábrica): Enter grava e o cursor fica na mesma célula; vírgula separa vários nomes. As escritas vão em fila e partem da última versão (`gravar`), para não perder nomes escritos seguidos.
+- **Escala padrão** (`_config.padrao`): a primeira escala enviada, ou "Guardar como escala padrão". Uma semana sem escala mostra o padrão (sem verdes) e a primeira alteração cria a semana a partir dele.
 - **Enviar a todos:** PDF jsPDF A4 deitado (cores lidas das variáveis CSS) + `A.mail.send` com a escala também no corpo (HTML, Apps Script v3). Reenvio depois de alterar: assunto "[Alteração]". O envio é por clique (site estático: não há envio agendado sem servidor).
 
 ## Horas extra (`#horas-extra`, `js/modules/horasextra.js`)

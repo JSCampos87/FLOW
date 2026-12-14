@@ -84,10 +84,13 @@ service cloud.firestore {
       allow read, create, update, delete: if hext();
     }
 
-    // ---------- escala de fim de semana: todos leem; supervisão (supervisor, gestor, master) prepara e envia ----------
+    // ---------- escala de fim de semana: só quem o master escolheu em flow_config/escala.uids (Janete, Mónica, Jorge Oliveira, Valério) ----------
+    function escala() {
+      return aprovado() && (master() || (exists(/databases/$(database)/documents/flow_config/escala)
+        && request.auth.uid in get(/databases/$(database)/documents/flow_config/escala).data.get('uids', [])));
+    }
     match /flow_escala/{id} {
-      allow read: if aprovado();
-      allow create, update: if aprovado() && nivel() in ['supervisor', 'gestor', 'master'];
+      allow read, create, update: if escala();
       allow delete: if master();
     }
 

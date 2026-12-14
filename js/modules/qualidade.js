@@ -108,6 +108,14 @@ function incForm(v, tipo){
    OF → MM (incidências anteriores, produção, mapa de entregas); MM → artigo e cortante (specs: SAP + Dados + Embalamento)
    e cliente (incidências anteriores da mesma OF/MM, specs, mapa de entregas). Como o PROCV do Excel das reclamações. */
 function sameOF(a,b){ a=String(a||'').replace(/^A/i,'').trim(); return a!=='' && a===String(b||'').replace(/^A/i,'').trim() }
+/* n.º de cliente da SAP (classificação do MM) → nome do cliente, aprendido dos registos que já têm MM e cliente (FII, FIQ, mapas de entregas) */
+var _cliNum=null;
+function clientePorNum(n){ n=String(n||'').trim(); if(!n || !(window.Embalamento&&Embalamento.specs)) return '';
+  var SP=Embalamento.specs(), inc=incList(), ent=[]; if(Embalamento.mapas) Embalamento.mapas().forEach(function(m){ (m.linhas||[]).forEach(function(l){ ent.push(l) }) });
+  var k=inc.length+'|'+ent.length+'|'+Object.keys(SP).length;
+  if(!_cliNum || _cliNum.k!==k){ var c={}; inc.concat(ent).forEach(function(r){ var s=SP[String(r.mm||'')], nc=s&&s.nCliente; if(!nc || !r.cliente) return; var nm=A.canon('cliente',r.cliente); (c[nc]=c[nc]||{})[nm]=(c[nc][nm]||0)+1 });
+    var m={}; Object.keys(c).forEach(function(nc){ m[nc]=Object.keys(c[nc]).sort(function(a,b){ return c[nc][b]-c[nc][a] })[0] }); _cliNum={k:k, m:m} }
+  return _cliNum.m[n]||'' }
 function ofInfo(of, mm){
   of=String(of||'').trim(); mm=String(mm||'').trim();
   var r={}, put=function(k,v){ if(!r[k] && v!=null && String(v).trim()!=='') r[k]=String(v).trim() };
@@ -127,6 +135,7 @@ function ofInfo(of, mm){
     put('cliente',s.cliente);
     inc.forEach(function(i){ if(String(i.mm||'')===mm){ put('cliente',i.cliente); put('artigo',i.artigo); put('cortante',i.cortante) } });
     ent.forEach(function(l){ if(String(l.mm||'')===mm) put('cliente',l.cliente) });
+    if(s.nCliente) put('cliente', clientePorNum(s.nCliente));   /* MM novo: cliente pelo n.º SAP */
   }
   if(r.cliente) r.cliente=A.canon('cliente',r.cliente);
   return r;

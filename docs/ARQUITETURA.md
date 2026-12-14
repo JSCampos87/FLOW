@@ -300,7 +300,11 @@ O painel mostra um pouco de tudo:
 - **projetos:** `Projetos`.
 
 ## Dados dos MM do SAP (`scripts/atualizar_sap.ps1`, 14/12/2026)
-- Tarefa do Windows "FLOW - dados SAP" (`scripts/agendar_sap.ps1`): de hora a hora vê se há uma exportação nova (xlsx) na pasta; só envia quando o ficheiro muda. Vai para `flow_hist/sap` com `atual:true`, que manda sobre `mm.json` em `Embalamento.specs()`.
-- Colunas lidas pelo nome: specs Z09 de embalamento e a classificação `Z_PRODUTOACABADO` (n.º de cliente, mercado, desenho técnico, dimensões, cores, colagem, utilização, tipo de artigo, gramagem, ETP, tipo de cartão, certificação…).
-- O cortante do SAP é um código (ex. `130018089`): fica em `codCortante`. `cortante` continua a ser o nome usado nas velocidades (`cort.json`) e no DT.
-- Os campos novos aparecem na ficha do MM da página da OF (`specBox` em `of.js`) e servem o preenchimento automático de FII/FIQ (`ofInfo`) e do embalamento.
+- **Tarefa do Windows "FLOW - dados SAP"** (`scripts/agendar_sap.ps1`): uma vez por semana (segunda 08:00 por omissão) corre `atualizar_sap.ps1 -SAP`. Precisa do PC ligado, da sessão do Windows aberta e do SAP Logon com sessão iniciada.
+- **Exportação** (`scripts/exportar_sap.vbs`, SAP GUI Scripting, só consulta): abre uma sessão SAP própria, IH09 › Classes › `Z_PRODUTOACABADO` › F8 (lista ALV com ~39 000 MM) › Modificar layout (todas as características) › Exportar › ficheiro local, texto com tabuladores, UTF-8 → `%LOCALAPPDATA%\FLOW\sap\mm_sap.txt`; fecha a sessão. ~2,5 min.
+- **Leitura**: a lista é larga e cada MM ocupa 2 linhas (a 2.ª com espessura, ETP, tipo de cartão, certificação); colunas lidas pelo nome. Também lê .xlsx.
+- **Envio**: `flow_hist/sap` (gzip+base64 em partes) com `atual:true`, que manda sobre `mm.json` em `Embalamento.specs()`. Só envia se o resultado mudou (hash em `%LOCALAPPDATA%\FLOW\sap_hash.txt`).
+- **Campos**: specs Z09 de embalamento + classificação (n.º de cliente, mercado, desenho técnico, dimensões, altura da caixa, cores, vernizes, colagem, utilização, tipo de artigo, cartolina, gramagem, espessura, ETP, tipo de cartão, certificação, contracolagem…).
+- O cortante da SAP é um código (ex. `130018089`): fica em `codCortante`. `cortante` continua a ser o nome usado nas velocidades (`cort.json`) e no DT.
+- **Cliente**: a SAP só dá o n.º (`nCliente`). `clientePorNum()` (qualidade.js) aprende o nome dos registos com MM e cliente (FII, FIQ, mapas de entregas) e preenche o cliente de MM novos em `ofInfo`.
+- Os campos aparecem na ficha do MM da página da OF (`specBox` em `of.js`).

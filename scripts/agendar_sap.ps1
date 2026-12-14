@@ -1,18 +1,29 @@
-﻿# Cria (ou substitui) a tarefa do Windows que leva os dados do SAP para o FLOW (atualizar_sap.ps1, na mesma pasta).
-# Corre de hora a hora, mas só envia quando aparece um Excel novo na pasta (é rápido quando não há nada).
-# Correr uma vez, no PC que tem a pasta sincronizada no OneDrive, com a conta do Windows de quem vai ficar com a tarefa:
-#   powershell -ExecutionPolicy Bypass -File agendar_sap.ps1 [-Pasta "<pasta onde fica o Excel do SAP>"]
+﻿# Cria (ou substitui) a tarefa do Windows que leva os dados dos MM da SAP para o FLOW (atualizar_sap.ps1 -SAP, na mesma pasta).
+# Uma vez por semana: exporta da SAP a classificação de todos os MM (exportar_sap.vbs, IH09 > classe Z_PRODUTOACABADO),
+# lê o ficheiro e envia para o FLOW só se os dados mudaram. Demora ~5 minutos.
+# Precisa, à hora marcada: PC ligado, sessão do Windows aberta, SAP Logon aberto e com sessão iniciada (o script abre e fecha uma sessão SAP própria).
+# Se a SAP não estiver aberta, a tarefa falha (fica no log) e volta a tentar na semana seguinte; pode correr-se à mão:
+#   powershell -ExecutionPolicy Bypass -File atualizar_sap.ps1 -SAP
+# Correr uma vez, com a conta do Windows de quem fica com a tarefa:
+#   powershell -ExecutionPolicy Bypass -File agendar_sap.ps1 [-Dia Monday] [-Hora 08:00] [-Pasta "<pasta do ficheiro exportado>"]
 # Pede a conta do FLOW (master) uma vez e guarda-a cifrada (ver flow_login.ps1). Registo em %LOCALAPPDATA%\FLOW\sap.log.
 # Para remover:  Unregister-ScheduledTask -TaskName 'FLOW - dados SAP' -Confirm:$false
-param([string]$Pasta = (Join-Path $env:USERPROFILE 'Hinojosa Packaging Group\FLOW - SAP'))
+param(
+  [string]$Pasta = (Join-Path $env:LOCALAPPDATA 'FLOW\sap'),
+  [ValidateSet('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')][string]$Dia = 'Monday',
+  [string]$Hora = '08:00'
+)
 $script = Join-Path $PSScriptRoot 'atualizar_sap.ps1'
 if (-not (Test-Path $script)) { Write-Error "Falta $script" }
-if (-not (Test-Path -LiteralPath $Pasta)) { Write-Warning "A pasta ainda não existe: $Pasta (crie-a ou indique outra com -Pasta)" }
+New-Item -ItemType Directory -Force $Pasta | Out-Null
 . (Join-Path $PSScriptRoot 'flow_login.ps1')
 if (-not (Test-Path -LiteralPath $FlowConta) -or (Read-Host 'Já há uma conta do FLOW guardada. Substituir? (s/N)') -match '^s') { Set-FlowConta }
 $c = Get-FlowCfg; try { if (Get-FlowToken $c) { Write-Host 'Sessão no FLOW: OK' } } catch { Write-Error ('A conta do FLOW não entrou: ' + $_.Exception.Message) }
-$acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`" -Pasta `"$Pasta`"" -WorkingDirectory $PSScriptRoot
-$quando = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 1)
-$opcoes = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -MultipleInstances IgnoreNew
-Register-ScheduledTask -TaskName 'FLOW - dados SAP' -Action $acao -Trigger $quando -Settings $opcoes -Force `
-  -Description 'Leva o Excel mais recente do SAP (classificação: paletes, maços, cortante…) para o FLOW quando muda.' | Select-Object TaskName, State
+$acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`" -SAP -Pasta `"$Pasta`"" -WorkingDirectory $PSScriptRoot
+$quando = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Dia -At $Hora
+# só com a sessão do Windows aberta (o SAP GUI precisa do ambiente de trabalho); se o PC estava desligado, corre quando puder
+$quem = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive
+$opcoes = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName 'FLOW - dados SAP' -Action $acao -Trigger $quando -Principal $quem -Settings $opcoes -Force `
+  -Description 'Uma vez por semana: exporta da SAP a classificação dos MM (IH09) e envia para o FLOW se mudou.' | Select-Object TaskName, State
+Write-Host "Tarefa marcada: $Dia às $Hora. Ficheiro em $Pasta. Registo em $FlowDir\sap.log"

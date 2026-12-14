@@ -1,0 +1,10 @@
+[debug] [2026-12-14T18:03:33.791Z] ----------------------------------------------------------------------
+[debug] [2026-12-14T18:03:33.794Z] Command:       C:\Users\E00565\AppData\Local\Programs\node-v26.13.1-win-x64\node.exe C:\Users\E00565\AppData\Local\Programs\node-v26.13.1-win-x64\node_modules\firebase-tools\lib\bin\firebase.js login
+[debug] [2026-12-14T18:03:33.795Z] CLI Version:   15.39.0
+[debug] [2026-12-14T18:03:33.795Z] Platform:      win32
+[debug] [2026-12-14T18:03:33.795Z] Node Version:  v26.13.1
+[debug] [2026-12-14T18:03:33.795Z] Detected Agent: unknown
+[debug] [2026-12-14T18:03:33.795Z] Time:          Mon Dec 14 2026 18:03:33 GMT+0000 (Hora padrão da Europa Ocidental)
+[debug] [2026-12-14T18:03:33.795Z] ----------------------------------------------------------------------
+[debug] 
+[info] i  The Firebase CLI’s MCP server feature can optionally make use of Gemini in Firebase. Learn more about Gemini in Firebase and how it uses your data: https://firebase.google.com/docs/gemini-in-firebase#how-gemini-in-firebase-uses-your-data 

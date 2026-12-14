@@ -385,11 +385,15 @@ function cumprimento(js, turnos, byK, cap){
 /* pessoas disponíveis num turno: as escolhidas para este dia, ou as do turno nos Dados mestre */
 function genteMestre(x){ return A.operadores('Embalamento').filter(function(o){ return (o.turno||'').replace('h','')===x[2].replace('–','-').replace('h','') }).map(function(o){ return o.nome }) }
 function genteDe(plano, x){ var g=plano.gente&&plano.gente[x[0]]; return Array.isArray(g)? g : genteMestre(x) }
+function dKey(d){ d=String(d||''); var m=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/.exec(d); return m? (m[3].length===2?'20'+m[3]:m[3])+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[1]).slice(-2) : d }
+/* cais primeiro em cada turno, no ecrã e na folha impressa (sugestão Mónica, 14/12/2026) */
+function caisPrimeiro(cs){ return cs.filter(function(c){ return c.cais }).concat(cs.filter(function(c){ return !c.cais })) }
 A.register('cargas',{
   html:function(){
     var t=A.tab('emb','plano'), MP=mapas(), SP=specs(), CT=cortantes();
     var mapa=MP.filter(function(m){return m.id===fv('ebMapa','')})[0]||MP[0];
-    var datas=mapa? Array.from(new Set(mapa.linhas.map(function(r){return r.data}))).sort() : [];
+    /* dias por ordem cronológica, também se a data vier como dd/mm/aaaa (sugestão Mónica, 14/12/2026) */
+    var datas=mapa? Array.from(new Set(mapa.linhas.map(function(r){return r.data}))).filter(Boolean).sort(function(a,b){ var x=dKey(a), y=dKey(b); return x<y?-1:x>y?1:0 }) : [];
     /* por omissão: o mapa todo (da primeira à última data). Uma OF fica na bandeja até ser finalizada, mesmo com a data ultrapassada. */
     var data=fv('ebData',''); if(datas.indexOf(data)<0) data=datas[0]||'';
     var ateF=fv('ebAte',''), ate=ateF==='dia'? data : ateF===''? (datas[datas.length-1]||data) : ateF; if(datas.indexOf(ate)<0||ate<data) ate=data; var multi=ate>data;
@@ -432,7 +436,9 @@ A.register('cargas',{
       else body=
         '<div class="filters"><label class="small" style="display:flex;gap:6px;align-items:center"><b>Plano do dia</b> <input type="date" data-f="ebDia" value="'+dia+'" style="font-size:16px"></label>'+
         (diasPlano.length? '<span class="small muted" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">Dias com plano: '+diasPlano.map(function(d){ return '<button type="button" class="btn sm'+(d===dia?' primary':' ghost')+'" data-ebdia="'+d+'">'+esc(fdate(d))+'</button>' }).join('')+'</span>' : '')+
-        (dia!==A.today()? '<button type="button" class="btn sm ghost" data-ebdia="'+A.today()+'">Hoje</button>' : '')+'</div>'+
+        /* planear outro dia com um toque: hoje e os próximos 6 dias (sugestão Mónica, 14/12/2026) */
+        '<span class="small muted" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">Planear: '+[0,1,2,3,4,5,6].map(function(n){ var d=new Date(A.today()+'T12:00:00'); d.setDate(d.getDate()+n); var ds=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);
+          return '<button type="button" class="btn sm'+(ds===dia?' primary':' ghost')+'" data-ebdia="'+ds+'">'+(n===0?'Hoje':n===1?'Amanhã':['dom','seg','ter','qua','qui','sex','sáb'][d.getDay()]+' '+fdate(ds).slice(0,5))+'</button>' }).join('')+'</span></div>'+
         (plano.equipasDe? '<div class="banner">Plano novo para '+esc(fdate(dia))+': começa com as equipas de '+esc(fdate(plano.equipasDe))+', sem OF. O plano dos outros dias não muda.</div>' : '')+
         '<div class="filters"><select data-f="ebMapa">'+selOpts(MP.map(function(m){return [m.id,m.nome+' · '+m.linhas.length+' linhas']}),mapa.id)+'</select>'+
         '<select data-f="ebData">'+selOpts(datas.map(function(d){return [d,(multi?'De ':'Entregas de ')+fdate(d)+' ('+nDe(d)+')']}),data)+'</select>'+
@@ -452,7 +458,7 @@ A.register('cargas',{
               '<div class="small eb-gente"><b>'+gente.length+' disponíve'+(gente.length===1?'l':'is')+(mudou?'':' (Dados mestre)')+':</b> '+(gente.length?esc(gente.join(', ')):'<span class="muted">ninguém</span>')+
                 ' <a href="#" data-gente="'+x[0]+'">editar</a></div>'+
               '<div class="small '+(n>gente.length?'':'muted')+'" style="'+(n>gente.length?'color:var(--bad)':'')+'">'+(cs.length? n+' pessoa'+(n>1?'s':'')+' nas equipas'+(n>gente.length?' — mais do que as disponíveis':'')+' · '+hm(w)+' de trabalho' : 'Largue aqui as equipas deste turno')+'</div>'+
-              '<div class="eb-crews">'+cs.map(function(c){ return crewHtml(x[0],c,byK,cap) }).join('')+'</div></div>' }).join('')+'</div>'+
+              '<div class="eb-crews">'+caisPrimeiro(cs).map(function(c){ return crewHtml(x[0],c,byK,cap) }).join('')+'</div></div>' }).join('')+'</div>'+
           '<p class="small muted" style="margin:0">Cada coluna é a pilha de trabalho de uma equipa; uma cor por OF; a linha tracejada é o fim do turno ('+hm(cap)+'). Contorno vermelho = passa do turno; riscado = velocidade estimada. Passe o cursor num bloco para ver as specs; clique para finalizar, dividir ou devolver à lista. Se uma OF não couber no turno, pode dividi-la e deixar o resto por atribuir. Use − / + para mudar o n.º de pessoas de uma equipa.</p></div>'+
         '<div class="panel" data-pool="1"><div class="ph"><h2>Bandeja · por atribuir <span class="small muted">('+livres.length+')</span></h2>'+
           '<div class="eb-vista" role="group" aria-label="Planear por"><button type="button" class="'+(vistaCli()?'':'on')+'" data-ebvista="of">Por OF</button><button type="button" class="'+(vistaCli()?'on':'')+'" data-ebvista="cli">Por cliente</button></div>'+'<span class="small muted">Cada OF fica aqui até ser posta numa equipa; sai do plano só quando é finalizada.</span>'+(nFora?'<span class="small muted">'+nFora+' já planeada'+(nFora>1?'s':'')+' noutro dia ou finalizada'+(nFora>1?'s':'')+'</span>':'')+'</div>'+
@@ -805,7 +811,7 @@ function imprimirPlano(E, planos, ts, comSpecs, resp){
   var hora=function(ini, min){ var t=(ini*60+min)%1440; return ('0'+Math.floor(t/60)).slice(-2)+':'+('0'+Math.round(t%60)).slice(-2) };
   var INI={t1:6, t2:14, t3:22}, COR_T={t1:'var(--s1)', t2:'var(--s3)', t3:'var(--s5)'}, folhas=[];
   planos.sort(function(a,b){ return a.data<b.data?-1:1 }).forEach(function(p){ var cap=p.cap||capCfg();
-    TURNOS.filter(function(t){ return ts.indexOf(t[0])>=0 }).forEach(function(t){ var cs=(p.turnos[t[0]]||[]).filter(function(c){ return (c.jobs||[]).length }); if(!cs.length) return;
+    TURNOS.filter(function(t){ return ts.indexOf(t[0])>=0 }).forEach(function(t){ var cs=caisPrimeiro((p.turnos[t[0]]||[]).filter(function(c){ return (c.jobs||[]).length })); if(!cs.length) return;
       var gente=(p.gente&&p.gente[t[0]])||[], nOF=0, nLate=0;
       var cols=cs.map(function(c){ var segs=segsDe(c,byK), cc=capC(c,cap), tot=segs.length? segs[segs.length-1].fim : 0, pct=cc? tot/cc*100 : 0;
         var nome=c.cais? 'Cais' : 'Equipa '+(cs.filter(function(x){ return !x.cais }).indexOf(c)+1), sub=c.cais? (c.pessoa||'') : c.n+' pessoa'+(c.n>1?'s':''),

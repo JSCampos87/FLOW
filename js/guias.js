@@ -207,6 +207,7 @@ var G={
     p:[['alert','Reportar','“+ Reportar acidente”: só os factos. Gera o parte interno do grupo (anexo 1).'],
        ['mail','Notificar','“Enviar notificação ao grupo” manda o PDF à lista “Enviar a” (prazo: 4 horas).'],
        ['search','Investigar','“Fazer investigação”: os dados já vêm preenchidos; “Sugerir medidas” propõe ações para aceitar ou corrigir.'],
+       ['shield','Espinha de peixe','Na investigação, abra “Análise de causas · espinha de peixe (6M)”: uma causa por linha em cada categoria (mão de obra, método, máquina, material, meio ambiente, medição). O diagrama desenha-se enquanto escreve; escolha a causa raiz e use “Passar para Causas”. O diagrama sai numa página própria do PDF da investigação.'],
        ['list','Medidas','Cada medida com responsável entra no PDCA e a pessoa é avisada no sino.'],
        ['chart','Indicadores','Separador “Indicadores”: com e sem baixa, dias perdidos, IF e IG por ano.']],
     x:[[BAD,'Com baixa / atrasado'],[WARN,'Por fazer'],[OK,'Feito']],

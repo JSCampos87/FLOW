@@ -411,6 +411,28 @@ var REGRAS=[[/x-?ato|estilete|navalha|lamina/,['Substituir o x-ato por faca de s
 function sugerirLocal(a){ var t=A.norm([a.descricao,a.posto,(a.inv||{}).factos].join(' ')), m=[]; REGRAS.forEach(function(r){ if(r[0].test(t)) m=m.concat(r[1]) });
   if(!m.length) m=['Analisar o posto com o supervisor e o trabalhador e rever a avaliação de riscos','Rever a instrução de trabalho da tarefa','Partilhar o acidente na reunião de turno (Safety Talk)'];
   return {causas:[], medidas:m.slice(0,4).map(function(d,k){ return {descricao:d, prazoDias:k?30:14} })} }
+/* espinha de peixe (Ishikawa, 6M): uma causa por linha em cada categoria; diagrama ao vivo; a causa raiz marca-se na lista */
+var M6L={maoobra:'Mão de obra', metodo:'Método', maquina:'Máquina', material:'Material', ambiente:'Meio ambiente', medicao:'Medição'};
+var M6A={maoobra:'Formação, experiência, atenção, fadiga, EPI', metodo:'Instrução de trabalho, procedimento, sequência', maquina:'Proteções, encravamentos, avarias, ferramentas',
+  material:'Paletes, bobinas, produtos químicos, embalagem', ambiente:'Piso, iluminação, ruído, arrumação, temperatura', medicao:'Sensores, inspeções, controlo, sinalização'};
+function espHtml(e, a){ e=e||{}; var c=e.c||{};
+  return '<details class="fld full sg-esp"'+(Seg.espVazia(e)?'':' open')+'><summary><b>Análise de causas · espinha de peixe (6M)</b> <span class="small muted">opcional: organiza as causas por categoria e mostra o diagrama</span></summary>'+
+    '<label class="fld">Efeito (o que aconteceu)<input id="es_efeito" value="'+esc(e.efeito||String(a.descricao||'').split(/[.\n]/)[0].slice(0,120))+'"></label>'+
+    '<div class="sg-esp-g">'+Seg.M6.map(function(k){ return '<label class="fld">'+esc(M6L[k])+'<textarea data-m6="'+k+'" rows="3" placeholder="'+esc(M6A[k])+'">'+esc((c[k]||[]).join('\n'))+'</textarea></label>' }).join('')+'</div>'+
+    '<label class="fld">Causa raiz<select id="es_raiz" data-v="'+esc(e.raiz||'')+'"></select></label><div id="es_svg" class="sg-esp-svg"></div>'+
+    '<button type="button" class="btn sm" id="es_passar">Passar para "Causas"</button></details>' }
+function lerEsp(){ var c={}, box=document.querySelector('.sg-esp'); if(!box) return null;
+  box.querySelectorAll('[data-m6]').forEach(function(t){ var l=t.value.split('\n').map(function(x){ return x.replace(/^[-•*]\s*/,'').trim() }).filter(Boolean); if(l.length) c[t.dataset.m6]=l });
+  var e={efeito:$('es_efeito').value.trim(), raiz:$('es_raiz').value, c:c}; return Seg.espVazia(e)? null : e }
+function bindEsp(box){ var sel=$('es_raiz'); if(!sel) return; var guardada=sel.dataset.v||'';
+  var desenhar=function(){ var e=lerEsp()||{efeito:$('es_efeito').value, c:{}}, v=sel.value||guardada, op='<option value="">—</option>';
+    Seg.M6.forEach(function(k){ ((e.c||{})[k]||[]).forEach(function(x,j){ op+='<option value="'+k+'_'+j+'">'+esc(M6L[k]+' · '+x)+'</option>' }) });
+    sel.innerHTML=op; sel.value=v; if(sel.value!==v) sel.value=''; e.raiz=sel.value; guardada=''; $('es_svg').innerHTML=Seg.espinha(e,'pt') };
+  box.querySelectorAll('[data-m6], #es_efeito').forEach(function(t){ t.addEventListener('input', desenhar) }); sel.onchange=desenhar;
+  $('es_passar').onclick=function(){ var e=lerEsp(); if(!e){ A.toast('Escreva primeiro as causas nas categorias.'); return }
+    var l=[]; Seg.M6.forEach(function(k){ (e.c[k]||[]).forEach(function(x,j){ l.push('- '+M6L[k]+': '+x+(e.raiz===k+'_'+j?' (causa raiz)':'')) }) });
+    var ta=$('iv_causas'), ja=ta.value.trim(); ta.value=(ja? ja+'\n' : '')+l.filter(function(x){ return ja.indexOf(x)<0 }).join('\n'); A.toast('Causas passadas para o campo "Causas".') };
+  desenhar(); return desenhar }
 function invForm(a){
   var i=Object.assign({factos:a.descricao||'', realizado:a.mando||eu(), medidas:[]}, a.inv||{}), so=!supervisor();
   var linhaM=function(x,k){ return '<div class="sg-m" data-m="'+k+'"><textarea rows="2" data-mk="descricao" placeholder="Medida">'+esc(x.descricao||'')+'</textarea><input data-mk="responsavel" list="segUsers" placeholder="Responsável" value="'+esc(x.responsavel||'')+'">'+
@@ -423,6 +445,7 @@ function invForm(a){
       o3('iv_repeticao','Possibilidade de repetição',['Baixa','Média','Alta'],i.repeticao)+o3('iv_recorrencia','Recorrência da causa',['Acidente prévio','Comunicado de risco','Não recorrente'],i.recorrencia)+
       o3('iv_revisao','Rever a avaliação de riscos?',['Sim','Não'],i.revisao)+tf('iv_corpo','Parte do corpo',i.corpo)+tf('iv_lesao','Descrição da lesão',i.lesao)+tf('iv_peca','Peça ou equipamento danificado',i.peca)+
       tf('iv_factos','Forma como se produziu (descrição dos factos)',i.factos,5)+tf('iv_causas','Causas',i.causas,3)+
+      espHtml(i.espinha, a)+
       tf('iv_realizado','Realizado por',i.realizado)+tf('iv_revisto1','Revisto · chefe de produção',i.revisto1)+tf('iv_revisto2','Revisto · coordenador de segurança',i.revisto2)+'</div>'+
     '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Medidas corretoras <button type="button" class="btn sm" id="ivSug">Sugerir medidas</button><button type="button" class="btn sm ghost" id="ivAdd">+ Medida</button></h3>'+
     '<p class="small muted" id="ivSt" style="margin:0 0 4px">Cada medida com responsável entra no PDCA e a pessoa é avisada no sino.</p><div id="ivM">'+(i.medidas||[]).map(linhaM).join('')+'</div>'+
@@ -434,7 +457,8 @@ function invForm(a){
     var desenhar=function(l){ $('ivM').innerHTML=l.map(linhaM).join(''); box.querySelectorAll('[data-mdel]').forEach(function(b){ b.onclick=function(){ var l2=ms(); l2.splice(+b.dataset.mdel,1); desenhar(l2) } }) };
     desenhar(i.medidas||[]);
     $('ivX').onclick=A.closeModal; $('ivAdd').onclick=function(){ desenhar(ms().concat([{prazo:somaDias(A.today(),30)}])) };
-    var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); return o };
+    bindEsp(box);
+    var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); o.espinha=lerEsp(); return o };
     $('ivSug').onclick=async function(){ var b=this; b.disabled=true; $('ivSt').textContent='A preparar sugestões…'; var cur=ler(), s=null, aviso='';
       var caso={posto:a.posto, descricao:a.descricao, factos:cur.factos, lesao:cur.lesao, parteCorpo:cur.corpo, assistencia:a.assistencia, baixa:a.baixa,
         anteriores:acidentes().filter(function(x){ return x.id!==a.id && x.inv }).slice(-5).map(function(x){ return {posto:x.posto, descricao:String(x.descricao||'').slice(0,300), medidas:(x.inv.medidas||[]).map(function(m){ return m.descricao })} })};
@@ -467,6 +491,7 @@ function acidDetalhe(id){
     '<dl class="detail">'+row('Acidentado',esc((a.empresa?a.empresa+' – ':'')+a.nome))+row('Data',fdate(a.data)+' '+esc(a.hora||''))+row('Posto',esc(a.posto))+row('Chefia',esc(a.mando))+row('Assistência',esc(a.assistencia))+
       row('Dias de baixa',a.diasBaixa!=null?fmt(a.diasBaixa,0):'')+row('Notificação ao grupo',a.notificadoEm?'Enviada '+fdate(a.notificadoEm)+' por '+esc(a.notificadoPor||''):'<span style="color:var(--warn)">Por enviar (prazo: 4 horas)</span>')+
       row('Investigação',a.invEm?'Feita '+fdate(a.invEm)+' por '+esc(a.invPor||''):'Prazo '+fdate(prazoInv(a)))+'<div class="full"><dt>Descrição</dt><dd>'+esc(a.descricao)+'</dd></div></dl>'+
+    (a.inv && !Seg.espVazia(a.inv.espinha)? '<h3 style="margin:10px 0 4px">Espinha de peixe (6M)</h3><div class="sg-esp-svg">'+Seg.espinha(a.inv.espinha,'pt')+'</div>' : '')+
     (acs.length? '<h3 style="margin:10px 0 4px">Medidas no PDCA</h3>'+acs.map(function(x){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(x.acao)+' <span class="muted">· '+esc(x.responsavel||'')+'</span></span><span class="mono">'+semCurta(x.dataFim)+'</span>'+pillEstado(atrasada(x)?'Atrasada':x.estado)+'</div>' }).join('') : '')+
     '<div class="foot">'+(window.Projetos? Projetos.botao('#acidente-'+a.id, 'Acidente '+a.numero) : '')+'<button class="btn" id="adX">Fechar</button>'+(supervisor()?'<button class="btn" id="adEd">Editar</button>':'')+'<button class="btn" id="adN">PDF notificação</button>'+(supervisor()?'<button class="btn" id="adEnv">Enviar notificação ao grupo</button>':'')+
       (a.inv?'<button class="btn" id="adIp">PDF investigação</button>':'')+(supervisor()?'<button class="btn primary" id="adInv">'+(a.inv?'Abrir investigação':'Fazer investigação')+'</button>':'')+'</div>',
@@ -474,7 +499,8 @@ function acidDetalhe(id){
     $('adN').onclick=function(){ Seg.gerar({titulo:a.numero+' · notificação', textos:Seg.doc.notificacaoTextos(a), rotulos:{posto:'Posto de trabalho',testemunhas:'Testemunhas',descricao:'Descrição do ocorrido'},
       paginas:function(l,tr){ return [Seg.doc.notificacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro((a.empresa?a.empresa+' - ':'')+a.nome+' AT '+fdate(a.data).replace(/\//g,'-')+' notificacao '+l.toUpperCase()) }}) };
     if($('adEnv')) $('adEnv').onclick=function(){ notificar(a) };
-    if($('adIp')) $('adIp').onclick=function(){ Seg.gerar({titulo:a.numero+' · investigação', textos:Seg.doc.investigacaoTextos(a), rotulos:{posto:'Setor',formacao:'Formação',corpo:'Parte do corpo',lesao:'Lesão',peca:'Peça danificada',factos:'Descrição dos factos',causas:'Causas'},
+    if($('adIp')) $('adIp').onclick=function(){ Seg.gerar({titulo:a.numero+' · investigação', textos:Seg.doc.investigacaoTextos(a), rotulos:Object.assign({posto:'Setor',formacao:'Formação',corpo:'Parte do corpo',lesao:'Lesão',peca:'Peça danificada',factos:'Descrição dos factos',causas:'Causas',espEfeito:'Espinha de peixe · efeito'},
+      a.inv && a.inv.espinha && a.inv.espinha.c? [].concat.apply([], Seg.M6.map(function(k){ return (a.inv.espinha.c[k]||[]).map(function(x,j){ return ['e_'+k+'_'+j, 'Espinha · '+M6L[k]+' '+(j+1)] }) })).reduce(function(o,x){ o[x[0]]=x[1]; return o },{}) : {}),
       paginas:function(l,tr){ return [Seg.doc.investigacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro('Investigacion de accidentes - '+a.nome+' '+l.toUpperCase()) }}) };
     if($('adInv')) $('adInv').onclick=function(){ invForm(a) } });
 }

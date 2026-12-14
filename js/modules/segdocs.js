@@ -64,6 +64,10 @@ var T={
   forma:['Forma como se produziu: descrição dos factos','Forma en que se produjo: descripción de los hechos','How it happened: description of the facts','Déroulement : description des faits'],
   formaN:['(ampliação da informação da notificação, para uma melhor análise das causas do ponto de vista preventivo)','(ampliación de la información facilitada en la notificación que ayude a un mejor análisis de las causas desde el punto de vista preventivo)','(expanding on the notification to help analyse the causes from a preventive point of view)','(complément de la déclaration pour mieux analyser les causes d’un point de vue préventif)'],
   causas:['Causas','Causas','Causes','Causes'],
+  espTit:['Análise de causas · espinha de peixe (6M)','Análisis de causas · espina de pescado (6M)','Cause analysis · fishbone diagram (6M)','Analyse des causes · diagramme d’Ishikawa (6M)'],
+  espEfeito:['Efeito','Efecto','Effect','Effet'], espRaiz:['Causa raiz','Causa raíz','Root cause','Cause racine'],
+  m6_maoobra:['Mão de obra','Mano de obra','Manpower','Main-d’œuvre'], m6_metodo:['Método','Método','Method','Méthode'], m6_maquina:['Máquina','Máquina','Machine','Machine'],
+  m6_material:['Material','Material','Material','Matière'], m6_ambiente:['Meio ambiente','Entorno','Environment','Milieu'], m6_medicao:['Medição','Medición','Measurement','Mesure'],
   realiz:['Realizado','Realizado','Prepared by','Réalisé par'], revis:['Revisto','Revisado','Reviewed by','Révisé par'], chefe:['Chefe de produção','Jefe de Producción','Production manager','Responsable de production'], coord:['Coordenador de segurança','Coordinador Seguridad','Safety coordinator','Coordinateur sécurité'],
   dataAss:['Data e assinatura','Fecha y firma','Date and signature','Date et signature'],
   medidas:['Medidas corretoras a adotar','Medidas correctoras a adoptar','Corrective measures','Mesures correctives'], descr:['Descrição','Descripción','Description','Description'], verif:['Verificação','Verificación','Verification','Vérification'],
@@ -86,6 +90,33 @@ var V={
 function t(k,l){ var r=T[k]; return r? (r[LI[l]||0]||r[0]) : k }
 function v(x,l){ var r=V[x]; return r? (r[LI[l]||0]||r[0]) : (x==null?'':x) }
 Seg.t=t; Seg.v=v; Seg.T=T; Seg.V=V;
+
+/* ---------- espinha de peixe (Ishikawa, 6M) ----------
+   esp = {efeito, raiz, c:{maoobra:[causa…], metodo:[…], …}}; Seg.espinha devolve um SVG (ecrã e PDF).
+   As cores vêm das variáveis do tema já resolvidas, porque o html2canvas não lê var() dentro do SVG. */
+Seg.M6=['maoobra','metodo','maquina','material','ambiente','medicao'];
+Seg.espVazia=function(esp){ return !esp || !Seg.M6.some(function(k){ return (esp.c&&esp.c[k]||[]).length }) };
+Seg.espinha=function(esp, l, tr){
+  esp=esp||{}; var c=esp.c||{}, cs=getComputedStyle(document.documentElement), cv=function(n,d){ return cs.getPropertyValue(n).trim()||d };
+  var fg=cv('--fg','#1d2327'), mu=cv('--muted','#5a6771'), li=cv('--line','#dde3df'), ac=cv('--c-seg','#b42318'), sf=cv('--surface-2','#f1f4f2');
+  var curto=function(x,n){ x=String(x||''); return x.length>n? x.slice(0,n-1)+'…' : x };
+  var W=1080, H=480, yS=240, xH=870, xs=[330,590,850], o=[];
+  o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;font-family:Arial,Helvetica,sans-serif" role="img" aria-label="'+esc(t('espTit',l))+'">');
+  o.push('<line x1="30" y1="'+yS+'" x2="'+xH+'" y2="'+yS+'" stroke="'+fg+'" stroke-width="3"/><polygon points="'+xH+','+(yS-9)+' '+(xH+14)+','+yS+' '+xH+','+(yS+9)+'" fill="'+fg+'"/>');
+  var ef=String(tr&&tr.espEfeito!=null? tr.espEfeito : esp.efeito||''), pal=ef.split(/\s+/), lin=[''];
+  pal.forEach(function(w){ var u=lin[lin.length-1]; if((u+' '+w).trim().length>22 && u) lin.push(w); else lin[lin.length-1]=(u+' '+w).trim() }); lin=lin.slice(0,6);
+  o.push('<rect x="'+(xH+18)+'" y="'+(yS-70)+'" width="'+(W-xH-22)+'" height="140" rx="8" fill="'+sf+'" stroke="'+ac+'" stroke-width="2"/>');
+  o.push('<text x="'+(xH+28)+'" y="'+(yS-50)+'" font-size="12" fill="'+mu+'" font-weight="bold">'+esc(t('espEfeito',l).toUpperCase())+'</text>');
+  lin.forEach(function(x,k){ o.push('<text x="'+(xH+28)+'" y="'+(yS-30+k*17)+'" font-size="14" fill="'+fg+'">'+esc(x)+'</text>') });
+  Seg.M6.forEach(function(k,n){ var cima=n<3, x=xs[n%3], yE=cima? 50 : H-50, x0=x-130, l2=(c[k]||[]).slice(0,6);
+    o.push('<line x1="'+x+'" y1="'+yS+'" x2="'+x0+'" y2="'+yE+'" stroke="'+fg+'" stroke-width="2"/>');
+    o.push('<rect x="'+(x0-70)+'" y="'+(cima? yE-34 : yE+4)+'" width="140" height="28" rx="6" fill="'+ac+'"/><text x="'+x0+'" y="'+(cima? yE-15 : yE+23)+'" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">'+esc(t('m6_'+k,l))+'</text>');
+    l2.forEach(function(cz,j){ var f=(j+1)/(l2.length+1), yy=cima? yE+(yS-yE)*f : yE-(yE-yS)*f, xx=x0+(x-x0)*(cima? f : f), txt=tr&&tr['e_'+k+'_'+j]!=null? tr['e_'+k+'_'+j] : cz, raiz=esp.raiz && esp.raiz===k+'_'+j;
+      o.push('<line x1="'+(xx-12)+'" y1="'+yy+'" x2="'+xx+'" y2="'+yy+'" stroke="'+mu+'" stroke-width="1.2"/>');
+      o.push('<text x="'+(xx-16)+'" y="'+(yy+4)+'" font-size="12" text-anchor="end" fill="'+(raiz? ac : fg)+'"'+(raiz?' font-weight="bold"':'')+'>'+esc(curto(txt,28))+(raiz?' ★':'')+'</text>') });
+    if((c[k]||[]).length>6) o.push('<text x="'+(x0+10)+'" y="'+(cima? yE+16 : yE-8)+'" font-size="11" fill="'+mu+'">+'+((c[k]||[]).length-6)+'</text>') });
+  o.push('</svg>'); return o.join('');
+};
 
 /* ---------- peças ---------- */
 var CSS='@page{size:A4;margin:12mm}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:var(--fg);font:10pt/1.35 var(--f-body);-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
@@ -166,10 +197,19 @@ Seg.doc.investigacao=function(a, l, tr){
     '<div class="sec">'+esc(t('medidas',l))+'</div><table class="f"><tr><th style="width:52%">'+esc(t('descr',l))+'</th><th>'+esc(t('resp',l))+'</th><th>'+esc(t('prazo',l))+'</th><th>'+esc(t('verif',l))+'</th></tr>'+
       (m.length? m.map(function(x,k){ return '<tr><td>'+tx(tr&&tr['m'+k]!=null? tr['m'+k] : x.descricao)+'</td><td>'+tx(x.responsavel)+'</td><td>'+(x.prazo?fdate(x.prazo):'')+'</td><td>'+tx(x.verificacao)+'</td></tr>' }).join('') : '<tr><td colspan="4">&nbsp;</td></tr>')+'</table>'+
     '<table class="f"><tr><td class="l">'+esc(t('acid',l))+'</td><td>'+tx(a.nome)+'</td><td class="l">'+esc(t('setor',l))+'</td><td>'+tx(txt(a,tr,'posto'))+'</td></tr></table>'+
+    rodape(t('invTit',l))+'</div>'+
+    (Seg.espVazia(i.espinha)? '' : Seg.doc.espinha(a, l, tr));
+};
+Seg.doc.espinha=function(a, l, tr){ var e=a.inv.espinha, c=e.c||{}, rz=e.raiz? String(e.raiz).split('_') : null, txE=function(k,j){ return tr&&tr['e_'+k+'_'+j]!=null? tr['e_'+k+'_'+j] : c[k][j] };
+  return '<div class="pg">'+cab(t('invTit',l), t('espTit',l), a.numero)+'<div style="margin:6px 0 10px">'+Seg.espinha(e, l, tr)+'</div>'+
+    (rz && c[rz[0]] && c[rz[0]][+rz[1]]!=null? '<div class="sec">'+esc(t('espRaiz',l))+'</div><div class="box"><b>'+esc(t('m6_'+rz[0],l))+'</b> · '+tx(txE(rz[0],+rz[1]))+'</div>' : '')+
+    '<table class="f">'+Seg.M6.filter(function(k){ return (c[k]||[]).length }).map(function(k){ return linha(t('m6_'+k,l), c[k].map(function(x,j){ return '• '+tx(txE(k,j)) }).join('<br>')) }).join('')+'</table>'+
     rodape(t('invTit',l))+'</div>';
 };
-Seg.doc.investigacaoTextos=function(a){ var i=a.inv||{}, o={posto:a.posto, formacao:i.formacao, corpo:i.corpo, lesao:i.lesao, peca:i.peca, factos:i.factos, causas:i.causas};
-  (i.medidas||[]).forEach(function(x,k){ o['m'+k]=x.descricao }); return o };
+Seg.doc.investigacaoTextos=function(a){ var i=a.inv||{}, o={posto:a.posto, formacao:i.formacao, corpo:i.corpo, lesao:i.lesao, peca:i.peca, factos:i.factos, causas:i.causas}, e=i.espinha;
+  (i.medidas||[]).forEach(function(x,k){ o['m'+k]=x.descricao });
+  if(!Seg.espVazia(e)){ o.espEfeito=e.efeito; Seg.M6.forEach(function(k){ ((e.c||{})[k]||[]).forEach(function(x,j){ o['e_'+k+'_'+j]=x }) }) }
+  return o };
 
 /* ---------- documento, PDF e gravação ---------- */
 function documento(titulo, corpo){

@@ -917,8 +917,8 @@ async function gerarPdf(ano, sem, resp, o){
   /* linhas subtis a separar os setores e o TOTAL 3B de cada setor */
   var sep=[]; B[0].cols.forEach(function(c,i){ var a=B[0].cols[i-1]; if(i && (a.setor!==c.setor || !a.total && c.total)) sep.push(i) });
   var setores=[]; B[0].cols.forEach(function(c,i){ var l=setores[setores.length-1]; if(l && l.s===c.setor) l.n++; else setores.push({s:c.setor, i:i, n:1}) });
-  var cabecalho=function(){ y=M; var lg=0; if(img) try{ lg=Math.min(8*imgR, 60); doc.addImage(img,'PNG',x0,y,lg,lg/imgR) }catch(e){ lg=0 }
-    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor.apply(doc, txt); doc.text('Indicadores de Produção · '+periodo, x0+(lg? lg+5 : 0), y+5.5);
+  var cabecalho=function(){ y=M; var lg=0, lh=imgR<3? 11 : 8; if(img) try{ lg=Math.min(lh*imgR, 60); doc.addImage(img,'PNG',x0,y-1,lg,lg/imgR) }catch(e){ lg=0 }
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor.apply(doc, txt); doc.text('Indicadores de Produção · '+periodo, x0+(lg? lg+5 : 0), y+6);
     if(pend.length){ doc.setFontSize(8); doc.setTextColor.apply(doc, mau); doc.text('Valores provisórios: '+pend.reduce(function(s,x){ return s+x.pend },0)+' ocorrências por resolver ('+pend.map(function(x){ return 'S'+x.sem }).join(', ')+')', x0+W, y+5.5, {align:'right'}) }
     y+=11;
     /* faixa dos setores */

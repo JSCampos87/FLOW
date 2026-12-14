@@ -229,7 +229,7 @@ var G={
     x:[[BAD,'Aberta'],[WARN,'Em análise'],[INFO,'Ação definida / em implementação'],[OK,'Fechada']],
     d:'Para o relatório semanal: “Gerar PDF”.'},
   fornecedores:{s:'Não conformidades de fornecedores e créditos',
-    p:[['plus','Registar','“+ Nova reclamação”: fornecedor, material, quantidades e custos.'],
+    p:[['plus','Registar','“+ Nova reclamação”: fornecedor, material, quantidades e custos. Escreva primeiro o MM: o produto, o fornecedor e o código vêm da SAP e das reclamações anteriores.'],
        ['camera','Provas','“Fotos e emails” liga a pasta SharePoint da reclamação.'],
        ['check','Resposta e crédito','Registe a resposta e o crédito recebido; feche quando acabar.']],
     x:[[OK,'Recuperação ≥ 80%'],[WARN,'≥ 40%'],[BAD,'< 40%']]},

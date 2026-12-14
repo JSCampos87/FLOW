@@ -59,10 +59,17 @@ var MPCOLS=[
 ];
 var _sp=null,_ct=null;
 /* specs por MM: SAP (Z09) < Dados.xlsx < importações < alterações feitas na app */
-function specs(){ var sap=S.hist.sap||[], k=sap.length+'|'+S.hist.mm.length+'|'+A.list('emb_mm').length+'|'+A.list('emb_mmx').map(function(d){return d.id+(d.alteradoEm||'')}).join(); if(_sp&&_sp.k===k) return _sp.v;
+/* materiais da SAP que não são produto acabado (cortantes, cartolinas, tintas…), por MM */
+var _mp=null;
+function mpDe(mm){ var L=S.hist.sapmp||[]; if(!_mp || _mp.n!==L.length){ var m={}; L.forEach(function(r){ m[String(r.mm)]=r }); _mp={n:L.length, m:m} } return _mp.m[String(mm||'').trim()]||null }
+function specs(){ var sap=S.hist.sap||[], k=sap.length+'|'+(S.hist.sapmp||[]).length+'|'+S.hist.mm.length+'|'+A.list('emb_mm').length+'|'+A.list('emb_mmx').map(function(d){return d.id+(d.alteradoEm||'')}).join(); if(_sp&&_sp.k===k) return _sp.v;
   var m={}; sap.forEach(function(r){ m[String(r.mm)]=r }); S.hist.mm.forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) });
   /* SAP atualizado pela tarefa agendada (scripts/atualizar_sap.ps1, registos "atual"): manda sobre o ficheiro antigo de MM; as specs editadas no FLOW mandam sobre tudo */
-  sap.forEach(function(r){ if(r.atual) m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) }); A.chunked('emb_mm','emb_mmx','mm').forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) });
+  sap.forEach(function(r){ if(r.atual) m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) });
+  /* o SAP dá o código do cortante (130…): o nome (ex. C_S3584AM01_…) e os exemplares vêm da ficha do cortante (classe Z_MAT_APOIO_PROD) */
+  Object.keys(m).forEach(function(k){ var s=m[k], c=s.codCortante&&mpDe(s.codCortante); if(!c) return; var x={};
+    if(!s.cortante && c.descricao) x.cortante=c.descricao; var ex=c.car&&parseFloat(String(c.car['Número de exemplares']||'').replace(',','.')); if(!s.exemplares && ex) x.exemplares=ex;
+    if(Object.keys(x).length) m[k]=Object.assign({},s,x) }); A.chunked('emb_mm','emb_mmx','mm').forEach(function(r){ m[String(r.mm)]=Object.assign({},m[String(r.mm)]||{},r) });
   /* "Separação" e "Unidades por maço" são o mesmo (sugestão Mónica, 03/12/2026): "MAÇO 280" passa a 280 unidades por maço */
   Object.keys(m).forEach(function(k){ var s=m[k], n=sepNum(s.separacao); if(!s.unMaco && n) m[k]=Object.assign({},s,{unMaco:n}) });
   /* specs por DT (sugestão Ricardo Silva, 09/12/2026): os MM do mesmo DT (desenho técnico) embalam-se da mesma maneira.
@@ -1014,5 +1021,5 @@ A.register('specs',{
     bindSpecLinks(r); bindFilters(r);
   }
 });
-window.Embalamento={mapas:mapas, specs:specs,cortantes:cortantes,jobs:jobs,distribuir:distribuir,temSpec:temSpec,herdarPlano:herdarPlano};
+window.Embalamento={mapas:mapas, specs:specs, mpDe:mpDe,cortantes:cortantes,jobs:jobs,distribuir:distribuir,temSpec:temSpec,herdarPlano:herdarPlano};
 })();

@@ -82,6 +82,24 @@ function rfList(){
 }
 function rfNext(ano){ var mx=0, re=new RegExp('^RF-'+ano+'-(\\d+)$'); rfList().forEach(function(r){ var m=re.exec(r.numero||''); if(m) mx=Math.max(mx,+m[1]) }); return 'RF-'+ano+'-'+('00'+(mx+1)).slice(-3) }
 function dlist(id, arr){ return '<datalist id="'+id+'">'+Array.from(new Set(arr.filter(Boolean))).sort().map(function(x){return '<option value="'+esc(x)+'">'}).join('')+'</datalist>' }
+/* preenchimento pelo MM: produto da SAP (matérias-primas: S.hist.sapmp; produto acabado: specs) e fornecedor
+   pelas reclamações anteriores do mesmo MM, do mesmo código de fornecedor ou da mesma marca / fornecedor MP */
+function mpDe(mm){ return window.Embalamento&&Embalamento.mpDe? Embalamento.mpDe(mm) : null }
+function marcaDe(s){ var c=(s&&s.car)||{}; return String(c['Fornecedor MP']||c['Marca']||'').trim().toUpperCase() }
+function rfInfo(mm){
+  mm=String(mm||'').trim(); var r={}, put=function(k,v){ if(!r[k] && v!=null && String(v).trim()!=='') r[k]=String(v).trim() }; if(!mm) return r;
+  var s=mpDe(mm), H=rfList().slice().sort(function(a,b){ return String(b.data||'')<String(a.data||'')?-1:1 });
+  if(s) put('produto', s.descricao); else { var e=window.Embalamento&&Embalamento.specs? Embalamento.specs()[mm] : null; if(e) put('produto', e.descricao) }
+  H.forEach(function(x){ if(String(x.mm||'').split(/[\s,;\/]+/).indexOf(mm)>=0){ put('fornecedor',x.fornecedor); put('codFornecedor',x.codFornecedor); put('produto',x.produto) } });
+  var cod=s&&s.car&&s.car['Código do Fornecedor']; if(cod){ put('codFornecedor',cod); H.forEach(function(x){ if(String(x.codFornecedor||'')===String(cod)) put('fornecedor',x.fornecedor) }) }
+  var mk=marcaDe(s); if(mk && !r.fornecedor) H.forEach(function(x){ var o=String(x.mm||'').split(/[\s,;\/]+/).map(mpDe).filter(Boolean)[0]; if(o && marcaDe(o)===mk){ put('fornecedor',x.fornecedor); put('codFornecedor',x.codFornecedor) } });
+  return r }
+function rfAuto(box){
+  var fMm=$('f_mm'); if(!fMm) return; var hint=document.createElement('div'); hint.className='small muted'; hint.style.gridColumn='1/-1'; hint.style.marginTop='-4px'; fMm.closest('.fld,label').after(hint);
+  fMm.addEventListener('change', function(){ var info=rfInfo(fMm.value), n=[];
+    ['produto','fornecedor','codFornecedor'].forEach(function(k){ var el=$('f_'+k); if(el && info[k] && !el.value.trim()){ el.value=info[k]; n.push({produto:'produto',fornecedor:'fornecedor',codFornecedor:'código do fornecedor'}[k]) } });
+    var s=mpDe(fMm.value); hint.textContent=n.length? 'Preenchido pelo MM: '+n.join(', ')+'.'+(s?' Dados SAP: '+s.classe.replace(/^Z_/,'').replace(/_/g,' ').toLowerCase()+'.':'') : (fMm.value.trim() && !s && !info.produto? 'MM sem dados na SAP nem em reclamações anteriores.' : '') });
+}
 function rfForm(v){
   var edit=!!v, H=rfList();
   if(edit && Q2.fechada(v)){ A.toast(v.numero+' está fechada: reabra-a para editar.'); return }
@@ -97,6 +115,7 @@ function rfForm(v){
       {t:'sep',l:'Resposta e crédito'},{k:'dataResposta',l:'Respondido a',t:'date'},{k:'dataCredito',l:'Data do crédito',t:'date'},{k:'valorCreditado',l:'Valor creditado (€)',t:'number'},{k:'notaCredito',l:'N.º nota de crédito'},
       {k:'acoesCorretivas',l:'Ações corretivas do fornecedor',t:'select',o:['Sim','Não']},{k:'obs',l:'Observações / comunicação',t:'textarea',rows:3},
       {t:'html',html:dlist('dlFo',H.map(function(r){return r.fornecedor}))+dlist('dlPr',H.map(function(r){return r.produto}))+dlist('dlTd',H.map(function(r){return r.tipoDefeito}))}],
+    after:function(box){ rfAuto(box) },
     del: edit&&A.can('qualidade')? function(){ return v.historico? A.put('recfor',v.id,{_del:true}) : A.del('recfor',v.id) } : null,
     submit:function(x){
       if(x.custoTotal==null){ var s=(x.custoDevolucao||0)+(x.custoProducao||0)+(x.custoRejeicao||0); if(s) x.custoTotal=s }
@@ -104,13 +123,16 @@ function rfForm(v){
       if(edit){ var o=Object.assign({},A.clean(v),x); return A.put('recfor',v.id,o) } return A.add('recfor',x);
     }});
 }
+/* características do MM na SAP (todas as que vieram na classificação) */
+function sapMM(mm){ var s=mpDe(String(mm||'').split(/[\s,;\/]+/)[0]); if(!s || !s.car) return '';
+  return '<div class="full"><dt>Dados SAP do MM · '+esc(s.classe.replace(/^Z_/,'').replace(/_/g,' ').toLowerCase())+'</dt><dd class="small">'+Object.keys(s.car).map(function(k){ return '<b>'+esc(k)+':</b> '+esc(s.car[k]) }).join(' · ')+'</dd></div>' }
 function rfDetalhe(id){
   var r=rfList().filter(function(x){return x.id===id})[0]; if(!r) return;
   var row=function(l,v){ return v==null||v===''? '' : '<div><dt>'+l+'</dt><dd>'+esc(v)+'</dd></div>' };
   A.showModal('<h2><span class="mono">'+esc(r.numero)+'</span> '+Q.estPill(r.estado)+'</h2><p class="muted" style="margin:-6px 0 0"><b>'+esc(r.fornecedor)+'</b> · '+fdate(r.data)+'</p><dl class="detail">'+
     row('Não conformidade',r.naoConformidade)+row('Tipo de defeito',r.tipoDefeito)+row('Local de deteção',r.localDetecao)+row('Produto',r.produto)+row('MM',r.mm)+row('Lote',r.lote)+row('OF / pedido',r.ofPed)+
     row('Qtd afetada',r.qtdAfetada?fmt(r.qtdAfetada,0)+' '+(r.unidade||''):'')+row('Kg',r.kg?fmt(r.kg,0):'')+row('Total de custos',r.custoTotal?fmt(r.custoTotal,2)+' €':'')+row('Creditado',r.valorCreditado?fmt(r.valorCreditado,2)+' € ('+fdate(r.dataCredito)+')':'')+row('Nota de crédito',r.notaCredito)+row('Respondido a',r.dataResposta&&fdate(r.dataResposta))+
-    (r.obs?'<div class="full"><dt>Observações</dt><dd style="white-space:pre-wrap">'+esc(r.obs)+'</dd></div>':'')+'</dl><div class="foot"><button class="btn" id="rX">Fechar</button>'+(pastaBtn(r)||(S.admin||A.can('qualidade')?'<button class="btn" id="rPc">Ligar pasta SharePoint</button>':''))+'<button class="btn" id="rP">Imprimir folha de rosto</button>'+Q2.edBotoes(r,'r')+'</div>',
+    (r.obs?'<div class="full"><dt>Observações</dt><dd style="white-space:pre-wrap">'+esc(r.obs)+'</dd></div>':'')+sapMM(r.mm)+'</dl><div class="foot"><button class="btn" id="rX">Fechar</button>'+(pastaBtn(r)||(S.admin||A.can('qualidade')?'<button class="btn" id="rPc">Ligar pasta SharePoint</button>':''))+'<button class="btn" id="rP">Imprimir folha de rosto</button>'+Q2.edBotoes(r,'r')+'</div>',
     function(){ $('rX').onclick=A.closeModal; $('rP').onclick=function(){ Q2.rosto('RF',r) }; if($('rPc')) $('rPc').onclick=pastaForm; pastaBind($('box'));
       Q2.edBind(r,'r',function(){ rfForm(r) },function(){ var o=Object.assign({},A.clean(r),{estado:'Aberta',reabertaEm:A.nowIso()}); S._rfStamp=(S._rfStamp||0)+1; return A.put('recfor',r.id,o) }) });
 }

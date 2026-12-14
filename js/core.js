@@ -279,13 +279,13 @@ window.addEventListener('hashchange',route);
 /* ---------- arranque ---------- */
 async function loadHist(){
   var get=function(f){ return fetch('data/'+f).then(function(r){ if(!r.ok) throw 0; return r.json() }).catch(function(){ return null }) };
-  var r=await Promise.all([get('fii.json'),get('fiq.json'),get('rf.json'),get('mm.json'),get('cort.json'),get('sap.json')]);
+  var r=await Promise.all([get('fii.json'),get('fiq.json'),get('rf.json'),get('mm.json'),get('cort.json'),get('sap.json'),get('sapmp.json')]);
   S._histFalta=HIST.filter(function(k,i){ return r[i]==null });
-  S.hist={fii:r[0]||[],fiq:r[1]||[],rf:r[2]||[],mm:r[3]||[],cort:r[4],sap:r[5]||[],ok:!S._histFalta.length}; S._incCache=null; render();
+  S.hist={fii:r[0]||[],fiq:r[1]||[],rf:r[2]||[],mm:r[3]||[],cort:r[4],sap:r[5]||[],sapmp:r[6]||[],ok:!S._histFalta.length}; S._incCache=null; render();
 }
 /* No site publicado não há data/*.json (dados da empresa): o histórico vem do Firebase (flow_hist),
    comprimido em gzip+base64 (scripts/upload_hist.mjs). Fica em cache neste browser enquanto a versão não mudar. */
-var HIST=['fii','fiq','rf','mm','cort','sap'];
+var HIST=['fii','fiq','rf','mm','cort','sap','sapmp'];   /* sapmp: matérias-primas e cortantes da SAP (scripts/atualizar_sap.ps1) */
 async function gunzipB64(b64){ var bin=atob(b64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
   return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).json() }
 async function loadHistDb(){

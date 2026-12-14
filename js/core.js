@@ -211,10 +211,14 @@ var TOOLS={'producao-imp':'Produção e OEE','producao-cv':'Produção e OEE','p
   painel:'Painel geral','ind-qualidade':'Indicadores de qualidade',kpi:'Indicadores de produção','kpi-op':'Uptime por operador','kpi-perf':'Performance dos operadores','kpi-sap':'Importar SAP e validar','kpi-horas':'Registo de horas',dados:'Dados mestre',maquinas:'Máquinas','horas-extra':'Horas extra',escala:'Escala de fim de semana',perfis:'Perfis',email:'Email',ferramentas:'Ferramentas externas',
   projetos:'Projetos (PDCA)',riscos:'Comunicados de risco',acidentes:'Acidentes de trabalho',pdca:'PDCA de segurança',
   prepress:'Preparação do plano',entregas:'Mapa de entregas',pcv:'PCV Ferramentas',auditorias:'Auditorias PCM',contador:'Contador de Folhas'};
-/* apps da Graphicsleader que correm dentro do FLOW (mesmo site jscampos87.github.io, cada uma no seu repositório) */
-var APPS={pcv:{url:'https://jscampos87.github.io/PCV-GESTAO-DE-FERRAMENTAS/',d:'Pré-corte e vinco: armazém, pedidos, FAMAG, requisições e plano.'},
-  auditorias:{url:'https://jscampos87.github.io/auditorias-pcm/',d:'Auditorias PCM por setor, detetor de metais e histórico.'},
-  contador:{url:'https://jscampos87.github.io/Contador-de-Folhas/',d:'Contagem de folhas e pedidos de cartolina.'}};
+/* apps da Graphicsleader que correm dentro do FLOW, cada uma no seu repositório. No Firebase Hosting (14/12/2026) são publicadas
+   no mesmo site, em /pcv/, /auditorias/ e /contador/ (scripts/publicar_firebase.ps1): mesmo endereço que o FLOW, por isso a app embutida
+   pode ler o perfil do FLOW (window.parent). Fora do Firebase (desenvolvimento local) abrem do GitHub Pages. */
+var FB_HOST=/\.(web\.app|firebaseapp\.com)$/.test(location.hostname);
+function appUrl(sub, gh){ return FB_HOST? sub : gh }
+var APPS={pcv:{url:appUrl('pcv/','https://jscampos87.github.io/PCV-GESTAO-DE-FERRAMENTAS/'),d:'Pré-corte e vinco: armazém, pedidos, FAMAG, requisições e plano.'},
+  auditorias:{url:appUrl('auditorias/','https://jscampos87.github.io/auditorias-pcm/'),d:'Auditorias PCM por setor, detetor de metais e histórico.'},
+  contador:{url:appUrl('contador/','https://jscampos87.github.io/Contador-de-Folhas/'),d:'Contagem de folhas e pedidos de cartolina.'}};
 function sectorOf(r){ if(r==='config') return CFG; for(var i=0;i<SECTORS.length;i++){ var s=SECTORS[i]; if(s.id===r||s.tools.indexOf(r)>=0||(s.pref||[]).some(function(x){ return r.indexOf(x)===0 })) return s } return CFG.tools.indexOf(r)>=0? CFG : null }
 /* Ferramentas externas conhecidas: aparecem sempre, mesmo sem registo na base de dados.
    Um registo em 'ferramentas' com o mesmo url substitui a predefinição. */

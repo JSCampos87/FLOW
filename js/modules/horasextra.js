@@ -1,13 +1,13 @@
 /* Horas extra (pedido João, 11/12/2026): registo muito rápido das horas extra das equipas, para os supervisores não perderem tempo fora da fábrica.
    Substitui o Excel "Registo Diário" (folha BD) na parte das horas extra (HE, HE_LE limpeza, HE_RA resposta a avaria).
-   Ecrã #horas-extra, no setor Indicadores, ao lado do Registo de horas.
+   Ecrã #horas-extra, no setor Gestão de produção (antes em Indicadores), ao lado do Registo de horas e da Escala de fim de semana.
    Registar: dia (Hoje / Ontem / último sábado / domingo) → tipo → horas → tocar nas pessoas → "Registar". Um documento por pessoa e dia.
    Pessoas: dos dados mestre (operadores), filtradas pelos setores da equipa (lembrados neste browser) e com as mais registadas por mim primeiro.
    Quem acede: master e as pessoas em flow_config/horasextra.uids (escolhidas pelo master neste ecrã; à partida Carlos Oliveira, Valério Pinto,
    Janete Gomes, Mónica Asensi e Jorge Guedes). São dados de pessoas: a coleção flow_hext só é lida por quem acede (firestore.rules) e não entra
    no carregamento geral (COLS); este módulo subscreve-a quando o ecrã abre. */
 (function(){
-var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, fdate=A.fdate, C='var(--c-ind)', MOD='Indicadores';
+var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, fdate=A.fdate, C='var(--c-gp)', MOD='Gestão de produção';
 var TIPOS=[['HE','Hora extra'],['HE_LE','Limpeza de espaço'],['HE_RA','Resposta a avaria']];
 var HORAS=[8,4,3,2,1];
 var PADRAO=['Carlos Oliveira','Valério Pinto','Janete Gomes','Mónica Asensi','Jorge Guedes'];

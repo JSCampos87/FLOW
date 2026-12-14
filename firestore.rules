@@ -84,6 +84,13 @@ service cloud.firestore {
       allow read, create, update, delete: if hext();
     }
 
+    // ---------- escala de fim de semana: todos leem; supervisão (supervisor, gestor, master) prepara e envia ----------
+    match /flow_escala/{id} {
+      allow read: if aprovado();
+      allow create, update: if aprovado() && nivel() in ['supervisor', 'gestor', 'master'];
+      allow delete: if master();
+    }
+
     // ---------- registo de alterações: só se acrescenta ----------
     match /flow_auditoria/{id} {
       allow read, create: if aprovado();
@@ -132,9 +139,9 @@ service cloud.firestore {
 
     // ---------- restantes coleções do FLOW ----------
     match /{col}/{id} {
-      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext']) && aprovado();
-      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext']) && altera(col);
-      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext']) && elimina(col);
+      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && aprovado();
+      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && altera(col);
+      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && elimina(col);
     }
 
     // ---------- Outras apps (PCV, Auditorias PCM, Contador de Folhas) ----------

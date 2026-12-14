@@ -46,7 +46,8 @@ A navegação usa apenas `#nome` (sem barras), por compatibilidade com o claude.
 | Manutenção (`manutencao`) | — | — |
 | Oficina Técnica (`oficina`) | — | 2 por ligar |
 | Segurança (`seguranca`) | `riscos`, `acidentes`, `pdca` (+ `#risco-<id>`, `#acidente-<id>`) | `seg_riscos`, `seg_acoes`, `seg_acidentes` (só supervisores+ e permissão `seguranca`: dados de saúde) |
-| Indicadores (`indicadores`) | `kpi`, `kpi-sap`, `kpi-horas`, `painel`, `ind-qualidade` | `kpi_horas`, `kpi_corr`, `kpi_idx`, `kpi_imp` (+ `kpi_sem`, `kpi_fac` lidos a pedido) |
+| Gestão de produção (`gestao`, aberto a todos) | `escala`, `horas-extra`, `kpi-horas` (a seguir: férias, horários das máquinas) | `escala`, `hext`, `kpi_horas` |
+| Indicadores (`indicadores`) | `kpi`, `kpi-sap`, `painel`, `ind-qualidade` | `kpi_horas`, `kpi_corr`, `kpi_idx`, `kpi_imp` (+ `kpi_sem`, `kpi_fac` lidos a pedido) |
 
 ## Coleções de dados
 
@@ -244,6 +245,19 @@ Todos os PDCA de projeto no mesmo sítio, em vez de um Excel por projeto.
 - **Sino:** usa `A.alertasExtra`. Cada responsável vê as suas ações em atraso e as que acabam nos próximos 7 dias. O responsável é encontrado pelo uid ou pelo nome, com cada pessoa de "A / B" lida à parte.
 - **Email e Teams:** precisam de uma função no servidor (ver `docs/ALERTAS.md`).
 - **API:** `window.Projetos = {projetos, acoes, atrasada, FASES, lerFolha, botao, ligadas, MODELOS}`. O Painel geral usa-a.
+
+## Gestão de produção (`gestao`, dez. 2026)
+
+Setor novo (João, 14/12/2026) para a gestão das pessoas e do tempo da produção: Escala de fim de semana, Horas extra e Registo de horas (estes dois saíram de Indicadores; o código do Registo de horas continua em `kpi.js`). A seguir: marcação de férias e horários das máquinas (à espera dos ficheiros de exemplo).
+`aberto:true` no setor: `setorOk` deixa-o aberto a todos, como Indicadores; cada ferramenta decide o acesso (`App.TOOLOK`). Cor `--c-gp`.
+
+### Escala de fim de semana (`#escala`, `js/modules/escala.js`)
+
+Substitui o Excel "Gestão de equipas fim de semana" que a supervisão envia todas as semanas.
+- **Coleção** `escala` (em `COLS`): `w<ano>-<semana ISO da sexta>` = `{semana, sexta, piquete, tel, c:{"<linha>|<turno>":[{n, v}]}, obs:{<turno>}, envios:[{em, por, para}]}`. Turnos: `sex-N`, `sab-M/T/N`, `dom-M/T/N`. `v:1` = a verde.
+- **`escala/_config`**: `{grupos:[{s, c, l:[linhas]}], para, cc, legenda, tel}`, alterado pela supervisão em "Linhas e destinatários" (por omissão as linhas do Excel da semana 50).
+- **Acesso:** todos leem; supervisor, gestor e master preparam e enviam (`firestore.rules` `match /flow_escala`).
+- **Enviar a todos:** PDF jsPDF A4 deitado (cores lidas das variáveis CSS) + `A.mail.send` com a escala também no corpo (HTML, Apps Script v3). Reenvio depois de alterar: assunto "[Alteração]". O envio é por clique (site estático: não há envio agendado sem servidor).
 
 ## Horas extra (`#horas-extra`, `js/modules/horasextra.js`)
 

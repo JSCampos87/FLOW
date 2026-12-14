@@ -147,10 +147,16 @@ service cloud.firestore {
       allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && elimina(col);
     }
 
-    // ---------- Outras apps (PCV, Auditorias PCM, Contador de Folhas) ----------
-    // Mantém o comportamento atual (qualquer sessão, incluindo anónima). Passar para aprovado() quando migrarem.
+    // ---------- Auditorias PCM (coleções pcm_): só contas aprovadas no FLOW (login da empresa, 14/12/2026) ----------
     match /{col}/{id} {
-      allow read, write: if !col.matches('flow_.*') && request.auth != null;
+      allow read, write: if col.matches('pcm_.*') && aprovado();
+    }
+
+    // ---------- Outras apps (PCV, Contador de Folhas) ----------
+    // Mantém o comportamento atual (qualquer sessão, incluindo anónima). Passar para aprovado() quando migrarem
+    // (PCV: conta precortevinco@graphicsleader.pt no PC do pré-corte e vinco).
+    match /{col}/{id} {
+      allow read, write: if !col.matches('(flow|pcm)_.*') && request.auth != null;
     }
   }
 }

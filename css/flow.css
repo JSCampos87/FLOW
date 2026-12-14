@@ -918,3 +918,7 @@ p .es-p{display:inline-flex}
 .kw td.mais{background:color-mix(in srgb,var(--st-good) 22%,transparent)}.kw td.mais input{font-weight:700}
 .kw-d{font:11px var(--f-mono);padding:0 4px;border-radius:4px}.kw-d.menos,.kw-leg.menos{background:color-mix(in srgb,var(--st-warn) 22%,transparent)}.kw-d.mais,.kw-leg.mais{background:color-mix(in srgb,var(--st-good) 22%,transparent)}
 .kw-leg{padding:0 5px;border-radius:4px}
+.kw th.kw-dia.fer{background:color-mix(in srgb,var(--st-warn) 18%,var(--surface-2))}
+.kw-fer{font:500 10px var(--f-body);color:var(--st-warn);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px;margin:0 auto}
+.kp-fer{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:6px}
+.kp-fl{display:flex;gap:6px;align-items:center}.kp-fl input[data-fd]{width:150px}.kp-fl input[data-fn]{flex:1;min-width:0}

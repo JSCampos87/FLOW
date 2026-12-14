@@ -81,7 +81,21 @@ function somaDias(d, n){ var x=new Date(d+'T12:00:00'); x.setDate(x.getDate()+n)
 function segundaDe(d){ return somaDias(d, -dowDe(d)) }
 /* o padrão conta a partir do dia a seguir ao último turno importado do Excel (ou da data escolhida em "Horário padrão") */
 function padDesde(){ var p=padDoc(); if(p.desde) return p.desde; var u=''; A.list('kpi_horas').forEach(function(h){ if(h.fonte==='excel' && h.data>u) u=h.data }); return u? somaDias(u,1) : segundaDe(hoje()) }
-function hPad(m, d, t){ return padrao(m).indexOf(dowDe(d)+t)>=0? HT : 0 }
+/* feriados (João, 14/12/2026): por omissão os nacionais de Portugal (2026, 2027 e o ano seguinte ao atual; Páscoa calculada).
+   Num feriado a máquina não trabalha: manhã e tarde do feriado e a noite da véspera (22h–06h, que já cai no feriado), como ao domingo.
+   A noite do próprio feriado (22h) segue o padrão: é o arranque do dia seguinte. Lista editável em "Horário padrão" (_padrao.feriados). */
+function pascoa(a){ var b=a%19, c=Math.floor(a/100), d=a%100, e=Math.floor(c/4), f=c%4, g=Math.floor((c+8)/25), h=Math.floor((c-g+1)/3), i=(19*b+c-e-h+15)%30,
+  k=Math.floor(d/4), l=d%4, m=(32+2*f+2*k-i-l)%7, n=Math.floor((b+11*i+22*m)/451), mes=Math.floor((i+m-7*n+114)/31), dia=(i+m-7*n+114)%31+1; return a+'-'+pad(mes)+'-'+pad(dia) }
+function feriadosPT(a){ var P=pascoa(a);
+  return [[a+'-01-01','Ano Novo'],[somaDias(P,-2),'Sexta-feira Santa'],[P,'Páscoa'],[a+'-04-25','Dia da Liberdade'],[a+'-05-01','Dia do Trabalhador'],[somaDias(P,60),'Corpo de Deus'],
+    [a+'-06-10','Dia de Portugal'],[a+'-08-15','Assunção de Nossa Senhora'],[a+'-10-05','Implantação da República'],[a+'-11-01','Todos os Santos'],[a+'-12-01','Restauração da Independência'],
+    [a+'-12-08','Imaculada Conceição'],[a+'-12-25','Natal']].map(function(x){ return {d:x[0], n:x[1]} }) }
+function feriadosDef(){ var anos={2026:1, 2027:1}; anos[+hoje().slice(0,4)]=1; anos[+hoje().slice(0,4)+1]=1; var L=[]; Object.keys(anos).forEach(function(a){ L=L.concat(feriadosPT(+a)) }); return L }
+function feriados(){ var f=padDoc().feriados; return (Array.isArray(f)? f : feriadosDef()).slice().sort(function(a,b){ return a.d<b.d?-1:1 }) }
+var _FM=null;
+function ferMap(){ var k=(padDoc().alteradoEm||'')+'|'+hoje(); if(_FM && _FM.k===k) return _FM.m; var m={}; feriados().forEach(function(f){ m[f.d]=f.n||'Feriado' }); _FM={k:k, m:m}; return m }
+function feriadoOff(d, t){ var F=ferMap(); return t==='N'? !!F[somaDias(d,1)] : !!F[d] }
+function hPad(m, d, t){ return !feriadoOff(d, t) && padrao(m).indexOf(dowDe(d)+t)>=0? HT : 0 }
 function regDe(m, d, t){ var h=A.get('kpi_horas', d+'_'+t); return h && h.maqs && h.maqs[m] || null }
 var _HL=null;
 function horasLista(){ var L=A.list('kpi_horas'), p=padDoc(), k=L.length+'|'+(p.alteradoEm||'')+'|'+L.reduce(function(m,h){ return (h.alteradoEm||'')>m? h.alteradoEm : m },'')+'|'+hoje();
@@ -182,7 +196,7 @@ var CG='var(--c-gp)';
 function rotT(t){ return t==='M'? 'Manhã' : t==='T'? 'Tarde' : 'Noite' }
 function semanaHtml(ed){
   var seg=H.seg||(H.seg=segundaDe(hoje())), dias=[0,1,2,3,4,5,6].map(function(i){ return somaDias(seg,i) }), wk=wkDe(seg), TT=['M','T','N'];
-  var cab='<tr><th rowspan="2">Máquina</th>'+dias.map(function(d,i){ return '<th colspan="3" class="kw-dia'+(d===hoje()?' hoje':'')+'">'+DSEM[i]+' <span class="muted">'+d.slice(8,10)+'/'+d.slice(5,7)+'</span></th>' }).join('')+'<th rowspan="2" class="n">Semana</th><th rowspan="2" class="n">Padrão</th></tr>'+
+  var cab='<tr><th rowspan="2">Máquina</th>'+dias.map(function(d,i){ var fe=ferMap()[d]; return '<th colspan="3" class="kw-dia'+(d===hoje()?' hoje':'')+(fe?' fer':'')+'"'+(fe?' title="Feriado: '+esc(fe)+'"':'')+'>'+DSEM[i]+' <span class="muted">'+d.slice(8,10)+'/'+d.slice(5,7)+'</span>'+(fe?'<div class="kw-fer">'+esc(fe)+'</div>':'')+'</th>' }).join('')+'<th rowspan="2" class="n">Semana</th><th rowspan="2" class="n">Padrão</th></tr>'+
     '<tr>'+dias.map(function(d){ return TT.map(function(t){ return '<th class="kw-t"><button type="button" class="lk" data-kt="'+d+'|'+t+'" title="'+rotT(t)+' de '+d+': operadores e SAP">'+t+'</button></th>' }).join('') }).join('')+'</tr>';
   var tot=0, totP=0;
   var linhas=K.MAQ.map(function(m){ var s=0, sp=0;
@@ -196,13 +210,24 @@ function semanaHtml(ed){
     '<p class="small muted" style="margin:0 0 8px">Cada célula é um turno (M manhã, T tarde, N noite) com as horas do <b>horário padrão</b>. Só mexa no que mudou: escreva as horas reais (0 = parada, 4 = meio turno, 12 = turno longo). '+
       '<span class="kw-leg menos">menos</span> <span class="kw-leg mais">mais</span> que o padrão. Apagar o valor volta ao padrão. Carregue na letra do turno para registar operadores.</p>'+
     '<div class="tw"><table class="t kw"><thead>'+cab+'</thead><tbody>'+linhas+'</tbody></table></div>' }
+/* tipo Excel: setas, Tab e Enter andam de célula em célula; depois de gravar, o ecrã é redesenhado e o cursor volta à célula onde estava */
+function irPara(r, inp, dl, dc){ var L=[].slice.call(r.querySelectorAll('[data-kc]')), td=inp.closest('td'), tr=td.closest('tr'), linhas=[].slice.call(tr.parentNode.querySelectorAll('tr')),
+    li=linhas.indexOf(tr), ci=[].slice.call(tr.querySelectorAll('[data-kc]')).indexOf(inp), alvo=null;
+  if(dc){ var i=L.indexOf(inp)+dc; alvo=L[Math.max(0, Math.min(L.length-1, i))] }
+  else { var l2=linhas[li+dl]; if(l2) alvo=l2.querySelectorAll('[data-kc]')[ci] }
+  if(alvo && alvo!==inp){ H.foco=alvo.dataset.kc; alvo.focus() } }
 function bindSemana(r){
+  if(H.foco){ var fo=r.querySelector('[data-kc="'+H.foco+'"]'); if(fo){ fo.focus(); try{ fo.select() }catch(x){} } }
   var q=function(id){ return r.querySelector('#'+id) };
   q('kwAnt').onclick=function(){ H.seg=somaDias(H.seg,-7); A.render() }; q('kwSeg').onclick=function(){ H.seg=somaDias(H.seg,7); A.render() };
   q('kwD').onchange=function(){ if(this.value){ H.seg=segundaDe(this.value); A.render() } };
   r.querySelectorAll('[data-kt]').forEach(function(b){ b.onclick=function(){ var p=b.dataset.kt.split('|'); H.data=p[0]; H.turno=p[1]; S.tabs.kh='turno'; A.render(); window.scrollTo(0,0) } });
   r.querySelectorAll('[data-kc]').forEach(function(inp){
-    inp.onkeydown=function(e){ if(e.key==='Enter'){ e.preventDefault(); inp.blur() } };
+    inp.onfocus=function(){ H.foco=inp.dataset.kc; try{ inp.select() }catch(x){} };
+    inp.onkeydown=function(e){ var mv=e.key==='ArrowRight'||(e.key==='Tab'&&!e.shiftKey)? [0,1] : e.key==='ArrowLeft'||(e.key==='Tab'&&e.shiftKey)? [0,-1] : e.key==='ArrowDown'||e.key==='Enter'? [e.shiftKey&&e.key==='Enter'?-1:1,0] : e.key==='ArrowUp'? [-1,0] : null;
+      if(e.key==='Escape'){ inp.value=inp.defaultValue; inp.blur(); return }
+      if(!mv) return; e.preventDefault(); irPara(r, inp, mv[0], mv[1]) };
+    inp.onblur=function(){ setTimeout(function(){ var a=document.activeElement; if(!a || !a.dataset || !a.dataset.kc) H.foco=null }, 0) };
     inp.onchange=function(){ var p=inp.dataset.kc.split('|'), raw=String(inp.value).replace(',','.').trim(), v=raw===''? null : +raw;
       if(v!=null && !(v>=0 && v<=12)){ A.toast('Horas de 0 a 12 por turno.'); inp.value=''; return }
       gravarCel(p[0], p[1], p[2], v).catch(function(e){ A.toast(e&&e.user? e.message : 'Não foi possível guardar.') }) } }) }
@@ -226,15 +251,24 @@ function padraoHtml(ed){
     '<div class="tw"><table class="t kw"><thead>'+cab+'</thead><tbody>'+linhas+'</tbody></table></div>'+
     '<div class="filters"><label class="small">O padrão conta a partir de <input type="date" id="kpDesde" value="'+esc(padDesde())+'"'+(ed?'':' disabled')+'></label>'+
       '<span class="small muted">Antes desta data valem só os turnos registados (ex.: o Excel importado).</span></div>'+
+    '<h2 style="font-size:17px;margin:18px 0 6px">Feriados</h2><p class="small muted" style="margin:0 0 8px">Num feriado as máquinas não trabalham: manhã e tarde do feriado e a noite da véspera (como ao domingo). Por omissão, os feriados nacionais de 2026 e 2027. Acrescente o feriado municipal ou a tolerância de Carnaval se a fábrica parar.</p>'+
+    '<div class="kp-fer" id="kpFer">'+feriados().map(ferLinha.bind(null, ed)).join('')+'</div>'+
+    (ed? '<div class="row" style="margin-top:6px"><button class="btn sm ghost" id="kpFerMais">+ Feriado</button><button class="btn sm ghost" id="kpFerNac">Repor os feriados nacionais</button></div>' : '')+
     (ed? '<div class="foot" style="justify-content:flex-start"><button class="btn primary" id="kpOk">Gravar horário padrão</button><button class="btn ghost" id="kpDef">Repor o padrão inicial</button></div>' : '') }
+function ferLinha(ed, f){ return '<div class="kp-fl"><input type="date" data-fd value="'+esc(f.d||'')+'"'+(ed?'':' disabled')+'><input data-fn value="'+esc(f.n||'')+'" placeholder="Nome do feriado"'+(ed?'':' disabled')+'>'+
+  (f.d? '<span class="small muted">'+DSEM[dowDe(f.d)]+'</span>' : '')+(ed?'<button type="button" class="btn sm ghost" data-fx aria-label="Tirar">×</button>':'')+'</div>' }
 function bindPadrao(r){
+  var fer=r.querySelector('#kpFer'), ligaX=function(){ fer.querySelectorAll('[data-fx]').forEach(function(b){ b.onclick=function(){ b.parentNode.remove() } }) }; ligaX();
+  if(r.querySelector('#kpFerMais')) r.querySelector('#kpFerMais').onclick=function(){ fer.insertAdjacentHTML('beforeend', ferLinha(true, {d:'', n:''})); ligaX(); var l=fer.lastElementChild.querySelector('[data-fd]'); if(l) l.focus() };
+  if(r.querySelector('#kpFerNac')) r.querySelector('#kpFerNac').onclick=function(){ fer.innerHTML=feriadosDef().map(ferLinha.bind(null, true)).join(''); ligaX() };
   var soma=function(tr){ tr.querySelector('[data-ph]').textContent=fmt(tr.querySelectorAll('[data-pt]:checked').length*HT,0) };
   r.querySelectorAll('[data-pt]').forEach(function(c){ c.onchange=function(){ c.parentNode.className='kw-c '+(c.checked?'pad':'zero'); soma(c.closest('tr')) } });
   var ok=r.querySelector('#kpOk'); if(!ok) return;
   r.querySelector('#kpDef').onclick=function(){ r.querySelectorAll('tr[data-pm]').forEach(function(tr){ var P=PAD_DEF[tr.dataset.pm]||[];
     tr.querySelectorAll('[data-pt]').forEach(function(c){ c.checked=P.indexOf(c.dataset.pt)>=0; c.parentNode.className='kw-c '+(c.checked?'pad':'zero') }); soma(tr) }) };
   ok.onclick=function(){ var T={}; r.querySelectorAll('tr[data-pm]').forEach(function(tr){ T[tr.dataset.pm]=[].map.call(tr.querySelectorAll('[data-pt]:checked'), function(c){ return c.dataset.pt }) });
-    var ant=padDoc(), novo=Object.assign({}, A.clean(ant), {turnos:T, desde:r.querySelector('#kpDesde').value||padDesde()});
+    var F=[].map.call(fer.querySelectorAll('.kp-fl'), function(l){ return {d:l.querySelector('[data-fd]').value, n:l.querySelector('[data-fn]').value.trim()||'Feriado'} }).filter(function(f){ return /^\d{4}-\d{2}-\d{2}$/.test(f.d) });
+    var ant=padDoc(), novo=Object.assign({}, A.clean(ant), {turnos:T, feriados:F, desde:r.querySelector('#kpDesde').value||padDesde()});
     ok.disabled=true; A.put('kpi_horas','_padrao', novo).then(function(){ A.toast('Horário padrão gravado.'); S.tabs.kh='semana'; A.render() })
       .catch(function(e){ ok.disabled=false; A.toast(e&&e.user? e.message : 'Não foi possível gravar.') }) } }
 

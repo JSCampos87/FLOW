@@ -64,9 +64,9 @@ function seccao(tipo, de, ate){
     kp=A.kpis([{v:fmt(cur.length,0),l:'FII no período',s:delta(cur.length,prev.length)},{v:fmt(custo,0)+' €',l:'Custo de rejeição',s:prev.length?'homólogo: '+fmt(prev.reduce(function(s,i){return s+(i.custo||0)},0),0)+' €':''},
       {v:fmt(sm(cur,fA),0),l:'Folhas afetadas',s:delta(Math.round(sm(cur,fA)),Math.round(sm(prev,fA)))},{v:fmt(sm(cur,fR),0),l:'Folhas rejeitadas',s:delta(Math.round(sm(cur,fR)),Math.round(sm(prev,fR)))},{v:fmt(horas,0)+' h',l:'Horas de reprocessamento'},
       {v:resp.length?fmt(auto/resp.length*100,0)+'%':'–',l:'Detetadas pelo próprio operador',s:resp.length+' com resposta'},{v:ab,l:'Em aberto',cls:ab?'warn':''}]) }
-  else { var tr=cur.map(function(i){return i.tempoResposta}).filter(function(x){return x!=null&&x>=0}), rec=cur.filter(function(i){return i.recusada}).length;
+  else { var tr=cur.map(function(i){return i.tempoResposta}).filter(function(x){return x!=null&&x>=0}), rec=Q.incList().filter(function(i){ var x=d(i).slice(0,10); return i.tipo==='FIQ' && Q.fiqRejeitada(i) && x>=de && x<=ate }).length;
     kp=A.kpis([{v:fmt(cur.length,0),l:'FIQ no período',s:delta(cur.length,prev.length)},{v:ab,l:'Em aberto',cls:ab?'warn':''},{v:fmt(custo,0)+' €',l:'Custo efetivo total'},
-      {v:fmt(sm(cur,fR),0),l:'Folhas rejeitadas',s:delta(Math.round(sm(cur,fR)),Math.round(sm(prev,fR)))},{v:tr.length?fmt(A.mean(tr),1)+' d':'–',l:'Tempo médio de resposta'},{v:cur.length?fmt(rec/cur.length*100,0)+'%':'–',l:'Reclamações recusadas'},{v:cur.filter(function(i){return i.impactoAlimentar==='Sim'}).length,l:'Com impacto alimentar'}]) }
+      {v:fmt(sm(cur,fR),0),l:'Folhas rejeitadas',s:delta(Math.round(sm(cur,fR)),Math.round(sm(prev,fR)))},{v:tr.length?fmt(A.mean(tr),1)+' d':'–',l:'Tempo médio de resposta'},{v:(cur.length+rec)?fmt(rec/(cur.length+rec)*100,0)+'%':'–',l:'Reclamações rejeitadas',s:rec+' rejeitadas não contam'},{v:cur.filter(function(i){return i.impactoAlimentar==='Sim'}).length,l:'Com impacto alimentar'}]) }
   var titulo=tipo==='FII'? 'FII — Incidências internas' : 'FIQ — Reclamações de clientes';
   var out=bloco('<h2 style="font:700 26px var(--f-display);margin:6px 0 10px;padding-bottom:6px;border-bottom:3px solid var(--c-qual)">'+titulo+'</h2>'+kp);
   if(!cur.length) return out+bloco('<div class="panel cht-empty">Sem '+tipo+' no período.</div>');

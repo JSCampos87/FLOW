@@ -8,7 +8,12 @@
    Escala padrão: a primeira escala enviada (ou "Guardar como escala padrão") é o ponto de partida das semanas sem escala.
    Acesso (João, 14/12/2026): só Janete Gomes, Mónica Asensi, Jorge Oliveira e Valério Pinto (e o master) — config/escala.uids, escolhidos pelo master.
    Dados: coleção escala, um documento por fim de semana "w2026-50" {semana, sexta, piquete, tel, c:{"<linha>|<turno>":[{n, v}]}, obs:{<turno>}, envios:[…]}.
-   O modelo (linhas por setor), os destinatários e o texto da legenda ficam em escala/_config, que a supervisão altera. */
+   O modelo (linhas por setor), os destinatários e o texto da legenda ficam em escala/_config, que a supervisão altera.
+   Pessoa em falta (sugestão do Valério, 14/12/2026): escrever "?" (ou "? ajudante") põe na célula um lugar a laranja {n:'Em falta…', f:1}, sem colaborador;
+   o primeiro nome escrito depois nessa célula ocupa esse lugar e fica com o aspeto normal. Aparece a laranja no ecrã, no PDF e no email.
+   Pesquisa de colaboradores: lista própria (não o datalist) que encontra o nome por qualquer palavra, sem acentos.
+   Turno extra: além dos 7 turnos fixos, cada semana pode ter turnos extra {extras:[{k, d, h}]} (dia 0-2 = sexta a domingo), com os horários
+   06h–14h, 14h–22h e 22h–06h sugeridos (ou outro). */
 (function(){
 var A=App, S=A.S, esc=A.esc, C='var(--c-gp)', MOD='Gestão de produção';
 var NIV={posto:1, operador:1, supervisor:2, gestor:3, diretor:3, master:9};
@@ -52,9 +57,16 @@ function cfg(){ return A.get('escala','_config')||{} }
 function modelo(){ var m=cfg().grupos; return Array.isArray(m) && m.length? m : MODELO }
 function doc(sem){ return A.get('escala', idDe(sem)) }
 function nomes(){ var s={}; (A.operadores? A.operadores() : []).forEach(function(o){ s[o.nome]=1 });
-  A.list('escala').forEach(function(d){ Object.keys(d.c||{}).forEach(function(k){ (d.c[k]||[]).forEach(function(p){ if(p.n) s[p.n]=1 }) }) });
+  A.list('escala').forEach(function(d){ Object.keys(d.c||{}).forEach(function(k){ (d.c[k]||[]).forEach(function(p){ if(p.n && !p.f) s[p.n]=1 }) }) });
   return Object.keys(s).sort(function(a,b){ return a.localeCompare(b,'pt') }) }
 function quem(){ return S.names[S.uid]||S.email||'' }
+/* turnos da semana: os fixos + os extra dessa semana, por dia e hora de início */
+function turnos(d){ var X=((d&&d.extras)||[]).map(function(x){ return {k:x.k, d:+x.d, h:x.h, x:1} });
+  return TURNOS.concat(X).sort(function(a,b){ return a.d-b.d || (parseInt(a.h,10)-parseInt(b.h,10)) }) }
+var HORARIOS=['06-14h','14-22h','22-06h'];
+function hTxt(h){ var m=/^(\d{1,2})-(\d{1,2})h$/.exec(h); return m? m[1]+'h–'+m[2]+'h' : h }
+function eFalta(v){ return /^\s*(\?|falta\b|em falta\b)/i.test(v) }
+function falta(v){ var nota=v.replace(/^\s*(\?|em falta|falta)\s*[:·-]?\s*/i,'').trim(); return {n:'Em falta'+(nota? ' · '+nota : ''), v:0, f:1} }
 
 function padraoEsc(){ return cfg().padrao||null }
 function clone(o){ return JSON.parse(JSON.stringify(o||{})) }
@@ -74,21 +86,22 @@ function celula(d, k){ return ((d&&d.c)||{})[k]||[] }
 function vista(sem){ return doc(sem) || (padraoEsc()? Object.assign(base(sem), {_padrao:true}) : null) }
 
 /* ---------- ecrã ---------- */
-function grelha(d, ed, sexta){
-  var cab1='<tr><th rowspan="2"></th>'+DIAS.map(function(n, i){ var span=TURNOS.filter(function(t){ return t.d===i }).length;
+function grelha(d, ed, sexta){ var T=turnos(d);
+  var cab1='<tr><th rowspan="2"></th>'+DIAS.map(function(n, i){ var span=T.filter(function(t){ return t.d===i }).length;
     return '<th colspan="'+span+'" class="es-dia">'+esc(dmy(addDias(sexta, i)))+'<br><b>'+esc(n)+'</b></th>' }).join('')+'</tr>';
-  var cab2='<tr>'+TURNOS.map(function(t){ return '<th class="es-h">'+t.h+'</th>' }).join('')+'</tr>';
-  var corpo=modelo().map(function(g){ return '<tr class="es-g" style="--c:var('+esc(g.c||'--c-gp')+')"><th colspan="'+(TURNOS.length+1)+'">'+esc(g.s)+'</th></tr>'+g.l.map(function(l){
+  var cab2='<tr>'+T.map(function(t){ return '<th class="es-h'+(t.x?' x':'')+'">'+esc(t.h)+(t.x? ' <small>extra</small>'+(ed?'<button type="button" data-tx="'+esc(t.k)+'" aria-label="Tirar o turno extra" title="Tirar o turno extra">×</button>':'') : '')+'</th>' }).join('')+'</tr>';
+  var corpo=modelo().map(function(g){ return '<tr class="es-g" style="--c:var('+esc(g.c||'--c-gp')+')"><th colspan="'+(T.length+1)+'">'+esc(g.s)+'</th></tr>'+g.l.map(function(l){
     return '<tr style="--c:var('+esc(g.c||'--c-gp')+')">'+
-      '<th class="es-l">'+esc(l)+'</th>'+TURNOS.map(function(t){ var k=l+'|'+t.k, P=celula(d, k);
-        return '<td data-k="'+esc(k)+'">'+P.map(function(p, i){ return '<span class="es-p'+(p.v?' v':'')+'"'+(ed?' data-v="'+i+'" title="Clique: pôr / tirar a verde"':'')+'>'+esc(p.n)+
+      '<th class="es-l">'+esc(l)+'</th>'+T.map(function(t){ var k=l+'|'+t.k, P=celula(d, k);
+        return '<td data-k="'+esc(k)+'">'+P.map(function(p, i){ return '<span class="es-p'+(p.f?' f':p.v?' v':'')+'"'+(ed? (p.f? ' data-falta title="Pessoa em falta: escreva o nome por baixo para preencher"' : ' data-v="'+i+'" title="Clique: pôr / tirar a verde"') : '')+'>'+esc(p.n)+
           (ed?'<button type="button" data-x="'+i+'" aria-label="Tirar">×</button>':'')+'</span>' }).join('')+
-          (ed?'<input class="es-in" list="esNomes" placeholder="+" aria-label="Acrescentar pessoa em '+esc(l)+' '+t.h+'">':'')+'</td>' }).join('')+'</tr>' }).join('') }).join('');
-  var obs='<tr><th class="es-l">Observações</th>'+TURNOS.map(function(t){ var v=((d&&d.obs)||{})[t.k]||'';
+          (ed?'<input class="es-in" autocomplete="off" placeholder="+ nome ou ?" aria-label="Acrescentar pessoa em '+esc(l)+' '+t.h+'">':'')+'</td>' }).join('')+'</tr>' }).join('') }).join('');
+  var obs='<tr><th class="es-l">Observações</th>'+T.map(function(t){ var v=((d&&d.obs)||{})[t.k]||'';
     return '<td>'+(ed? '<textarea class="es-obs" data-o="'+t.k+'" rows="2">'+esc(v)+'</textarea>' : esc(v))+'</td>' }).join('')+'</tr>';
   return '<div class="tw"><table class="es-t"><thead>'+cab1+cab2+'</thead><tbody>'+corpo+obs+'</tbody></table></div>' }
 
-function pessoasTotal(d){ var s={}; Object.keys((d&&d.c)||{}).forEach(function(k){ d.c[k].forEach(function(p){ s[p.n]=1 }) }); return Object.keys(s).length }
+function pessoasTotal(d){ var s={}; Object.keys((d&&d.c)||{}).forEach(function(k){ d.c[k].forEach(function(p){ if(!p.f) s[p.n]=1 }) }); return Object.keys(s).length }
+function faltas(d){ var n=0; Object.keys((d&&d.c)||{}).forEach(function(k){ d.c[k].forEach(function(p){ if(p.f) n++ }) }); return n }
 
 A.register('escala',{
   html:function(){
@@ -96,14 +109,14 @@ A.register('escala',{
     ligar();
     var sem=E.sem||(E.sem=semDe(sextaAlvo())), sexta=sextaDe(sem), d=vista(sem), ed=pode(), c=cfg(), ult=(d&&d.envios||[]).slice(-1)[0];
     if(E.gerir && ed) return gerir();
-    var acts=(ed?'<button class="btn" id="esCopia">Copiar a semana anterior</button><button class="btn ghost" id="esPad">Guardar como escala padrão</button><button class="btn ghost" id="esGerir">Linhas, destinatários e acessos</button>':'')+
+    var nf=faltas(d), acts=(ed?'<button class="btn" id="esExtra">+ Turno extra</button><button class="btn" id="esCopia">Copiar a semana anterior</button><button class="btn ghost" id="esPad">Guardar como escala padrão</button><button class="btn ghost" id="esGerir">Linhas, destinatários e acessos</button>':'')+
       '<button class="btn" id="esPdf">PDF</button>'+(ed?'<button class="btn pri" id="esEnviar">Enviar a todos</button>':'');
-    return A.head({c:C, mod:MOD, title:'Escala de fim de semana', p:'Quem trabalha em cada máquina e turno no fim de semana. '+(ed?'Em cada máquina e turno ponha <b>todas</b> as pessoas (ex.: colagem = operador + ajudantes), para a portaria saber quem está na fábrica: escreva o nome e Enter, e continue a escrever o seguinte (ou vários separados por vírgula). Clique num nome para o pôr a verde. "Enviar a todos" gera o PDF e manda o email.':'Escala preparada pela supervisão.'), acts:acts})+
+    return A.head({c:C, mod:MOD, title:'Escala de fim de semana', p:'Quem trabalha em cada máquina e turno no fim de semana. '+(ed?'Em cada máquina e turno ponha <b>todas</b> as pessoas (ex.: colagem = operador + ajudantes), para a portaria saber quem está na fábrica: escreva parte do nome e escolha-o na lista (ou Enter), e continue a escrever o seguinte. Clique num nome para o pôr a verde. Falta alguém ou é preciso reforço? Escreva <b>?</b> (ou <b>? ajudante</b>): fica um lugar <span class="es-p f">a laranja</span> até escrever o nome. "Enviar a todos" gera o PDF e manda o email.':'Escala preparada pela supervisão.'), acts:acts})+
       '<div class="es-top panel"><div class="es-sem"><button class="btn sm" id="esAnt" aria-label="Semana anterior">‹</button><input type="week" id="esSem" value="'+esc(sem)+'"><button class="btn sm" id="esSeg" aria-label="Semana seguinte">›</button>'+
         '<span class="small muted">Sexta '+esc(dmy(sexta))+' a domingo '+esc(dmy(addDias(sexta,2)))+'</span></div>'+
         '<label class="es-piq">Supervisor em piquete <input id="esPiq" value="'+esc((d&&d.piquete)||'')+'" list="esNomes"'+(ed?'':' disabled')+'></label>'+
         '<label class="es-piq">Telefone <input id="esTel" value="'+esc((d&&d.tel)||c.tel||'')+'" inputmode="tel"'+(ed?'':' disabled')+'></label>'+
-        '<span class="small muted">'+(d&&d._padrao? '<b>Escala padrão</b> (ainda sem alterações nesta semana) · ' : '')+(d? pessoasTotal(d)+' pessoas' : 'Ainda sem escala')+(ult? ' · enviada a '+esc(A.fdate(ult.em.slice(0,10)))+' '+esc(ult.em.slice(11,16))+' por '+esc(ult.por||'') : '')+
+        '<span class="small muted">'+(d&&d._padrao? '<b>Escala padrão</b> (ainda sem alterações nesta semana) · ' : '')+(d? pessoasTotal(d)+' pessoas' : 'Ainda sem escala')+(nf? ' · <b class="warn-t">'+nf+' em falta</b>' : '')+(ult? ' · enviada a '+esc(A.fdate(ult.em.slice(0,10)))+' '+esc(ult.em.slice(11,16))+' por '+esc(ult.por||'') : '')+
         (d&&ult&&d.alteradoEm>ult.em? ' · <b class="warn-t">alterada depois do envio</b>' : '')+'</span></div>'+
       '<datalist id="esNomes">'+nomes().map(function(n){ return '<option value="'+esc(n)+'">' }).join('')+'</datalist>'+
       grelha(d, ed, sexta)+
@@ -124,22 +137,31 @@ A.register('escala',{
     q('esTel').onchange=function(){ var v=this.value.trim(); gravar(sem, function(o){ o.tel=v }).catch(erro) };
     r.querySelectorAll('.es-in').forEach(function(inp){ var k=inp.closest('td').dataset.k;
       var juntar=function(){ var V=inp.value.split(/[,;\n]+/).map(function(x){ return x.trim().replace(/\s+/g,' ') }).filter(Boolean); if(!V.length) return; inp.value=''; E.foco=k;
-        gravar(sem, function(o){ o.c=Object.assign({}, o.c); var L=(o.c[k]||[]).slice(); V.forEach(function(v){ if(!L.some(function(p){ return p.n===v })) L.push({n:v, v:0}) }); o.c[k]=L }).catch(erro) };
+        gravar(sem, function(o){ o.c=Object.assign({}, o.c); var L=(o.c[k]||[]).slice();
+          V.forEach(function(v){ if(eFalta(v)){ L.push(falta(v)); return } if(L.some(function(p){ return p.n===v && !p.f })) return;
+            /* o nome ocupa o primeiro lugar em falta da célula (deixa de estar a laranja) */
+            var i=L.findIndex(function(p){ return p.f }); if(i>=0) L[i]={n:v, v:0}; else L.push({n:v, v:0}) }); o.c[k]=L }).catch(erro) };
+      autoc(inp, juntar);
       /* depois de gravar o ecrã é redesenhado: o cursor volta à mesma célula para escrever logo a pessoa seguinte */
       inp.onfocus=function(){ E.foco=k };
       inp.onblur=function(){ setTimeout(function(){ var a=document.activeElement; if(!a || !a.classList || !a.classList.contains('es-in')) E.foco=null }, 0) };
-      inp.onkeydown=function(e){ if(e.key==='Enter'){ e.preventDefault(); juntar() } };
+      var kd=inp.onkeydown; inp.onkeydown=function(e){ if(kd && kd(e)===false) return; if(e.key==='Enter'){ e.preventDefault(); juntar() } };
       inp.onchange=juntar });
     r.querySelectorAll('.es-p[data-v]').forEach(function(s){ var k=s.closest('td').dataset.k, i=+s.dataset.v;
       s.onclick=function(e){ if(e.target.closest('[data-x]')) return;
         gravar(sem, function(o){ o.c=Object.assign({}, o.c); var L=(o.c[k]||[]).map(function(p){ return Object.assign({}, p) }); if(L[i]) L[i].v=L[i].v? 0 : 1; o.c[k]=L }).catch(erro) } });
+    r.querySelectorAll('.es-p[data-falta]').forEach(function(s){ s.onclick=function(e){ if(e.target.closest('[data-x]')) return; var i=s.closest('td').querySelector('.es-in'); if(i) i.focus() } });
+    r.querySelectorAll('[data-tx]').forEach(function(b){ b.onclick=function(){ var k=b.dataset.tx, d=vista(sem), tem=Object.keys((d&&d.c)||{}).some(function(c){ return c.split('|').pop()===k && d.c[c].length });
+      if(tem && !confirm('Tirar este turno extra e as pessoas que tem?')) return;
+      gravar(sem, function(o){ o.extras=(o.extras||[]).filter(function(x){ return x.k!==k }); o.c=Object.assign({}, o.c); Object.keys(o.c).forEach(function(c){ if(c.split('|').pop()===k) delete o.c[c] }); if(o.obs){ o.obs=Object.assign({}, o.obs); delete o.obs[k] } }).catch(erro) } });
+    q('esExtra').onclick=function(){ turnoExtra(sem, erro) };
     r.querySelectorAll('[data-x]').forEach(function(b){ var k=b.closest('td').dataset.k, i=+b.dataset.x;
       b.onclick=function(){ gravar(sem, function(o){ o.c=Object.assign({}, o.c); var L=(o.c[k]||[]).slice(); L.splice(i,1); if(L.length) o.c[k]=L; else delete o.c[k] }).catch(erro) } });
     r.querySelectorAll('.es-obs').forEach(function(t){ t.onchange=function(){ var v=t.value.trim(), k=t.dataset.o; gravar(sem, function(o){ o.obs=Object.assign({}, o.obs); o.obs[k]=v }).catch(erro) } });
     q('esCopia').onclick=function(){ var ant=doc(semDe(addDias(sextaDe(sem),-7)));
       if(!ant || !Object.keys(ant.c||{}).length){ A.toast('A semana anterior não tem escala.'); return }
       var atual=doc(sem); if(atual && Object.keys(atual.c||{}).length && !confirm('Esta semana já tem pessoas. Substituir pela escala da semana anterior?')) return;
-      gravar(sem, function(o){ o.c=JSON.parse(JSON.stringify(ant.c)); Object.keys(o.c).forEach(function(k){ o.c[k].forEach(function(p){ p.v=0 }) }); o.piquete=o.piquete||''; o.tel=o.tel||ant.tel||'' })
+      gravar(sem, function(o){ o.c=JSON.parse(JSON.stringify(ant.c)); o.extras=JSON.parse(JSON.stringify(ant.extras||[])); Object.keys(o.c).forEach(function(k){ o.c[k].forEach(function(p){ p.v=0 }) }); o.piquete=o.piquete||''; o.tel=o.tel||ant.tel||'' })
         .then(function(){ A.toast('Escala copiada. Ajuste o que mudou e marque a verde.') }).catch(erro) };
     q('esEnviar').onclick=function(){ enviar(sem, this) };
     q('esPad').onclick=function(){ var d=vista(sem); if(!d || !pessoasTotal(d)){ A.toast('A escala está vazia.'); return }
@@ -147,6 +169,41 @@ A.register('escala',{
       guardarPadrao(Object.assign({semana:sem}, d)).then(function(){ A.toast('Escala padrão gravada: as semanas sem escala começam assim.') }).catch(erro) };
   }
 });
+
+/* ---------- pesquisa de colaboradores: lista por baixo da célula, por qualquer parte do nome ---------- */
+function procura(q){ var t=nrm(q).trim().split(' ').filter(Boolean); if(!t.length) return [];
+  return nomes().filter(function(n){ var m=nrm(n); return t.every(function(w){ return m.indexOf(' '+w)>=0 }) }).slice(0, 8) }
+function autoc(inp, juntar){ var box=null, L=[], ativo=-1;
+  var fechar=function(){ if(box){ box.remove(); box=null } ativo=-1 };
+  var escolher=function(i){ var v=inp.value; if(i===L.length) inp.value='? '+(v.replace(/^\s*\?\s*/,'')); else inp.value=L[i]; fechar(); juntar() };
+  var desenhar=function(){ var v=inp.value.trim(); L=eFalta(v)? [] : procura(v); if(!v){ fechar(); return }
+    if(!box){ box=document.createElement('div'); box.className='es-ac'; box.setAttribute('role','listbox'); inp.parentNode.appendChild(box) }
+    box.innerHTML=L.map(function(n, i){ return '<div role="option" data-i="'+i+'"'+(i===ativo?' class="on"':'')+'>'+esc(n)+'</div>' }).join('')+
+      '<div role="option" data-i="'+L.length+'" class="es-acf'+(ativo===L.length?' on':'')+'">Assinalar em falta (laranja)'+(v && !eFalta(v)? ': '+esc(v) : '')+'</div>';
+    box.querySelectorAll('[data-i]').forEach(function(o){ o.onmousedown=function(e){ e.preventDefault(); escolher(+o.dataset.i) } }) };
+  inp.addEventListener('input', function(){ ativo=-1; desenhar() });
+  inp.addEventListener('blur', function(){ setTimeout(fechar, 150) });
+  inp.onkeydown=function(e){ if(!box) return;
+    if(e.key==='ArrowDown' || e.key==='ArrowUp'){ e.preventDefault(); var n=L.length+1; ativo=(ativo+(e.key==='ArrowDown'?1:-1)+n)%n; desenhar(); return false }
+    if(e.key==='Escape'){ fechar(); return false }
+    if(e.key==='Enter' && ativo>=0){ e.preventDefault(); escolher(ativo); return false } } }
+
+/* ---------- turno extra (horários sugeridos) ---------- */
+function turnoExtra(sem, erro){ var sel={d:1, h:'06-14h'};
+  A.showModal('<h2>Turno extra</h2><p class="muted" style="margin:0">Acrescenta uma coluna a esta semana (ex.: sexta de manhã).</p>'+
+    '<div class="hx-l">Dia</div><div class="hx-row">'+DIAS.map(function(n, i){ return '<button type="button" class="hx-c'+(i===sel.d?' on':'')+'" data-xd="'+i+'">'+n+'</button>' }).join('')+'</div>'+
+    '<div class="hx-l">Horário</div><div class="hx-row">'+HORARIOS.map(function(h){ return '<button type="button" class="hx-c'+(h===sel.h?' on':'')+'" data-eh="'+h+'">'+hTxt(h)+'</button>' }).join('')+
+      '<input id="esXo" class="hx-num" placeholder="outro (ex.: 08-17h)" style="width:150px"></div>'+
+    '<div class="foot"><span class="err" id="esXe"></span><button class="btn" id="esXx">Cancelar</button><button class="btn primary" id="esXok">Acrescentar</button></div>',
+  function(){ var $=A.$;
+    document.querySelectorAll('[data-xd]').forEach(function(b){ b.onclick=function(){ sel.d=+b.dataset.xd; document.querySelectorAll('[data-xd]').forEach(function(x){ x.classList.toggle('on', x===b) }) } });
+    document.querySelectorAll('[data-eh]').forEach(function(b){ b.onclick=function(){ sel.h=b.dataset.eh; $('esXo').value=''; document.querySelectorAll('[data-eh]').forEach(function(x){ x.classList.toggle('on', x===b) }) } });
+    $('esXo').oninput=function(){ document.querySelectorAll('[data-eh]').forEach(function(x){ x.classList.remove('on') }) };
+    $('esXx').onclick=A.closeModal;
+    $('esXok').onclick=function(){ var o=$('esXo').value.trim(), h=sel.h;
+      if(o){ var m=/^(\d{1,2})\s*h?\s*[-–a]\s*(\d{1,2})\s*h?$/i.exec(o); if(!m){ $('esXe').textContent='Escreva o horário como 08-17h.'; return } h=pad(+m[1])+'-'+pad(+m[2])+'h' }
+      if(turnos(vista(sem)).some(function(t){ return t.d===sel.d && t.h===h })){ $('esXe').textContent='Esse turno já está na escala.'; return }
+      A.closeModal(); gravar(sem, function(x){ x.extras=(x.extras||[]).concat([{k:'x'+Date.now().toString(36), d:sel.d, h:h}]) }).catch(erro) } }) }
 
 /* ---------- linhas e destinatários (supervisão) ---------- */
 function gerir(){ var c=cfg(), txt=modelo().map(function(g){ return g.s+': '+g.l.join(', ') }).join('\n');
@@ -186,8 +243,8 @@ async function jspdf(){ if(window.jspdf&&window.jspdf.jsPDF) return; await new P
 async function pdf(sem){
   await jspdf(); var d=vista(sem)||{c:{}, obs:{}}, sexta=sextaDe(sem), c=cfg(), w=semIso(sexta);
   var P=new window.jspdf.jsPDF({orientation:'l', unit:'mm', format:'a4', compress:true}), M=10, W=297-2*M;
-  var gp=rgb('--c-gp'), fg=rgb('--fg'), mu=rgb('--muted'), li=rgb('--line'), ok=rgb('--st-good');
-  var x0=M, wG=2.5, wL=30, wT=(W-wG-wL)/TURNOS.length, y=M;
+  var gp=rgb('--c-gp'), fg=rgb('--fg'), mu=rgb('--muted'), li=rgb('--line'), ok=rgb('--st-good'), lj=rgb('--st-warn'), T=turnos(d);
+  var x0=M, wG=2.5, wL=30, wT=(W-wG-wL)/T.length, y=M;
   P.setFillColor.apply(P, gp); P.rect(M, y, W, 9, 'F'); P.setTextColor(255,255,255); P.setFont('helvetica','bold'); P.setFontSize(13);
   P.text('GESTÃO DE EQUIPAS FIM DE SEMANA · '+w[0], M+W/2, y+6.2, {align:'center'}); y+=12;
   P.setTextColor.apply(P, fg); P.setFontSize(10); P.setFont('helvetica','normal');
@@ -195,12 +252,12 @@ async function pdf(sem){
   P.setFont('helvetica','normal'); P.text('Semana '+w[1], M+W, y+4, {align:'right'}); y+=8;
   /* cabeçalho dos dias e turnos */
   var xT=x0+wG+wL; P.setFontSize(8.5);
-  DIAS.forEach(function(n, i){ var L=TURNOS.filter(function(t){ return t.d===i }), xi=xT+TURNOS.indexOf(L[0])*wT, wi=L.length*wT;
+  DIAS.forEach(function(n, i){ var L=T.filter(function(t){ return t.d===i }), xi=xT+T.indexOf(L[0])*wT, wi=L.length*wT;
     P.setFillColor.apply(P, mistura(gp,.18)); P.rect(xi, y, wi, 10, 'F'); P.setDrawColor.apply(P, mu); P.rect(xi, y, wi, 10);
     P.setFont('helvetica','normal'); P.text(dmy(addDias(sexta,i)), xi+wi/2, y+4, {align:'center'}); P.setFont('helvetica','bold'); P.text(n.toUpperCase(), xi+wi/2, y+8.2, {align:'center'}) });
-  y+=10; TURNOS.forEach(function(t, i){ var xi=xT+i*wT; P.setFillColor.apply(P, mu); P.rect(xi, y, wT, 5.5, 'F'); P.setTextColor(255,255,255); P.text(t.h, xi+wT/2, y+3.9, {align:'center'}) });
+  y+=10; T.forEach(function(t, i){ var xi=xT+i*wT; P.setFillColor.apply(P, t.x? lj : mu); P.rect(xi, y, wT, 5.5, 'F'); if(t.x) P.setTextColor.apply(P, fg); else P.setTextColor(255,255,255); P.text(t.h+(t.x?' (extra)':''), xi+wT/2, y+3.9, {align:'center'}) });
   P.setTextColor.apply(P, fg); y+=5.5;
-  var LH=4.3, lh=LH, G=modelo(), alt=function(l){ return Math.max(6, Math.max.apply(null, TURNOS.map(function(t){ return celula(d, l+'|'+t.k).length }))*LH+1.8) };
+  var LH=4.3, lh=LH, G=modelo(), alt=function(l){ return Math.max(6, Math.max.apply(null, T.map(function(t){ return celula(d, l+'|'+t.k).length }))*LH+1.8) };
   var hB=4.2, total=G.reduce(function(s,g){ return s+hB+g.l.reduce(function(a,l){ return a+alt(l) },0) },0)+12, esc2=Math.min(1, (210-M-y)/total);
   lh*=esc2; var fs=Math.max(6, 8.5*Math.min(1, esc2+.1));
   /* nome que não cabe na coluna: letra mais pequena (nunca em duas linhas, para caber no verde) */
@@ -212,36 +269,37 @@ async function pdf(sem){
     g.l.forEach(function(l){ var h=alt(l)*esc2;
       P.setFillColor.apply(P, mistura(cg,.12)); P.rect(x0+wG, y, wL, h, 'F'); P.setDrawColor.apply(P, li); P.rect(x0+wG, y, wL, h);
       P.setTextColor.apply(P, fg); P.setFont('helvetica','bold'); P.setFontSize(fs); P.text(l, x0+wG+2, y+Math.min(h/2+1.3, 4.4));
-      TURNOS.forEach(function(t, i){ var xi=xT+i*wT; P.setDrawColor.apply(P, li); P.rect(xi, y, wT, h);
+      T.forEach(function(t, i){ var xi=xT+i*wT; P.setDrawColor.apply(P, li); P.rect(xi, y, wT, h);
         celula(d, l+'|'+t.k).forEach(function(p, j){ var yy=y+1+j*lh;
-          if(p.v){ P.setFillColor.apply(P, ok); P.rect(xi+.4, yy, wT-.8, lh, 'F'); P.setTextColor(255,255,255) } else P.setTextColor.apply(P, fg);
-          P.setFont('helvetica', p.v?'bold':'normal'); cabe(p.n, wT-2, fs); P.text(p.n, xi+wT/2, yy+lh*.72, {align:'center'}); P.setFontSize(fs) }) });
+          if(p.f){ P.setFillColor.apply(P, lj); P.rect(xi+.4, yy, wT-.8, lh, 'F'); P.setTextColor.apply(P, fg) }
+          else if(p.v){ P.setFillColor.apply(P, ok); P.rect(xi+.4, yy, wT-.8, lh, 'F'); P.setTextColor(255,255,255) } else P.setTextColor.apply(P, fg);
+          P.setFont('helvetica', p.v||p.f?'bold':'normal'); cabe(p.n, wT-2, fs); P.text(p.n, xi+wT/2, yy+lh*.72, {align:'center'}); P.setFontSize(fs) }) });
       y+=h });
     P.setDrawColor.apply(P, mu); P.rect(x0, y-hg-hb, W, hg+hb) });
   /* observações */
   var ho=10; P.setFillColor.apply(P, mistura(mu,.15)); P.rect(x0, y, wG+wL, ho, 'F'); P.setDrawColor.apply(P, mu); P.rect(x0, y, W, ho);
   P.setTextColor.apply(P, fg); P.setFont('helvetica','bold'); P.setFontSize(8); P.text('Observações', x0+2, y+5.8);
-  P.setFont('helvetica','normal'); P.setFontSize(7); TURNOS.forEach(function(t, i){ var v=(d.obs||{})[t.k]; if(v) P.text(P.splitTextToSize(v, wT-2).slice(0,3), xT+i*wT+1, y+3.2) });
+  P.setFont('helvetica','normal'); P.setFontSize(7); T.forEach(function(t, i){ var v=(d.obs||{})[t.k]; if(v) P.text(P.splitTextToSize(v, wT-2).slice(0,3), xT+i*wT+1, y+3.2) });
   y+=ho+4; P.setFontSize(7.5); P.setTextColor.apply(P, mu);
-  P.text((c.legenda? 'Verde: '+c.legenda+'   ·   ' : '')+'TT = trabalho temporário   ·   Gerado no FLOW em '+A.fdate(A.today? A.today() : ymd(new Date())), M, Math.min(y, 205));
+  P.text((c.legenda? 'Verde: '+c.legenda+'   ·   ' : '')+(faltas(d)? 'Laranja: pessoa em falta / reforço por preencher   ·   ' : '')+'TT = trabalho temporário   ·   Gerado no FLOW em '+A.fdate(A.today? A.today() : ymd(new Date())), M, Math.min(y, 205));
   return {doc:P, nome:'Escala_fim_de_semana_W'+pad(w[1])+'_'+w[0]+'.pdf'} }
 
 /* ---------- email: PDF em anexo e a escala no corpo ---------- */
-function corpoHtml(sem){ var d=vista(sem)||{c:{}}, sexta=sextaDe(sem), c=cfg(), ok=hex(rgb('--st-good')), li=hex(rgb('--line')), gp=hex(rgb('--c-gp')),
+function corpoHtml(sem){ var d=vista(sem)||{c:{}}, sexta=sextaDe(sem), c=cfg(), T=turnos(d), lj=hex(rgb('--st-warn')), ok=hex(rgb('--st-good')), li=hex(rgb('--line')), gp=hex(rgb('--c-gp')),
     td='border:1px solid '+li+';padding:3px 6px;font:12px Arial,sans-serif;text-align:center;vertical-align:top';
   var h='<p style="font:14px Arial,sans-serif">Bom dia,<br>Segue a escala do fim de semana de '+esc(dmy(sexta))+' a '+esc(dmy(addDias(sexta,2)))+'.'+
     (d.piquete? '<br><b>Supervisor em piquete:</b> '+esc(d.piquete)+(d.tel? ' ('+esc(d.tel)+')' : '') : '')+'</p>'+
-    '<table style="border-collapse:collapse"><tr><th style="'+td+'"></th>'+TURNOS.map(function(t){ return '<th style="'+td+';background:'+gp+';color:#fff">'+DIAS[t.d].slice(0,3)+' '+t.h+'</th>' }).join('')+'</tr>';
-  modelo().forEach(function(g){ var cg=hex(rgb(g.c||'--c-gp')), tem=g.l.filter(function(l){ return TURNOS.some(function(t){ return celula(d, l+'|'+t.k).length }) });
+    '<table style="border-collapse:collapse"><tr><th style="'+td+'"></th>'+T.map(function(t){ return '<th style="'+td+';background:'+(t.x? lj+';color:#000' : gp+';color:#fff')+'">'+DIAS[t.d].slice(0,3)+' '+t.h+(t.x?' (extra)':'')+'</th>' }).join('')+'</tr>';
+  modelo().forEach(function(g){ var cg=hex(rgb(g.c||'--c-gp')), tem=g.l.filter(function(l){ return T.some(function(t){ return celula(d, l+'|'+t.k).length }) });
     if(!tem.length) return;
-    h+='<tr><td colspan="'+(TURNOS.length+1)+'" style="'+td+';text-align:left;background:'+cg+';color:#fff;font-weight:bold">'+esc(g.s)+'</td></tr>';
-    tem.forEach(function(l){ h+='<tr><td style="'+td+';text-align:left;font-weight:bold">'+esc(l)+'</td>'+TURNOS.map(function(t){
-      return '<td style="'+td+'">'+celula(d, l+'|'+t.k).map(function(p){ return p.v? '<span style="background:'+ok+';color:#fff;padding:0 3px">'+esc(p.n)+'</span>' : esc(p.n) }).join('<br>')+'</td>' }).join('')+'</tr>' }) });
-  return h+'</table>'+(c.legenda? '<p style="font:12px Arial,sans-serif">Verde: '+esc(c.legenda)+'</p>' : '')+'<p style="font:12px Arial,sans-serif;color:#666">Enviado pelo FLOW · Gestão de produção › Escala de fim de semana</p>' }
+    h+='<tr><td colspan="'+(T.length+1)+'" style="'+td+';text-align:left;background:'+cg+';color:#fff;font-weight:bold">'+esc(g.s)+'</td></tr>';
+    tem.forEach(function(l){ h+='<tr><td style="'+td+';text-align:left;font-weight:bold">'+esc(l)+'</td>'+T.map(function(t){
+      return '<td style="'+td+'">'+celula(d, l+'|'+t.k).map(function(p){ return p.f? '<span style="background:'+lj+';color:#000;padding:0 3px;font-weight:bold">'+esc(p.n)+'</span>' : p.v? '<span style="background:'+ok+';color:#fff;padding:0 3px">'+esc(p.n)+'</span>' : esc(p.n) }).join('<br>')+'</td>' }).join('')+'</tr>' }) });
+  return h+'</table>'+(c.legenda? '<p style="font:12px Arial,sans-serif">Verde: '+esc(c.legenda)+'</p>' : '')+(faltas(d)? '<p style="font:12px Arial,sans-serif">Laranja: pessoa em falta / reforço por preencher.</p>' : '')+'<p style="font:12px Arial,sans-serif;color:#666">Enviado pelo FLOW · Gestão de produção › Escala de fim de semana</p>' }
 function corpoTxt(sem){ var d=vista(sem)||{c:{}}, sexta=sextaDe(sem), L=['Escala do fim de semana de '+dmy(sexta)+' a '+dmy(addDias(sexta,2))+'.'];
   if(d.piquete) L.push('Supervisor em piquete: '+d.piquete+(d.tel? ' ('+d.tel+')' : ''));
-  TURNOS.forEach(function(t){ var linhas=[]; modelo().forEach(function(g){ g.l.forEach(function(l){ var P=celula(d, l+'|'+t.k); if(P.length) linhas.push('  '+l+': '+P.map(function(p){ return p.n }).join(', ')) }) });
-    if(linhas.length) L.push('', DIAS[t.d]+' '+t.h, linhas.join('\n')) });
+  turnos(d).forEach(function(t){ var linhas=[]; modelo().forEach(function(g){ g.l.forEach(function(l){ var P=celula(d, l+'|'+t.k); if(P.length) linhas.push('  '+l+': '+P.map(function(p){ return p.f? '['+p.n.toUpperCase()+']' : p.n }).join(', ')) }) });
+    if(linhas.length) L.push('', DIAS[t.d]+' '+t.h+(t.x?' (extra)':''), linhas.join('\n')) });
   L.push('', 'A escala completa segue em PDF.'); return L.join('\n') }
 async function enviar(sem, b){
   var c=cfg(), d=doc(sem); if(!d && padraoEsc()){ await gravar(sem, function(){}); d=doc(sem)||ULT[idDe(sem)] }

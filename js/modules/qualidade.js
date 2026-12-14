@@ -70,7 +70,7 @@ function incForm(v, tipo){
       {k:'qtdDevolvida',l:'Quantidade devolvida',t:'number'},
       {k:'tempoReproc',l:'Tempo de reprocessamento (h)',t:'number'},
       {k:'custo',l:fiq?'Custo efetivo total (€)':'Custo da rejeição (€)',t:'number'}].filter(Boolean));
-  if(fiq) F=F.concat([{k:'stock',l:'Stock',t:'number'},{k:'impactoAlimentar',l:'Impacto alimentar',t:'select',o:['Não','Sim']},{k:'m6',l:'Causa (6M)',t:'select',o:M6}]);
+  if(fiq) F=F.concat([{k:'classificacao',l:'Classificação (proc / causa)',help:'P = procedente. NP… = não procedente: a reclamação foi rejeitada e não conta para o total de FIQ nos indicadores.'},{k:'stock',l:'Stock',t:'number'},{k:'impactoAlimentar',l:'Impacto alimentar',t:'select',o:['Não','Sim']},{k:'m6',l:'Causa (6M)',t:'select',o:M6}]);
   /* FII: tipo de causa raiz (6M) e se conta para os indicadores (sugestões de 03/12/2026) */
   else F=F.concat([{k:'m6',l:'Tipo de causa raiz (6M)',t:'select',o:M6},{k:'contaInd',l:'Conta para indicadores',t:'select',o:[['','Automático (tolerância / escolha)'],['sim','Sim'],['nao','Não']]}]);
   F=F.concat([{t:'sep',l:'Análise e ação'},
@@ -182,7 +182,9 @@ function tolEnc(q){ return q<=1000? 0.10 : q<=5000? 0.04 : q<=10000? 0.03 : 0.02
    Sem valor (linhas do Excel com a AZ em branco e FII do FLOW sem decisão): regra automática (reprocessamento / tolerância da encomenda).
    Antes, as linhas do Excel em branco de 2025 em diante não contavam: como a AZ só começou a ser preenchida em novembro de 2026,
    os indicadores ficavam só com esse mês (João, 09/12/2026). Só "Não" na AZ (ou no formulário) tira a FII dos indicadores. */
-function contaInd(i){ if(!i || i.tipo!=='FII') return true; var c=i.contaInd;
+/* FIQ rejeitada (não procedente: "NP…" na Classificação / proc_causa, ou recusada) não conta para o total de reclamações (sugestão do Ricardo, 14/12/2026) */
+function fiqRejeitada(i){ return !!(i && (i.recusada || /^\s*np\b/i.test(i.classificacao||''))) }
+function contaInd(i){ if(!i) return true; if(i.tipo==='FIQ') return !fiqRejeitada(i); if(i.tipo!=='FII') return true; var c=i.contaInd;
   if(c===true || c==='sim') return true; if(c===false || c==='nao') return false;
   if(i.tempoReproc>0) return true;
   if(i.qtdPedido>0 && i.qtdRejeitada!=null) return i.qtdRejeitada > tolEnc(i.qtdPedido)*i.qtdPedido;
@@ -622,5 +624,5 @@ Q2.cartCorpo=cartCorpo; Q2.cartBind=cartBind; Q2.cartForm=function(v){ cartForm(
 /* a ferramenta passou para o Laboratório: links antigos (#cartolina) vão para lá */
 A.register('cartolina',{ html:function(){ setTimeout(function(){ location.replace('#laboratorio') },0); return '' }, bind:function(){} });
 Q2.numVis=numVis;
-window.Qualidade={ contaInd:contaInd, tolEnc:tolEnc, numVis:numVis, incForm:incForm, incDetalhe:incDetalhe, incStats:incStats, veredicto:veredicto, incList:incList, incDate:incDate, setores:setores, estPill:estPill, tipoPill:tipoPill };
+window.Qualidade={ contaInd:contaInd, fiqRejeitada:fiqRejeitada, tolEnc:tolEnc, numVis:numVis, incForm:incForm, incDetalhe:incDetalhe, incStats:incStats, veredicto:veredicto, incList:incList, incDate:incDate, setores:setores, estPill:estPill, tipoPill:tipoPill };
 })();

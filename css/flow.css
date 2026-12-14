@@ -952,3 +952,14 @@ p .es-p{display:inline-flex}
 .pp-ofs{line-height:1.6}
 .pp-ofs .mono{margin-right:6px}
 .pp-pre .acts{display:flex;gap:8px;justify-content:flex-end}
+/* escala: pessoa em falta (laranja), pesquisa de colaboradores e turno extra (sugestões do Valério, 14/12/2026) */
+.es-p.f{background:var(--warn-soft);border:1.5px dashed var(--st-warn);color:var(--warn);font-weight:600}
+.es-p[data-falta]{cursor:pointer}
+.es-t td{position:relative}
+.es-ac{position:absolute;left:2px;right:2px;z-index:20;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.12);max-height:260px;overflow:auto;min-width:200px}
+.es-ac>div{padding:6px 8px;cursor:pointer;font-size:13px;white-space:nowrap}
+.es-ac>div:hover,.es-ac>div.on{background:var(--surface-2)}
+.es-ac>.es-acf{color:var(--warn);border-top:1px solid var(--line);font-weight:600}
+.es-t th.es-h.x{background:var(--st-warn);color:var(--fg)}
+.es-t th.es-h.x small{font-family:var(--f-body)}
+.es-t th.es-h.x button{border:0;background:none;color:inherit;cursor:pointer;padding:0 2px;font-size:14px}

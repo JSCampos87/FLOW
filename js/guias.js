@@ -179,7 +179,9 @@ var G={
   escala:{s:'Preparar e enviar a escala do fim de semana',
     p:[['cal','Semana','Abre no fim de semana a preparar. ‹ › ou o calendário mudam de semana.'],
        ['history','Copiar','“Copiar a semana anterior” traz as mesmas pessoas; depois só ajusta o que mudou.'],
-       ['people','Pessoas','Ponha todas as pessoas de cada máquina e turno (ex.: colagem = operador + ajudantes): nome e Enter, e logo o seguinte. Clique no nome para o pôr a verde; × tira.'],
+       ['people','Pessoas','Ponha todas as pessoas de cada máquina e turno (ex.: colagem = operador + ajudantes): escreva parte do nome e escolha-o na lista, e logo o seguinte. Clique no nome para o pôr a verde; × tira.'],
+       ['alert','Em falta','Falta alguém ou é preciso reforço? Escreva ? (ou ? ajudante): fica um lugar a laranja, visível para todos e no PDF. Ao escrever o nome nessa célula, o lugar fica preenchido.'],
+       ['plus','Turno extra','“+ Turno extra”: escolha o dia e o horário (06h–14h, 14h–22h, 22h–06h ou outro). A coluna aparece a laranja; × no cabeçalho tira-a.'],
        ['check','Escala padrão','A primeira escala enviada fica como padrão: as semanas seguintes já começam com ela.'],
        ['mail','Enviar','“Enviar a todos” gera o PDF igual ao Excel e manda o email, com a escala também no texto. Se mudar depois, envie de novo: segue como alteração.']],
     d:'Só a supervisão escolhida pelo master (Janete, Mónica, Jorge Oliveira, Valério) prepara e envia. Os destinatários definem-se em “Linhas, destinatários e acessos”.'},
@@ -275,6 +277,7 @@ var G={
     p:[['filter','Escolher','Separador FII, FIQ ou Fornecedores e o ano.'],
        ['chart','Analisar','Por mês, Pareto de defeitos, setor, máquina de origem e causa raiz (6M). “Medida”: n.º de registos, folhas afetadas ou folhas rejeitadas.'],
        ['check','Só as que contam','As FII só entram se forem para escolha (têm tempo de reprocessamento) ou se a rejeição passar a tolerância da encomenda: até 1 000 uds 10%, até 5 000 4%, até 10 000 3%, acima 2%. Na FII pode forçar “Conta para indicadores”: Sim ou Não.'],
+       ['shield','FIQ rejeitadas','Uma reclamação rejeitada (NP na Classificação / proc_causa, ou recusada) não conta para o total de FIQ; aparece à parte em “Reclamações rejeitadas”.'],
        ['printer','PDF semanal','“Gerar PDF FII / FIQ”: escolha a semana e, se quiser, envie à mailing list.']]},
 
   /* ---------- Configuração ---------- */

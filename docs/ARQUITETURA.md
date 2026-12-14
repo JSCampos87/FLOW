@@ -261,9 +261,9 @@ Setor novo (João, 14/12/2026) para a gestão das pessoas e do tempo da produç�
 
 ### Registo de horas com horário padrão (`#kpi-horas`, `js/modules/kpi.js`, 14/12/2026)
 
-Cada máquina tem um **horário padrão** (turnos de 8 h numa semana normal) em `kpi_horas/_padrao` `{turnos:{<máq>:['0M',…,'6N']}, desde}` (0 = segunda … 6 = domingo; a noite começa às 22h do dia indicado). Por omissão `PAD_DEF`: R908 e XL105 160 h (sem domingo à tarde), B145 152 h, B106 / B104 / BMaster / BVision / Pasaban / IOBOX 120 h (domingo 22h a sexta 22h), B142 80 h (manhã e tarde, segunda a sexta), B142E 40 h (manhãs), CD2 0 h.
+Cada máquina tem um **horário padrão** (turnos de 8 h numa semana normal) em `kpi_horas/_padrao` `{turnos:{<máq>:['0M',…,'6N']}, desde}` (0 = segunda … 6 = domingo; a noite começa às 22h do dia indicado). Por omissão `PAD_DEF`: R908 e XL105 160 h (tudo menos domingo à tarde), B145 152 h (+ sábado e domingo à noite), B106 / B104 / BMaster / BVision / Pasaban / IOBOX 120 h (segunda 06h até à noite de sexta), B142 80 h (manhã e tarde, segunda a sexta), B142E 40 h (manhãs), CD2 0 h.
 `horasLista()` (que alimenta a validação, o PDF e o painel) junta aos turnos registados os turnos do padrão sem registo, de `desde` (por omissão o dia a seguir ao último turno importado do Excel) até hoje. Um registo (mesmo 0) manda sobre o padrão; gravar o valor do padrão sem operadores apaga o registo.
-Feriados (`_padrao.feriados`, por omissão os nacionais de 2026, 2027 e do ano seguinte, com a Páscoa calculada): num feriado o padrão é 0 na manhã e tarde do feriado e na noite da véspera. Grelha da semana navegável como no Excel (setas, Tab, Enter, Esc; `irPara`, o cursor volta à célula depois de gravar).
+Feriados (`_padrao.feriados`, por omissão os nacionais de 2026, 2027 e do ano seguinte, com a Páscoa calculada): num feriado o padrão é 0 nos três turnos do dia (a noite pertence ao dia em que começa). Grelha da semana navegável como no Excel (setas, Tab, Enter, Esc; `irPara`, o cursor volta à célula depois de gravar).
 Ecrã: separadores Semana (grelha máquina × 21 turnos, só se escreve o que muda), Turno (o detalhe antigo, com operadores e SAP; vazio = padrão) e Horário padrão.
 
 ### Escala de fim de semana (`#escala`, `js/modules/escala.js`)

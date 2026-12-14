@@ -15,6 +15,8 @@
 var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, K=window.KPICore, C='var(--c-ind)';
 if(!K) return;
 var TN={M:'Manhã · 06–14', T:'Tarde · 14–22', N:'Noite · 22–06'};
+/* logótipo do PDF dos indicadores: o Hinojosa Graphicsleader; enquanto o ficheiro não existir, usa o logo.png */
+var LOGO_PDF=['assets/logo-graphicsleader.png','assets/logo.png'];
 function pad(n){ return ('0'+n).slice(-2) }
 function WK(a,s){ return a+'-W'+pad(s) }
 function wkDe(ymd){ var p=K.periodo(K.segDe(ymd,0)); return WK(p.anoSem, p.sem) }
@@ -68,9 +70,9 @@ function fronteira(prox){ var vis={}, out=[]; (prox||[]).forEach(function(e){ if
    Cada máquina tem os turnos em que trabalha por omissão (8 h cada). No registo só se mexe no que foge ao padrão.
    kpi_horas/_padrao {turnos:{<máq>:['0M','0T',…]}, desde}: dia da semana 0 = segunda … 6 = domingo; M 06–14, T 14–22, N 22–06 (do dia em que começa).
    Turno sem registo dessa máquina = 8 h se estiver no padrão (de "desde" até hoje). Registado (mesmo 0) manda o registo. */
-var PAD_BASE=['6N','0M','0T','0N','1M','1T','1N','2M','2T','2N','3M','3T','3N','4M','4T'];   /* 120 h: domingo 22h a sexta 22h */
-var PAD_DEF={R908:PAD_BASE.concat(['4N','5M','5T','5N','6M']), XL105:PAD_BASE.concat(['4N','5M','5T','5N','6M']),   /* 160 h: sem domingo à tarde */
-  B145:PAD_BASE.concat(['4N','5M','5T','5N']),   /* 152 h: + sexta à noite e sábado manhã, tarde e noite */
+var PAD_BASE=['0M','0T','0N','1M','1T','1N','2M','2T','2N','3M','3T','3N','4M','4T','4N'];   /* 120 h: segunda 06h a sexta à noite (sexta 22h–06h); domingo à noite não (João, 14/12/2026) */
+var PAD_DEF={R908:PAD_BASE.concat(['5M','5T','5N','6M','6N']), XL105:PAD_BASE.concat(['5M','5T','5N','6M','6N']),   /* 160 h: tudo menos domingo à tarde */
+  B145:PAD_BASE.concat(['5M','5T','5N','6N']),   /* 152 h: + sábado manhã, tarde e noite e domingo à noite */
   B106:PAD_BASE, B104:PAD_BASE, B142:['0M','0T','1M','1T','2M','2T','3M','3T','4M','4T'], B142E:['0M','1M','2M','3M','4M'],
   BMASTER:PAD_BASE, BVISION:PAD_BASE, CORCT:PAD_BASE, IOBOX:PAD_BASE, CD2:[]};
 var HT=8, DSEM=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
@@ -82,8 +84,7 @@ function segundaDe(d){ return somaDias(d, -dowDe(d)) }
 /* o padrão conta a partir do dia a seguir ao último turno importado do Excel (ou da data escolhida em "Horário padrão") */
 function padDesde(){ var p=padDoc(); if(p.desde) return p.desde; var u=''; A.list('kpi_horas').forEach(function(h){ if(h.fonte==='excel' && h.data>u) u=h.data }); return u? somaDias(u,1) : segundaDe(hoje()) }
 /* feriados (João, 14/12/2026): por omissão os nacionais de Portugal (2026, 2027 e o ano seguinte ao atual; Páscoa calculada).
-   Num feriado a máquina não trabalha: manhã e tarde do feriado e a noite da véspera (22h–06h, que já cai no feriado), como ao domingo.
-   A noite do próprio feriado (22h) segue o padrão: é o arranque do dia seguinte. Lista editável em "Horário padrão" (_padrao.feriados). */
+   Num feriado a máquina não trabalha nos três turnos do dia (a noite N pertence ao dia em que começa, como a de sexta). Lista editável em "Horário padrão" (_padrao.feriados). */
 function pascoa(a){ var b=a%19, c=Math.floor(a/100), d=a%100, e=Math.floor(c/4), f=c%4, g=Math.floor((c+8)/25), h=Math.floor((c-g+1)/3), i=(19*b+c-e-h+15)%30,
   k=Math.floor(d/4), l=d%4, m=(32+2*f+2*k-i-l)%7, n=Math.floor((b+11*i+22*m)/451), mes=Math.floor((i+m-7*n+114)/31), dia=(i+m-7*n+114)%31+1; return a+'-'+pad(mes)+'-'+pad(dia) }
 function feriadosPT(a){ var P=pascoa(a);
@@ -94,7 +95,7 @@ function feriadosDef(){ var anos={2026:1, 2027:1}; anos[+hoje().slice(0,4)]=1; a
 function feriados(){ var f=padDoc().feriados; return (Array.isArray(f)? f : feriadosDef()).slice().sort(function(a,b){ return a.d<b.d?-1:1 }) }
 var _FM=null;
 function ferMap(){ var k=(padDoc().alteradoEm||'')+'|'+hoje(); if(_FM && _FM.k===k) return _FM.m; var m={}; feriados().forEach(function(f){ m[f.d]=f.n||'Feriado' }); _FM={k:k, m:m}; return m }
-function feriadoOff(d, t){ var F=ferMap(); return t==='N'? !!F[somaDias(d,1)] : !!F[d] }
+function feriadoOff(d, t){ return !!ferMap()[d] }
 function hPad(m, d, t){ return !feriadoOff(d, t) && padrao(m).indexOf(dowDe(d)+t)>=0? HT : 0 }
 function regDe(m, d, t){ var h=A.get('kpi_horas', d+'_'+t); return h && h.maqs && h.maqs[m] || null }
 var _HL=null;
@@ -247,11 +248,11 @@ function padraoHtml(ed){
       return '<td class="kw-c '+(on?'pad':'zero')+'"><input type="checkbox" data-pt="'+i+t+'"'+(on?' checked':'')+(ed?'':' disabled')+' aria-label="'+esc(m.nome)+' '+n+' '+rotT(t)+'"></td>' }).join('') }).join('')+
       '<td class="n"><b class="mono" data-ph>'+fmt(P.length*HT,0)+'</b></td></tr>' }).join('');
   return '<p class="small muted" style="margin:0 0 8px">Os turnos em que cada máquina trabalha numa semana normal ('+HT+' h cada). É a base do registo: na semana só se corrige o que foge a isto. '+
-      'A noite (N) começa às 22h do dia indicado: a semana normal começa domingo às 22h.</p>'+
+      'A noite (N) começa às 22h do dia indicado: a semana normal vai de segunda às 06h até à noite de sexta.</p>'+
     '<div class="tw"><table class="t kw"><thead>'+cab+'</thead><tbody>'+linhas+'</tbody></table></div>'+
     '<div class="filters"><label class="small">O padrão conta a partir de <input type="date" id="kpDesde" value="'+esc(padDesde())+'"'+(ed?'':' disabled')+'></label>'+
       '<span class="small muted">Antes desta data valem só os turnos registados (ex.: o Excel importado).</span></div>'+
-    '<h2 style="font-size:17px;margin:18px 0 6px">Feriados</h2><p class="small muted" style="margin:0 0 8px">Num feriado as máquinas não trabalham: manhã e tarde do feriado e a noite da véspera (como ao domingo). Por omissão, os feriados nacionais de 2026 e 2027. Acrescente o feriado municipal ou a tolerância de Carnaval se a fábrica parar.</p>'+
+    '<h2 style="font-size:17px;margin:18px 0 6px">Feriados</h2><p class="small muted" style="margin:0 0 8px">Num feriado as máquinas não trabalham nos três turnos desse dia (manhã, tarde e noite). Por omissão, os feriados nacionais de 2026 e 2027. Acrescente o feriado municipal ou a tolerância de Carnaval se a fábrica parar.</p>'+
     '<div class="kp-fer" id="kpFer">'+feriados().map(ferLinha.bind(null, ed)).join('')+'</div>'+
     (ed? '<div class="row" style="margin-top:6px"><button class="btn sm ghost" id="kpFerMais">+ Feriado</button><button class="btn sm ghost" id="kpFerNac">Repor os feriados nacionais</button></div>' : '')+
     (ed? '<div class="foot" style="justify-content:flex-start"><button class="btn primary" id="kpOk">Gravar horário padrão</button><button class="btn ghost" id="kpDef">Repor o padrão inicial</button></div>' : '') }
@@ -911,11 +912,13 @@ async function gerarPdf(ano, sem, resp, o){
   /* a primeira página leva até 3 blocos, como no relatório habitual; os outros seguem em páginas novas com o mesmo cabeçalho */
   var nl=B.slice(0,3).reduce(function(s,b){ return s+linhas(b) },0)+1;
   var doc=new window.jspdf.jsPDF({orientation:'l', unit:'mm', format:'a4', compress:true}), M=8, W=297-2*M, x0=M, y=M, lw=36, n=B[0].cols.length, cw=(W-lw)/n, rh=Math.min(4.3,(210-2*M-11-8-3*2.5)/nl);
-  var txt=cor('--fg'), mut=cor('--muted'), linha=cor('--line'), ok=cor('--st-good'), mau=cor('--st-crit'), cinza=cor('--mute-soft'), img=null;
-  try{ img=await new Promise(function(res){ var i=new Image(); i.onload=function(){ var c=document.createElement('canvas'); c.width=i.width; c.height=i.height; c.getContext('2d').drawImage(i,0,0); res(c.toDataURL('image/png')) }; i.onerror=function(){ res(null) }; i.src='assets/logo.png' }) }catch(e){}
+  var txt=cor('--fg'), mut=cor('--muted'), linha=cor('--line'), ok=cor('--st-good'), mau=cor('--st-crit'), cinza=cor('--mute-soft'), na=cor('--line'), img=null, imgR=4.3;
+  try{ img=await new Promise(function(res){ var i=new Image(); i.onload=function(){ if(i.width && i.height) imgR=i.width/i.height; var c=document.createElement('canvas'); c.width=i.width; c.height=i.height; c.getContext('2d').drawImage(i,0,0); res(c.toDataURL('image/png')) }; var k=0; i.onerror=function(){ k++; if(k<LOGO_PDF.length) i.src=LOGO_PDF[k]; else res(null) }; i.src=LOGO_PDF[0] }) }catch(e){}
+  /* linhas subtis a separar os setores e o TOTAL 3B de cada setor */
+  var sep=[]; B[0].cols.forEach(function(c,i){ var a=B[0].cols[i-1]; if(i && (a.setor!==c.setor || !a.total && c.total)) sep.push(i) });
   var setores=[]; B[0].cols.forEach(function(c,i){ var l=setores[setores.length-1]; if(l && l.s===c.setor) l.n++; else setores.push({s:c.setor, i:i, n:1}) });
-  var cabecalho=function(){ y=M; if(img) try{ doc.addImage(img,'PNG',x0,y,28,8) }catch(e){}
-    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor.apply(doc, txt); doc.text('Indicadores de Produção · '+periodo, x0+34, y+5.5);
+  var cabecalho=function(){ y=M; var lg=0; if(img) try{ lg=Math.min(8*imgR, 60); doc.addImage(img,'PNG',x0,y,lg,lg/imgR) }catch(e){ lg=0 }
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor.apply(doc, txt); doc.text('Indicadores de Produção · '+periodo, x0+(lg? lg+5 : 0), y+5.5);
     if(pend.length){ doc.setFontSize(8); doc.setTextColor.apply(doc, mau); doc.text('Valores provisórios: '+pend.reduce(function(s,x){ return s+x.pend },0)+' ocorrências por resolver ('+pend.map(function(x){ return 'S'+x.sem }).join(', ')+')', x0+W, y+5.5, {align:'right'}) }
     y+=11;
     /* faixa dos setores */
@@ -926,6 +929,7 @@ async function gerarPdf(ano, sem, resp, o){
   B.forEach(function(b){
     if(y+linhas(b)*rh > 210-M-5){ doc.addPage(); cabecalho() }
     if(b.n){ doc.setTextColor.apply(doc, txt); doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.text(b.t, x0+1, y+rh-1); y+=rh }
+    var yb=y;
     /* cabeçalho do bloco */
     doc.setFillColor.apply(doc, cor('--c-ind')); doc.rect(x0, y, W, rh, 'F'); doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(7);
     doc.text(b.n||b.t, x0+lw/2, y+3, {align:'center'}); b.cols.forEach(function(c,i){ doc.text(c.nome, x0+lw+(i+.5)*cw, y+3, {align:'center'}) }); y+=rh;
@@ -933,11 +937,12 @@ async function gerarPdf(ano, sem, resp, o){
       if(li%2===0){ doc.setFillColor.apply(doc, cinza); doc.rect(x0, y, W, rh, 'F') }
       doc.setTextColor.apply(doc, txt); doc.setFont('helvetica','bold'); doc.setFontSize(6.5); doc.text(l[1]||b.tir, x0+lw-1.5, y+3, {align:'right'});
       b.cols.forEach(function(c,i){ var v=c.ind[l[0]], s=v==null||!isFinite(v)? '' : l[0]==='desvio'? fmt(v*100,2)+'%' : milhar(v);
-        if(c.total && (l[0]==='velocidade'||l[0]==='tms')){ doc.setFillColor.apply(doc, cor('--fg')); doc.rect(x0+lw+i*cw+.2, y+.2, cw-.4, rh-.4, 'F'); return }
+        if(c.total && (l[0]==='velocidade'||l[0]==='tms')){ doc.setFillColor.apply(doc, na); doc.rect(x0+lw+i*cw+.2, y+.2, cw-.4, rh-.4, 'F'); return }
         doc.setFont('helvetica', l[0]==='uptime'||c.total? 'bold' : 'normal');
         if(l[0]==='uptime' && c.ind.obj){ doc.setTextColor.apply(doc, v>=c.ind.obj? ok : mau) } else doc.setTextColor.apply(doc, txt);
         doc.text(s, x0+lw+(i+.5)*cw, y+3, {align:'center'}) });
       doc.setDrawColor.apply(doc, linha); doc.setLineWidth(.1); doc.line(x0, y+rh, x0+W, y+rh); y+=rh });
+    doc.setDrawColor.apply(doc, mut); doc.setLineWidth(.15); [0].concat(sep).forEach(function(i){ var x=x0+lw+i*cw; doc.line(x, yb, x, y) });
     /* barra de cores da semana: verde dentro do objetivo, amarelo até 10% abaixo, vermelho mais longe */
     if(b.barra){ b.cols.forEach(function(c,i){ var sm=K.semaforo(c.ind.uptime, c.ind.obj); if(!sm) return; doc.setFillColor.apply(doc, cor({verde:'--st-good', amarelo:'--st-warn', vermelho:'--st-crit'}[sm])); doc.rect(x0+lw+i*cw+.2, y+.3, cw-.4, rh-.6, 'F') }); y+=rh }
     y+=2.5 });

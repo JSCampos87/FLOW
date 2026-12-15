@@ -1000,6 +1000,10 @@ p .es-p{display:inline-flex}
 .kp-tab{margin-bottom:10px}
 .kp-tab .tw{max-height:calc(100vh - var(--kp-top,60px) - 40px);overflow:auto}
 .kp-tab .t thead th{z-index:2}
+/* primeira coluna fixa ao deslocar para o lado: vê-se sempre a que máquina, cliente ou cortante pertence a linha */
+.kp-tab .t td:first-child,.kp-tab .t th:first-child{position:sticky;left:0;background:var(--surface);box-shadow:1px 0 0 var(--line);max-width:320px}
+.kp-tab .t td:first-child{z-index:1}
+.kp-tab .t thead th:first-child{z-index:3;background:var(--surface-2)}
 .kp-filtxt{position:sticky;top:var(--kp-top,0px);z-index:3;background:var(--bg);padding:6px 2px;color:var(--muted)}
 .kp-filtxt b{color:var(--fg)}
 .kp-corr{cursor:pointer;border:0;font:inherit;font-size:12px}

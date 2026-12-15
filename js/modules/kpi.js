@@ -610,6 +610,13 @@ function grupos(){
 /* ordem das linhas: tempo por ordem, máquinas pela ordem da fábrica, o resto do maior para o menor (ind) */
 function ordemDe(dk, ind){ var MQ=K.MAQ.map(function(m){ return m.id });
   return dk==='sem'||dk==='mes'||dk==='dia'||dk==='turno'? function(a,b){ return a.id<b.id?-1:1 } : dk==='maq'? function(a,b){ return MQ.indexOf(a.id)-MQ.indexOf(b.id) } : function(a,b){ return (b.ind[ind]||0)-(a.ind[ind]||0) } }
+/* texto das correções feitas aos registos de uma linha (balão ao passar o rato em "corrigido") */
+function corrTxt(Fs){ if(!Fs || !Fs.length) return 'Inclui valores corrigidos na FLOW';
+  var ch={}; Fs.forEach(function(f){ if(f.nCorr) ch[f.maq+'|'+f.dia+'|'+f.turno]=1 });
+  var L=A.list('kpi_corr').filter(function(c){ return c.estado!=='anulada' && ch[c.maq+'|'+c.dia+'|'+c.turno] && (!c.of || Fs.some(function(f){ return String(f.of)===String(c.of) })) });
+  if(!L.length) return 'Inclui valores corrigidos na FLOW';
+  var v=function(c, o){ var x=o? (c.originalTxt!=null? c.originalTxt : c.original) : (c.valorTxt!=null? c.valorTxt : c.valor); return x==null||x===''? '–' : String(x) };
+  return 'Correções:\n'+L.slice(0,12).map(function(c){ return '• '+(c.campo||'')+': '+v(c,1)+' → '+v(c)+' ('+[c.maq, c.dia? c.dia.split('-').reverse().join('/') : '', c.turno, c.of? 'OF '+c.of : ''].filter(Boolean).join(' · ')+(c.porNome? ', '+c.porNome : '')+')' }).join('\n')+(L.length>12? '\n… e mais '+(L.length-12) : '') }
 /* tabela dinâmica (como no Excel / Power BI): um nível por campo em P.rows, com subtotal em cada nível acima do último */
 var SEP='\u0001';
 function pivot(){
@@ -617,7 +624,7 @@ function pivot(){
   var hds=R.map(function(_, L){ return hdisp(function(f){ return R.slice(0,L+1).map(function(k){ return DIM[k].v(f) }).join(SEP) }) });
   (function nivel(Fs, L, path){ var dk=R[L], d=DIM[dk], G={}; Fs.forEach(function(f){ var k=d.v(f); (G[k]=G[k]||[]).push(f) });
     Object.keys(G).map(function(k){ var p=path.concat([k]), t=K.somar(G[k], ob), hd=hds[L]; return {id:k, nome:d.n? d.n(k) : k, path:p, F:G[k], ind:Object.assign(K.indicadores(t, hd? hd[p.join(SEP)]||0 : null), tir3B(G[k])), corr:t.nCorr} })
-      .sort(ordemDe(dk, ORDEM)).forEach(function(x){ out.push({id:'p'+out.length, nome:x.nome, nivel:L, path:x.path, ind:x.ind, corr:x.corr, folha:L===R.length-1}); if(L<R.length-1) nivel(x.F, L+1, x.path) });
+      .sort(ordemDe(dk, ORDEM)).forEach(function(x){ out.push({id:'p'+out.length, nome:x.nome, nivel:L, path:x.path, ind:x.ind, corr:x.corr, F:x.corr? x.F : null, folha:L===R.length-1}); if(L<R.length-1) nivel(x.F, L+1, x.path) });
   })(F, 0, []);
   var hd0=hds[0], tot=Object.assign(K.indicadores(K.somar(F, ob), hd0? Object.keys(hd0).reduce(function(s,k){ return s+hd0[k] },0) : null), tir3B(F));
   return {rows:out, tot:tot, F:F};
@@ -651,7 +658,7 @@ A.register('kpi',{
     var soImp=!(P.f.setor&&P.f.setor.length) && !(P.f.maq&&P.f.maq.length), FI=soImp? PV.F.filter(function(f){ return K.maqInfo(f.maq).setor==='Impressão' }) : PV.F;
     var TI=Object.assign(K.indicadores(K.somar(FI, objMap(P.ano)), null), tir3B(FI));
     var tabela=A.table(PV.rows.concat([{id:'__tot', nome:'Total', ind:PV.tot, tot:1}]),[{l:P.rows.map(function(k){ return DIM[k].l }).join(' › '),v:function(x){ if(x.tot) return '<b>Total</b>';
-        var t=esc(x.nome)+(x.corr?' <span class="pill info" title="Inclui valores corrigidos na FLOW">corrigido</span>':''); return '<span class="kp-pvn" style="padding-left:'+(x.nivel*18)+'px">'+(x.folha? (P.rows.length>1? t : '<b>'+t+'</b>') : '<b>'+t+'</b>')+'</span>' }}]
+        var t=esc(x.nome)+(x.corr?' <span class="pill info kp-corr" title="'+esc(corrTxt(x.F))+'">corrigido</span>':''); return '<span class="kp-pvn" style="padding-left:'+(x.nivel*18)+'px">'+(x.folha? (P.rows.length>1? t : '<b>'+t+'</b>') : '<b>'+t+'</b>')+'</span>' }}]
       .concat(IND.filter(function(i){ return i[0]!=='hDisp' || PV.tot.hDisp!=null }).map(function(i){ return {l:i[1], n:1, v:function(x){ var v=x.ind[i[0]], c='';
         /* menos de 15 min trabalhados (ex.: OF registada no SAP em 1–2 min, a tiragem saiu junto com outra OF): uptime e velocidade sem sentido */
         if((i[0]==='uptime' || i[0]==='desvio' || i[0]==='velocidade') && !x.tot && (x.ind.ht||0)<0.25 && v) return '<span class="mono muted" title="Menos de 15 min trabalhados: a tiragem foi registada sem o tempo (OF lançada no SAP junto com outra). Não se calcula.">–</span>';
@@ -683,7 +690,8 @@ A.register('kpi',{
       (soImp? '<p class="small muted kp-tit">Números-chave da <b>Impressão</b> · '+esc(P.per==='ano'? 'ano '+P.ano : P.per==='mes'? DIM.mes.n(P.ano+'-'+pad(P.mes)) : 'semana '+P.sem+' de '+P.ano)+'. Filtre por setor ou máquina para mudar.</p>' : '')+
       A.kpis([{v:vfmt('ht',TI.ht)+' h',l:'Horas trabalhadas'},{v:vfmt('tiragem',tirDestaque(TI)),l:TI.s6?'Tiragem (folhas 3B)':'Tiragem',s:txtReal(TI,1)},{v:vfmt('uptime',TI.uptime),l:'Uptime',s:TI.obj? 'objetivo '+fmt(TI.obj,0)+' ('+vfmt('desvio',TI.desvio)+')' : '',cls:TI.desvio!=null? (TI.desvio>=0?'ok':'warn') : ''},
         {v:vfmt('entradas',TI.entradas),l:'N.º entradas',s:'lote médio '+vfmt('lote',TI.lote)},{v:vfmt('hParagem',TI.hParagem)+' h',l:'Horas de paragem',s:vfmt('hAvaria',TI.hAvaria)+' h de avaria'}])+
-      (P.vista==='grafico'? grafico : tabela)+
+      (P.vista==='grafico'? grafico : '<div class="kp-tab"><div class="kp-filtxt small"><b>'+esc(P.per==='ano'? 'Ano '+P.ano : P.per==='mes'? DIM.mes.n(P.ano+'-'+pad(P.mes)) : 'Semana '+P.sem+' de '+P.ano)+'</b> · ver por '+esc(P.rows.map(function(k){ return DIM[k].l }).join(' › '))+
+        (ativos.length? ' · filtros: '+ativos.map(function(k){ return '<b>'+esc(DIM[k].l)+'</b> '+esc(P.f[k].map(function(v){ return DIM[k].n? DIM[k].n(v) : v }).join(', ').slice(0,80)) }).join(' · ') : ' · sem filtros')+'</div>'+tabela+'</div>')+
       '<p class="small muted">Rácios (Uptime, Velocidade, TMS, Lote, Objetivo) recalculados a partir dos totais de cada linha, nunca como média de médias. Objetivo de um grupo = média dos objetivos das máquinas pesada pelas horas trabalhadas.'+(G.tot.hDisp==null?' Horas disponíveis só aparecem por máquina, setor ou tempo, sem filtros de operador, cliente, cortante, OF ou cartolina.':'')+'</p>';
   },
   bind:function(r){
@@ -724,8 +732,11 @@ A.register('kpi',{
       dd.querySelectorAll('.kp-ddl input').forEach(function(c){ c.onchange=function(){ P.f[dk]=[].filter.call(dd.querySelectorAll('.kp-ddl input'),function(x){ return x.checked }).map(function(x){ return x.value }); if(!P.f[dk].length) delete P.f[dk]; re() } });
       if(dd.querySelector('[data-ddx]')) dd.querySelector('[data-ddx]').onclick=function(){ delete P.f[dk]; S._kpDDq=''; re() } };
     r.querySelectorAll('[data-kdd]').forEach(function(w){
-      w.addEventListener('mouseenter',function(){ if(matchMedia('(hover:hover)').matches) ddT=setTimeout(function(){ ddAbre(w) },180) });
-      w.addEventListener('mouseleave',function(){ clearTimeout(ddT); if(document.activeElement && w.contains(document.activeElement) && document.activeElement.type==='search' && document.activeElement.value) return; ddT=setTimeout(function(){ if(!w.matches(':hover')){ ddFecha(); S._kpDDq='' } },300) }) });
+      /* o menu aberto não fecha por o cursor passar por cima de outro botão a caminho da lista (análise de 15/12/2026) */
+      var emMenu=function(){ var d=document.querySelector('.kp-dd'); return !!(d && d.matches(':hover')) };
+      w.addEventListener('mouseenter',function(){ if(!matchMedia('(hover:hover)').matches) return; clearTimeout(ddT); var outro=document.querySelector('.kp-dd');
+        ddT=setTimeout(function(){ if(emMenu() && !w.querySelector('.kp-dd')) return; ddAbre(w) }, outro? 500 : 200) });
+      w.addEventListener('mouseleave',function(){ clearTimeout(ddT); if(document.activeElement && w.contains(document.activeElement) && document.activeElement.type==='search' && document.activeElement.value) return; ddT=setTimeout(function(){ if(!w.matches(':hover') && !emMenu()){ ddFecha(); S._kpDDq='' } },700) }) });
     r.querySelectorAll('[data-kdda]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var w=b.closest('[data-kdd]'); if(w.querySelector('.kp-dd')){ ddFecha(); S._kpDDq='' } else ddAbre(w) } });
     /* depois de marcar, o menu continua aberto onde estava */
     if(S._kpDD){ var w0=r.querySelector('[data-kdd="'+S._kpDD+'"]'); if(w0) ddAbre(w0) }

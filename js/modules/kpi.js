@@ -879,7 +879,7 @@ function cor(v){ var s=getComputedStyle(document.documentElement).getPropertyVal
   m=s.match(/^#([0-9a-f]{3})$/i); if(m) return m[1].split('').map(function(c){ return parseInt(c+c,16) }); return [136,136,136] }
 /* números como no relatório: espaço nos milhares também com 4 algarismos (4 808) */
 function milhar(v){ return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g,' ') }
-var COR_SETOR={'Cortadora':'--st-crit','Impressão':'--c-man','Corte e Vinco':'--c-cv','Colagem':'--c-ofi','Contracolagem':'--c-emb'};
+var COR_SETOR={'Cortadora':'--c-pas','Impressão':'--c-imp','Corte e Vinco':'--c-cv','Colagem':'--c-col','Contracolagem':'--c-iob'};
 /* o = {modo:'sem'} (relatório habitual da semana sem) | {modo:'semanas', sems:[…]} | {modo:'datas', de, ate}. Descarrega o PDF e devolve {doc, nome, periodo, B}. */
 async function gerarPdf(ano, sem, resp, o){
   if(!(window.jspdf&&window.jspdf.jsPDF)) await loadJs(LIBS[0]);

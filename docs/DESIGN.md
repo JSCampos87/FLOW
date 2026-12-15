@@ -74,18 +74,22 @@ Cada setor tem uma cor própria, usada na barra fina do topo dos cartões, no í
 
 | Setor | Variável | Valor |
 |---|---|---|
-| Impressão | `--c-imp` | `#e0612d` |
-| Corte e Vinco | `--c-cv` | `#b07800` |
-| Colagem | `--c-col` | `#d4608e` |
+| Impressão | `--c-imp` | `#2a6fb8` (azul) |
+| Corte e Vinco | `--c-cv` | `#e0612d` (laranja) |
+| Colagem | `--c-col` | `#b0379b` (rosa/violeta) |
+| Pasaban (cortadora) | `--c-pas` | `#c62828` (vermelho) |
+| IOBOX (contracolagem) | `--c-iob` | `#1d1d1b` (preto) |
 | Embalamento | `--c-emb` | `#4f7a0f` |
 | Logística | `--c-log` | `#0e8a9a` |
 | Qualidade | `--c-qual` | `#176b3a` |
-| Manutenção | `--c-man` | `#2a6fb8` |
+| Manutenção | `--c-man` | `#4a6375` |
 | Oficina Técnica | `--c-ofi` | `#6a4fa0` |
 | Indicadores | `--c-ind` | `#1d4f8f` |
 | Segurança | `--c-seg` | `#9a3412` |
 | Projetos | `--c-proj` | `#a21caf` |
 | Configuração | `--c-cfg` | `#5a6771` |
+
+**Cores dos processos (João, 15/12/2026):** impressão azul, corte e vinco laranja, colagem rosa/violeta, Pasaban vermelho, IOBOX preto. Valem em toda a app: indicadores, setores, ícones, postos, escala de fim de semana e mapas. Nunca usar outra cor para estes processos.
 
 Setor novo: escolher uma cor que não colida com as existentes nem com os estados, acrescentar `--c-<id>` em `:root` e nesta tabela.
 

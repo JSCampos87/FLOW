@@ -6,7 +6,7 @@ var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, I=window.Impressao, Q=window.Qual
 function P(){ return window.Producao }
 function lsGet(k,d){ try{ var v=localStorage.getItem(k); return v? JSON.parse(v) : d }catch(e){ return d } }
 function lsSet(k,v){ try{ if(v==null) localStorage.removeItem(k); else localStorage.setItem(k,JSON.stringify(v)) }catch(e){} }
-function corSetor(s){ return {'Impressão':'var(--c-imp)','Corte e Vinco':'var(--c-cv)','Colagem':'var(--c-col)','Embalamento':'var(--c-emb)'}[s]||'var(--brand)' }
+function corSetor(s){ return {'Impressão':'var(--c-imp)','Corte e Vinco':'var(--c-cv)','Colagem':'var(--c-col)','Embalamento':'var(--c-emb)','Pasaban':'var(--c-pas)','Cortadora':'var(--c-pas)','Contracolagem':'var(--c-iob)'}[s]||'var(--brand)' }
 function icoSetor(s){ return {'Impressão':'impressao','Corte e Vinco':'corte-vinco','Colagem':'colagem','Embalamento':'embalamento'}[s]||'oficina' }
 function maqDe(arg){ return A.get('maquinas',arg) || A.list('maquinas').filter(function(m){ return A.idKey(m.nome)===arg || m.nome===arg })[0] }
 function opAtual(mid){ var o=lsGet('flow_posto_op_'+mid,null); if(o && o.ate>Date.now()) return o; return null }

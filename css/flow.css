@@ -6,9 +6,12 @@
   --ok:#2c7a4b; --ok-soft:#dcefe2; --warn:#a86a12; --warn-soft:#f6e8cf; --bad:#c0392b; --bad-soft:#f8dfdb; --info:#2a6fb8; --info-soft:#e3eefa; --mute-soft:#e8ecea;
   --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#008300; --s7:#6250d6; --s8:#e34948;
   --st-good:#0ca30c; --st-warn:#fab219; --st-crit:#d03b3b;
-  --c-imp:#e0612d; --c-cv:#b07800; --c-emb:#4f7a0f; --c-col:#d4608e; --c-man:#2a6fb8; --c-log:#0e8a9a; --c-ofi:#6a4fa0; --c-qual:#176b3a; --c-ind:#1d4f8f; --c-gp:#0f766e; --c-seg:#9a3412; --c-proj:#a21caf; --c-cfg:#5a6771;
+  --c-imp:#2a6fb8; --c-cv:#e0612d; --c-emb:#4f7a0f; --c-col:#b0379b; --c-man:#4a6375; --c-log:#0e8a9a; --c-ofi:#6a4fa0; --c-qual:#176b3a; --c-ind:#1d4f8f; --c-gp:#0f766e; --c-seg:#9a3412; --c-proj:#a21caf; --c-cfg:#5a6771;
   --f-display:"Barlow Condensed","Arial Narrow",sans-serif; --f-body:"Barlow","Segoe UI",system-ui,sans-serif; --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
   --ink-c:#00a0e3; --ink-m:#e5007e; --ink-y:#ffe500; --ink-k:#1d1d1b; --ink-or:#f7941d; --ink-gr:#00a651; --ink-vi:#6f3c97; --ink-rd:#e3242b; --ink-bl:#2e3192; --ink-wh:#fff;
+  /* cores dos processos, iguais em toda a app (indicadores, setores, ícones, escala, postos): impressão azul, corte e vinco laranja,
+     colagem rosa/violeta, Pasaban vermelho, IOBOX preto (João, 15/12/2026) */
+  --c-pas:#c62828; --c-iob:#1d1d1b;
   --kraft:#c8b18c; --kraft-2:#a8916c; --kraft-3:#dcc8a4; --rack:#8d979c; --rack-2:#b9c1c4;
   --r:12px; --shadow:0 1px 2px rgba(20,33,43,.05),0 6px 18px -8px rgba(20,33,43,.12);
   --pl:max(16px,env(safe-area-inset-left,0px)); --pr:max(16px,env(safe-area-inset-right,0px));

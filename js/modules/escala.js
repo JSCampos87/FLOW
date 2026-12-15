@@ -24,7 +24,7 @@ var DIAS=['Sexta-feira', 'Sábado', 'Domingo'];
 var MODELO=[{s:'Impressão', c:'--c-imp', l:['R908', 'CD2', 'XL105', 'Volteador']},
   {s:'Corte e Vinco', c:'--c-cv', l:['PCV', 'B145', 'B142', 'B106', 'B104', 'B142E', 'AUX']},
   {s:'Colagem', c:'--c-col', l:['BMaster', 'BVision']},
-  {s:'Contracolagem', c:'--c-emb', l:['IOBOX']},
+  {s:'Contracolagem', c:'--c-iob', l:['IOBOX']},
   {s:'Embalamento', c:'--c-log', l:['Embalamento']},
   {s:'Apoio', c:'--c-ofi', l:['Aplicações', 'Logística interna', 'Qualidade']}];
 var E={sem:null, gerir:false};

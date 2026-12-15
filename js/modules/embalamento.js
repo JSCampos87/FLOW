@@ -313,6 +313,7 @@ function savePlan(id, plano){ clearTimeout(saveT); saveT=setTimeout(function(){ 
 function uid(){ return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,5) }
 function turnosDe(plano){ var t=JSON.parse(JSON.stringify(plano.turnos||{})); TURNOS.forEach(function(x){ t[x[0]]=t[x[0]]||[] }); return t }
 /* nome a mostrar de uma entrega: a OF (o MM só quando o mapa não traz OF) */
+function turnoNome(t){ var x=TURNOS.filter(function(y){ return y[0]===t })[0]; return x? x[1] : '' }
 function ofDe(j){ return j.r.agregado? String(j.r.cliente||'') : j.r.of? String(j.r.of) : 'MM '+j.r.mm }
 /* cores por OF (paleta --s1…--s8, pela ordem em que aparecem no dia) */
 function corOFs(js){ var m={}, n=0; js.forEach(function(j){ var o=ofDe(j); if(!m[o]) m[o]='var(--s'+(n++%8+1)+')'; j.cor=m[o] }) }
@@ -343,6 +344,7 @@ function jobCard(j, multi){
     (j.grupoN>1?' <span class="pill info" title="OF na mesma palete: movem-se juntas">grupo · '+j.grupoN+' OF</span>':'')+
     (j.ofN?' <span class="pill warn" title="Esta OF tem várias entregas no mapa: este cartão é só uma delas">1 de '+j.ofN+' entregas · OF '+fmt(j.ofQ,0)+' uds</span>':'')+
     (j.base?' <span class="pill info">parte · '+fmt(j.r.qtd,0)+' de '+fmt(j.tot,0)+'</span>':'')+
+    (j.nf?' <span class="pill bad" title="'+esc('Planeada e não feita: '+(j.nf.motivo||'')+(j.nf.nota?' · '+j.nf.nota:''))+'">não feita · '+esc(fdate(j.nf.data))+' '+esc(turnoNome(j.nf.turno))+'</span>':'')+
     (j.agr? '<div class="small" title="'+esc((j.r.ofs||[]).join(', '))+'">'+esc(j.desc)+'</div>' : '<div class="small"><a href="#" data-spec="'+esc(j.r.mm)+'" class="mono">MM '+esc(j.r.mm)+'</a> · '+esc((j.desc||'').slice(0,48))+' '+(temFicha(j.r.mm)? '<a href="#" class="pill info" data-verficha="'+esc(j.r.mm)+'" title="Ficha de paletização">PDF</a>' : '<a href="#" class="small" data-novaficha="'+esc(j.k)+'" title="Não há ficha de paletização para este MM">+ ficha</a>')+'</div>')+
     '<div class="small muted">'+(j.pal!=null?fmt(j.pal,0)+' pal · ':'')+(j.r.qtd!=null?fmt(j.r.qtd,0)+' uds · ':'')+hm(j.t1)+' (1 pessoa)'+(j.est?' · estimado':'')+'</div>'+
     (temSpec(j.s)?'<div class="small muted">'+esc(specCurta(j.s).join(' · '))+'</div>':'<div class="small"><a href="#" data-addspec="'+esc(j.r.mm)+'" style="color:var(--bad)">sem specs · preencher</a></div>')+obsHtml(j)+'</div>';
@@ -358,7 +360,8 @@ var BH=82, NV=4;
 function segsDe(c, byK){ var acc=0; return (c.jobs||[]).map(function(k){ var j=byK[k]; if(!j) return null; var t=tN(j,c.n)||0, x={j:j,t:t,ini:acc,fim:acc+t}; acc+=t; return x }).filter(Boolean) }
 function abertos(c, byK){ return (c.jobs||[]).filter(function(k){ return byK[k] && !byK[k].fin }).length }
 function alturaPilhas(){ return BH*NV+10 }
-function crewHtml(tid, c, byK, capT){
+function crewHtml(tid, c, byK, capT, nf){
+  var nfC=(nf||[]).map(function(n,i){ return {n:n,i:i} }).filter(function(o){ return o.n.crew===c.id });
   /* OF finalizadas saem da pilha (o tempo da equipa fica livre) e ficam numa etiqueta por baixo, para reabrir */
   var feitas=(c.jobs||[]).filter(function(k){ return byK[k] && byK[k].fin }); c=Object.assign({}, c, {jobs:(c.jobs||[]).filter(function(k){ return feitas.indexOf(k)<0 })});
   var cap=capC(c,capT), segs=segsDe(c,byK), tot=segs.length? segs[segs.length-1].fim : 0, esc0=(cap||1)*1.25, capFeito=false;   /* barra de tempo: o turno ocupa 80% da largura; o que passa fica encostado à direita */
@@ -382,18 +385,20 @@ function crewHtml(tid, c, byK, capT){
     /* indicador de tempo da equipa: ocupação do turno (o tamanho da coluna não muda) */
     '<div class="eb-oc" title="Ocupação da equipa no turno"><i style="width:'+Math.min(100,pct).toFixed(0)+'%;background:'+corP+'"></i></div>'+
     '<div class="small mono" style="color:'+(pct>100?'var(--bad)':pct>85?'var(--warn)':'var(--muted)')+'">'+hm(tot)+' de '+hm(cap)+' · '+fmt(pct,0)+'%</div>'+
-    (feitas.length? '<div class="eb-feitas">'+feitas.map(function(k){ return '<button type="button" class="eb-feita" data-unjob="'+esc(k)+'" data-ini="0" data-fim="0" title="Concluída. Clique para reabrir.">✓ '+esc(ofDe(byK[k]))+'</button>' }).join('')+'</div>' : '')+'</div>';
+    (feitas.length? '<div class="eb-feitas">'+feitas.map(function(k){ return '<button type="button" class="eb-feita" data-unjob="'+esc(k)+'" data-ini="0" data-fim="0" title="Concluída. Clique para reabrir.">✓ '+esc(ofDe(byK[k]))+'</button>' }).join('')+'</div>' : '')+
+    /* OF planeadas a esta equipa que não foram feitas: ficam aqui, riscadas, e contam contra a equipa (pedido do João, 15/12/2026) */
+    (nfC.length? '<div class="eb-feitas">'+nfC.map(function(o){ return '<button type="button" class="eb-nf" data-nf="'+o.i+'" title="'+esc('Não feita: '+(o.n.motivo||'')+(o.n.nota?' · '+o.n.nota:'')+'. Clique para ver.')+'">✕ '+esc(o.n.of||'')+'</button>' }).join('')+'</div>' : '')+'</div>';
 }
 /* barra global de cumprimento: entregas que acabam dentro do turno / em atraso / por atribuir */
-function cumprimento(js, turnos, byK, cap){
-  var ok=0, late=0, fin=0, usados={};
+function cumprimento(js, turnos, byK, cap, nf){
+  var ok=0, late=0, fin=0, usados={}, nN=(nf||[]).length;
   TURNOS.forEach(function(x){ turnos[x[0]].forEach(function(c){ segsDe(c,byK).forEach(function(s){ usados[s.j.k]=1; if(s.j.fin){ ok++; fin++ } else if(s.fim>capC(c,cap)) late++; else ok++ }) }) });
-  var tot=js.length, livre=tot-ok-late, pct=tot? ok/tot*100 : 0, cor=pct>=95?'var(--st-good)':pct>=80?'var(--st-warn)':'var(--st-crit)';
+  var tot=js.length+nN, livre=Math.max(0,js.length-ok-late), pct=tot? ok/tot*100 : 0, cor=pct>=95?'var(--st-good)':pct>=80?'var(--st-warn)':'var(--st-crit)';
   var seg=function(n,c,l){ return n? '<span style="width:'+(n/tot*100)+'%;background:'+c+'" title="'+esc(n+' '+l)+'"></span>' : '' };
   return '<div class="panel eb-cump" style="margin-bottom:14px"><div class="eb-cump-h"><h2>Cumprimento do dia</h2><b style="color:'+cor+'">'+fmt(pct,0)+'%</b>'+
       '<span class="small muted">'+ok+' de '+tot+' entregas planeadas dentro do turno</span></div>'+
-    '<div class="eb-bar">'+seg(ok,'var(--st-good)','dentro do turno')+seg(late,'var(--st-crit)','passam do fim do turno')+seg(livre,'var(--st-warn)','por atribuir')+'</div>'+
-    '<div class="eb-leg small"><span><i style="background:var(--st-good)"></i>Dentro do turno · '+ok+(fin?' ('+fin+' finalizada'+(fin>1?'s':'')+')':'')+'</span><span><i style="background:var(--st-crit)"></i>Passam do turno · '+late+'</span><span><i style="background:var(--st-warn)"></i>Por atribuir · '+livre+'</span>'+
+    '<div class="eb-bar">'+seg(ok,'var(--st-good)','dentro do turno')+seg(late,'var(--st-crit)','passam do fim do turno')+seg(nN,'var(--bad)','planeadas e não feitas')+seg(livre,'var(--st-warn)','por atribuir')+'</div>'+
+    '<div class="eb-leg small"><span><i style="background:var(--st-good)"></i>Dentro do turno · '+ok+(fin?' ('+fin+' finalizada'+(fin>1?'s':'')+')':'')+'</span><span><i style="background:var(--st-crit)"></i>Passam do turno · '+late+'</span>'+(nN?'<span><i style="background:var(--bad)"></i>Não feitas · '+nN+'</span>':'')+'<span><i style="background:var(--st-warn)"></i>Por atribuir · '+livre+'</span>'+
       '<span class="muted">Verde ≥ 95% · amarelo ≥ 80% · vermelho abaixo</span></div></div>';
 }
 /* medidor principal (pedido do João, 15/12/2026): cumprimento de todo o mapa de entregas. Cada entrega conta 1 e vale a parte feita
@@ -460,8 +465,9 @@ A.register('cargas',{
       var usados={}; TURNOS.forEach(function(x){ turnos[x[0]].forEach(function(c){ (c.jobs||[]).forEach(function(k){ usados[k]=x[0] }) }) });
       /* entregas já postas noutro dia de planeamento não voltam a aparecer aqui */
       var fora={}; A.list('emb_planos').forEach(function(p){ if(p.id===pid||!p.turnos||!mapa||p.mapa!==mapa.id) return; TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ fora[k]=p.data }) }) }) });
+      var NF={}; A.list('emb_planos').forEach(function(p){ if(!mapa||p.mapa!==mapa.id) return; (p.naoFeitas||[]).forEach(function(n){ NF[n.k]=Object.assign({data:p.data},n) }) });
       var js=todos.filter(function(j){ j.fin=!!FIN[j.k]; return usados[j.k] || (!fora[j.k] && !j.fin) }), nFora=todos.length-js.length;
-      var byK={}; js.forEach(function(j){ byK[j.k]=j; var v=(plano.feito||{})[j.k]; j.feitoQ=v? v.q : 0 }); corOFs(js);
+      var byK={}; js.forEach(function(j){ byK[j.k]=j; j.nf=NF[j.k]||null; var v=(plano.feito||{})[j.k]; j.feitoQ=v? v.q : 0 }); corOFs(js);
       /* a mesma OF em várias linhas do mapa (várias entregas): cada bloco é só a sua linha; mostra-se o total da OF (sugestão Mónica, 03/12/2026) */
       var OFT={}; if(mapa) mapa.linhas.forEach(function(r){ if(!r.of) return; var o=OFT[r.of]=OFT[r.of]||{n:0,q:0}; o.n++; o.q+=r.qtd||0 }); js.forEach(function(j){ var o=j.r.of&&OFT[j.r.of]; if(o&&o.n>1){ j.ofN=o.n; j.ofQ=o.q } });
       /* sem grupos por cor do Excel: na vista por OF cada OF move-se sozinha; para mover um conjunto, use a vista por cliente (pedido do João, 09/12/2026) */
@@ -487,7 +493,7 @@ A.register('cargas',{
         A.kpis([{v:js.length,l:multi?'Entregas do período':'Entregas do dia',s:multi?fdate(data)+' a '+fdate(ate):''},{v:totPal?fmt(totPal,0):'–',l:'Paletes a preparar'},{v:hm(tot1),l:'Trabalho total (1 pessoa)',s:'≈ '+fmt(tot1/cap,1)+' turnos de 1 pessoa'},
           {v:pessoas,l:'Pessoas nas equipas',cls:pessoas>disp?'warn':'',s:disp+' disponíveis hoje'},{v:livres.length,l:'Por atribuir',cls:livres.length?'warn':''},
           {v:semSp.length,l:'MM sem specs',cls:semSp.length?'warn':'',s:semSp.length?'<a href="#" id="ebMiss">preencher agora</a>':(nEst?nEst+' com velocidade estimada':'')}])+
-        cumprimentoMapa(mapa,X,A.today())+cumprimento(js,turnos,byK,cap)+'<div class="eb-lay">'+
+        cumprimentoMapa(mapa,X,A.today())+cumprimento(js,turnos,byK,cap,plano.naoFeitas)+'<div class="eb-lay">'+
         '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Equipas por turno</h2>'+(plano.validado?'<span class="small muted">Plano impresso e validado por <b>'+esc(plano.validado.por)+'</b> em '+esc(String(plano.validado.em).slice(0,16).replace('T',' '))+'</span>':'')+'<div class="acts"><button class="btn sm" id="ebPrint" title="Folha para as equipas: OF por turno e equipa, pela ordem do plano">Imprimir plano</button><button class="btn sm primary" id="ebSug">Sugerir distribuição</button><button class="btn sm ghost" id="ebClr">Limpar entregas</button><button class="btn sm ghost" id="ebClrAll">Limpar tudo</button></div></div>'+
           '<div class="eb-pal"><span class="small muted">Arraste para um turno (nova equipa) ou para uma equipa (muda o n.º de pessoas):</span>'+[1,2,4].map(function(n){ return '<span class="eb-chip" draggable="true" data-chip="'+n+'">'+n+' '+(n>1?'pessoas':'pessoa')+'</span>' }).join('')+
           '<span class="eb-chip" draggable="true" data-chip="'+(S._ebN||3)+'" id="ebChipN"><input id="ebN" type="number" min="1" max="30" value="'+(S._ebN||3)+'" aria-label="Número de pessoas"> pessoas</span>'+
@@ -498,7 +504,7 @@ A.register('cargas',{
               '<div class="small eb-gente"><b>'+gente.length+' disponíve'+(gente.length===1?'l':'is')+(mudou?'':' (Dados mestre)')+':</b> '+(gente.length?esc(gente.join(', ')):'<span class="muted">ninguém</span>')+
                 ' <a href="#" data-gente="'+x[0]+'">editar</a></div>'+
               '<div class="small '+(n>gente.length?'':'muted')+'" style="'+(n>gente.length?'color:var(--bad)':'')+'">'+(cs.length? n+' pessoa'+(n>1?'s':'')+' nas equipas'+(n>gente.length?' — mais do que as disponíveis':'')+' · '+hm(w)+' de trabalho' : 'Largue aqui as equipas deste turno')+'</div>'+
-              '<div class="eb-crews">'+caisPrimeiro(cs).map(function(c){ return crewHtml(x[0],c,byK,cap) }).join('')+'</div></div>' }).join('')+'</div>'+
+              '<div class="eb-crews">'+caisPrimeiro(cs).map(function(c){ return crewHtml(x[0],c,byK,cap,plano.naoFeitas) }).join('')+'</div></div>' }).join('')+'</div>'+
           '<p class="small muted" style="margin:0">Cada coluna é a pilha de trabalho de uma equipa; uma cor por OF; a linha tracejada é o fim do turno ('+hm(cap)+'). Contorno vermelho = passa do turno; riscado = velocidade estimada. Passe o cursor num bloco para ver as specs; clique para finalizar, dividir ou devolver à lista. Se uma OF não couber no turno, pode dividi-la e deixar o resto por atribuir. Use − / + para mudar o n.º de pessoas de uma equipa.</p></div>'+
         '<div class="panel" data-pool="1"><div class="ph"><h2>Bandeja · por atribuir <span class="small muted">('+livres.length+')</span></h2>'+
           '<div class="eb-vista" role="group" aria-label="Planear por"><button type="button" class="'+(vistaCli()?'':'on')+'" data-ebvista="of">Por OF</button><button type="button" class="'+(vistaCli()?'on':'')+'" data-ebvista="cli">Por cliente</button></div>'+'<button type="button" class="btn sm" id="ebQtd" title="Encomendas planeadas por quantidade, sem OF: cliente e quantidade total">+ '+esc(clientesQtd().join(' / '))+'</button>'+'<span class="small muted">Cada OF fica aqui até ser posta numa equipa; sai do plano só quando é finalizada.</span>'+(nFora?'<span class="small muted">'+nFora+' já planeada'+(nFora>1?'s':'')+' noutro dia ou finalizada'+(nFora>1?'s':'')+'</span>':'')+'</div>'+
@@ -544,7 +550,7 @@ A.register('cargas',{
     r.querySelectorAll('[data-ebdia]').forEach(function(b){ b.onclick=function(){ F.ebDia=b.dataset.ebdia; A.render() } });
     if(E){
       if($('ebMiss')) $('ebMiss').onclick=function(e){ e.preventDefault(); S._ebMiss=semSpecs(E.js.map(function(j){return j.r})); missForm() };
-      var save=function(turnos, extra){ var p={data:E.data, mapa:E.mapa?E.mapa.id:'', cap:E.cap, turnos:turnos}; if(E.plano.gente) p.gente=E.plano.gente; if(E.plano.feito) p.feito=E.plano.feito; if(E.plano.validado) p.validado=E.plano.validado; Object.assign(p,extra||{}); E.plano=p; savePlan(E.pid,p); localRender(p) };
+      var save=function(turnos, extra){ var p={data:E.data, mapa:E.mapa?E.mapa.id:'', cap:E.cap, turnos:turnos}; if(E.plano.gente) p.gente=E.plano.gente; if(E.plano.feito) p.feito=E.plano.feito; if(E.plano.validado) p.validado=E.plano.validado; if(E.plano.naoFeitas) p.naoFeitas=E.plano.naoFeitas; Object.assign(p,extra||{}); E.plano=p; savePlan(E.pid,p); localRender(p) };
       /* mudar o n.º de pessoas de uma equipa: a pilha recalcula os tempos (não cria outra equipa) */
       var setN=function(ref,n){ n=Math.round(+n); if(!(n>=1&&n<=30)) return; var T=turnosDe(E.plano), c=findCrewRef(T,ref); if(!c||c.n===n) return; c.n=n; save(T) };
       var tirar=function(T,k){ TURNOS.forEach(function(x){ T[x[0]].forEach(function(c){ c.jobs=(c.jobs||[]).filter(function(y){return y!==k}) }) }) };
@@ -566,7 +572,7 @@ A.register('cargas',{
       if(E.herd){ var h=E.herd; E.herd=null; savePlan(E.pid,h.plano); if(Object.keys(h.fin).length) saveX({fin:Object.assign({},E.X.fin||{},h.fin)});
         setTimeout(function(){ A.toast('Plano mantido do mapa anterior: equipas'+(h.n?' e '+h.n+' OF já atribuídas':'')+'.') },300); localRender(h.plano) }
       /* divide a entrega j: q unidades ficam onde ela está; o resto passa a ser outra parte, por atribuir */
-      var partir=function(j,q,T){ var base=j.base||j.k, sp=JSON.parse(JSON.stringify(E.X.split||{})), nid=Date.now().toString(36), a;
+      var partir=function(j,q,T){ var base=j.base||j.k, sp=JSON.parse(JSON.stringify(E.X.split||{})), nid=Date.now().toString(36), a; partir.novo=base+'~'+nid;
         if(!j.base){ sp[base]=[{id:'a',q:q},{id:nid,q:j.r.qtd-q}]; a=base+'~a'; TURNOS.forEach(function(x){ T[x[0]].forEach(function(c){ c.jobs=(c.jobs||[]).map(function(y){ return y===base? a : y }) }) }) }
         else { var L=sp[base]=sp[base]||[], i=L.findIndex(function(p){return p.id===j.part}); if(i<0 && j.part==='resto'){ L.push({id:'resto', q:j.r.qtd}); i=L.length-1 } if(i<0) return null; L.splice(i,1,{id:j.part,q:q},{id:nid,q:j.r.qtd-q}); a=j.k }
         saveX({split:sp}); return a };
@@ -589,6 +595,32 @@ A.register('cargas',{
       var toCrew=function(ref,k){ var T=turnosDe(E.plano), c=findCrew(T,ref); if(!c) return; if(String(k).indexOf('cli:')===0) return meterVarios(T,c,doCliente(k)); meter(T,c,k) };
       var toShift=function(tid,k){ var T=turnosDe(E.plano), cs=T[tid]; if(!cs.length){ A.toast('Ponha primeiro uma equipa neste turno.'); return }
         var c=cs.slice().sort(function(a,b){return carga(a,E.byK)/a.n-carga(b,E.byK)/b.n})[0]; if(String(k).indexOf('cli:')===0) return meterVarios(T,c,doCliente(k)); meter(T,c,k) };
+      /* OF planeada e não feita (pedido do João, 15/12/2026): volta à lista para se replanear, mas o registo fica na equipa e no turno
+         onde estava (riscado) e conta como falha no cumprimento do dia. Se parte já estava verificada, essa parte fica feita na equipa. */
+      var ondeEsta=function(k){ var r=null; TURNOS.forEach(function(x){ (E.turnos[x[0]]||[]).forEach(function(c){ if((c.jobs||[]).indexOf(k)>=0) r={t:x[0], c:c} }) }); return r };
+      var MOTIVOS=['Faltou tempo no turno','Falta de material','Avaria','Faltaram pessoas','Passou outra OF à frente','Problema de qualidade','Outro'];
+      var naoFeitaForm=function(j){ var o=ondeEsta(j.k); if(!o) return; var fq=((E.plano.feito||{})[j.k]||{}).q||0, tot=j.r.qtd||0, parcial=fq>0 && tot && fq<tot;
+        A.showModal('<h2>'+esc(ofDe(j))+' · não foi feita</h2><p class="muted" style="margin:0">Estava planeada a esta equipa ('+esc(turnoNome(o.t))+(o.c.pessoas&&o.c.pessoas.length?' · '+esc(o.c.pessoas.join(', ')):'')+'). Volta à lista para se replanear, mas fica registada aqui como não feita e conta no cumprimento.</p>'+
+          (parcial?'<p class="small">Já estavam verificadas <b>'+fmt(fq,0)+' de '+fmt(tot,0)+' uds</b>: essa parte fica feita nesta equipa e só o resto ('+fmt(tot-fq,0)+' uds) volta à lista.</p>':'')+
+          '<div class="field"><label>Motivo</label><select id="nfM">'+MOTIVOS.map(function(m){ return '<option>'+esc(m)+'</option>' }).join('')+'</select></div>'+
+          '<div class="field"><label>Nota (opcional)</label><input id="nfN" maxlength="200"></div>'+
+          '<div class="foot"><button class="btn" id="nfX">Cancelar</button><button class="btn primary" id="nfOk">Registar e devolver à lista</button></div>', function(){
+          $('nfX').onclick=A.closeModal;
+          $('nfOk').onclick=function(){ var T=turnosDe(E.plano), c=findCrew(T,o.t+'|'+o.c.id), k=j.k, feito=Object.assign({},E.plano.feito||{}), q=tot;
+            if(!c) return;
+            if(parcial){ var a=partir(j,fq,T); if(!a) return; k=partir.novo; if(a!==j.k){ feito[a]=feito[j.k]; delete feito[j.k] }
+              var fin=Object.assign({},E.X.fin||{}); fin[a]={em:A.nowIso(), por:S.uid||'', dia:E.data, auto:true}; saveX({fin:fin}); q=tot-fq }
+            else { tirar(T,k); juntarLivres(T,[k]) }
+            var reg={k:k, of:ofDe(j), cliente:j.r.cliente||'', mm:j.r.mm||'', qtd:q, turno:o.t, crew:o.c.id, pessoas:(o.c.pessoas||[]).slice(), n:o.c.n, h:+(tN(j,o.c.n)||0).toFixed(2),
+              motivo:$('nfM').value, nota:$('nfN').value.trim(), em:A.nowIso(), por:S.uid||'', porNome:S.names[S.uid]||''};
+            A.closeModal(); save(T, {feito:feito, naoFeitas:(E.plano.naoFeitas||[]).concat([reg])}); A.toast(ofDe(j)+' registada como não feita e devolvida à lista.') } }) };
+      var nfMenu=function(i){ var n=(E.plano.naoFeitas||[])[i]; if(!n) return;
+        A.showModal('<h2>'+esc(n.of)+' · não feita</h2><p class="muted" style="margin:0">'+esc([turnoNome(n.turno), (n.pessoas||[]).join(', ')||(n.n+' pessoa'+(n.n>1?'s':'')), n.qtd?fmt(n.qtd,0)+' uds':'', n.cliente].filter(Boolean).join(' · '))+'</p>'+
+          '<p><b>Motivo:</b> '+esc(n.motivo||'–')+(n.nota?'<br><b>Nota:</b> '+esc(n.nota):'')+'</p><p class="small muted">Registado'+(n.porNome?' por '+esc(n.porNome):'')+' em '+esc(fdate((n.em||'').slice(0,10)))+' '+esc((n.em||'').slice(11,16))+'. Anule só se foi um engano: a OF não volta à equipa.</p>'+
+          '<div class="foot"><button class="btn" id="nfX">Fechar</button><button class="btn" id="nfDel">Anular registo</button></div>', function(){
+          $('nfX').onclick=A.closeModal;
+          $('nfDel').onclick=function(){ if(this.dataset.ok!=='1'){ this.dataset.ok='1'; this.textContent='Confirmar'; return } var L=(E.plano.naoFeitas||[]).slice(); L.splice(i,1); A.closeModal(); save(turnosDe(E.plano), {naoFeitas:L}) } }) };
+      r.querySelectorAll('[data-nf]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); nfMenu(+b.dataset.nf) } });
       /* clique num bloco de uma equipa: finalizar, dividir, juntar ou devolver à lista */
       var ofMenu=function(j){ var f=E.FIN[j.k], sp=(E.X.split||{})[j.base]||[];
         A.showModal('<h2>'+esc(ofDe(j))+(j.base?' <span class="pill info">parte</span>':'')+'</h2><p class="muted" style="margin:0">'+esc([j.r.cliente,'MM '+j.r.mm,j.r.qtd!=null?fmt(j.r.qtd,0)+' uds'+(j.base?' de '+fmt(j.tot,0):''):'',fdate(j.r.data)].filter(Boolean).join(' · '))+'</p>'+
@@ -596,7 +628,7 @@ A.register('cargas',{
           '<div class="foot"><button class="btn" id="omX">Cancelar</button>'+
           (temFicha(j.r.mm)? '<button class="btn ghost" id="omPdf">Ficha PDF</button>' : '<button class="btn ghost" id="omNf">Criar ficha PDF</button>')+
           (f? '<button class="btn primary" id="omR">Reabrir</button>' :
-            (j.base&&sp.length>1?'<button class="btn ghost" id="omJ">Juntar partes</button>':'')+(j.r.qtd>1?'<button class="btn" id="omD">Dividir</button>':'')+'<button class="btn" id="omV">Devolver à lista</button><button class="btn primary" id="omF">Finalizar OF</button>')+'</div>',
+            (j.base&&sp.length>1?'<button class="btn ghost" id="omJ">Juntar partes</button>':'')+(j.r.qtd>1?'<button class="btn" id="omD">Dividir</button>':'')+(ondeEsta(j.k)?'<button class="btn" id="omN" title="Estava planeada a esta equipa e não se fez: volta à lista, mas fica registada contra a equipa">Não foi feita</button>':'')+'<button class="btn" id="omV">Devolver à lista</button><button class="btn primary" id="omF">Finalizar OF</button>')+'</div>',
           function(){
             $('omX').onclick=A.closeModal;
             var setFin=function(on){ var fin=Object.assign({},E.X.fin||{}); if(on) fin[j.k]={em:A.nowIso(),por:S.uid||'',dia:E.data}; else delete fin[j.k]; saveX({fin:fin}); A.closeModal(); localRender(E.plano) };
@@ -609,6 +641,7 @@ A.register('cargas',{
             if($('omPdf')) $('omPdf').onclick=function(){ A.closeModal(); verFicha(j.r.mm) };
             if($('omNf')) $('omNf').onclick=function(){ fichaForm(j) };
             if($('omV')) $('omV').onclick=function(){ var T=turnosDe(E.plano); devolver(T,j.k); A.closeModal(); save(T) };
+            if($('omN')) $('omN').onclick=function(){ naoFeitaForm(j) };
             if($('omD')) $('omD').onclick=function(){ dividirForm(j,Math.round(j.r.qtd/2),'A quantidade escolhida fica onde está; o resto fica por atribuir.',false,function(q){ var T=turnosDe(E.plano); partir(j,q,T); save(T) }) };
             if($('omJ')) $('omJ').onclick=function(){
               if(sp.some(function(p){ return E.FIN[j.base+'~'+p.id] })){ A.toast('Há partes finalizadas: não se podem juntar.'); return }

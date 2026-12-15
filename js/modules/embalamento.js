@@ -150,14 +150,15 @@ function jobs(mapa, data, ate, split, extra){
       return {k:'cli_'+A.idKey(grupoQtd(r)||r.cliente||''), r:r, s:{udsH:r.ps}, desc:r.descricao, cort:null, pal:r.paletes, ps:r.ps, h1:r.ps, h2:r.ps*2, t1:ta, t2:ta!=null? ta/2 : null, est2:false, est:r.est, fonte:'soma das OF do cliente', warn:r.warn||[], agr:true} }
     var s=SP[String(r.mm)], cId=(s&&s.cortante)||r.cortante, c=cId? CT[String(cId)] : null, up=unPal(s);
     var pal=r.paletes || (r.qtd&&up? Math.ceil(r.qtd/up) : null);
-    var fonte='spec', ps=s&&s.udsH;
+    /* uptime da spec abaixo de 10 uds/h: quase sempre um valor de teste (ex.: 1) que dava centenas de horas; não se usa */
+    var fonte='spec', ps=s&&s.udsH>=10? s.udsH : null, psMau=s&&s.udsH>0&&s.udsH<10? s.udsH : null;
     if(!ps){ fonte='cortante'; ps=c&&c.udsHPs }
     if(!ps){ fonte='média geral'; ps=MED }
     /* tempo = quantidade ÷ (uds/h por pessoa × pessoas). As medições "com 1 / 2 pessoas" do cortante ficam só como informação:
        com poucos registos chegavam a ser 4× a velocidade por pessoa e davam tempos curtos demais (sugestão Mónica, 02/12/2026) */
     var h1=ps||null, h2=ps? ps*2 : null;
     var t1=r.qtd&&h1? r.qtd/h1*60 : null, t2=r.qtd&&h2? r.qtd/h2*60 : null, est2=false;
-    var warn=[]; if(!temSpec(s)) warn.push('MM sem specs'); if(fonte==='média geral') warn.push('velocidade estimada (média geral)'); if(!r.qtd) warn.push('sem quantidade');
+    var warn=[]; if(!temSpec(s)) warn.push('MM sem specs'); if(psMau) warn.push('uptime da spec ('+psMau+' uds/h) ignorado: corrija nas specs'); if(fonte==='média geral') warn.push('velocidade estimada (média geral)'); if(!r.qtd) warn.push('sem quantidade');
     return {k:A.idKey((r.of||'')+'_'+r.mm+'_'+r._i), r:r, s:s, desc:r.descricao||(s&&s.descricao)||'', cort:cId, pal:pal, ps:ps, h1:h1, h2:h2, t1:t1, t2:t2, est2:est2, est:fonte==='média geral', fonte:fonte, warn:warn};
   }
 }
@@ -395,6 +396,32 @@ function cumprimento(js, turnos, byK, cap){
     '<div class="eb-leg small"><span><i style="background:var(--st-good)"></i>Dentro do turno · '+ok+(fin?' ('+fin+' finalizada'+(fin>1?'s':'')+')':'')+'</span><span><i style="background:var(--st-crit)"></i>Passam do turno · '+late+'</span><span><i style="background:var(--st-warn)"></i>Por atribuir · '+livre+'</span>'+
       '<span class="muted">Verde ≥ 95% · amarelo ≥ 80% · vermelho abaixo</span></div></div>';
 }
+/* medidor principal (pedido do João, 15/12/2026): cumprimento de todo o mapa de entregas. Cada entrega conta 1 e vale a parte feita
+   (finalizada = 100%; verificada = quantidade feita ÷ quantidade). Por dia de entrega: o que estava para esse dia e para trás.
+   Também OF atribuídas a equipas (em qualquer dia do plano) e por atribuir. */
+function cumprimentoMapa(mapa, X, hoje){
+  if(!mapa) return ''; var L=mapa.linhas.map(function(r){ return r.data }).filter(Boolean).sort(); if(!L.length) return '';
+  var todos=jobs(mapa, L[0], L[L.length-1], X.split, X.qtdCli), fin=X.fin||{}, feito={}, atrib={};
+  A.list('emb_planos').forEach(function(p){ if(p.mapa!==mapa.id || !p.turnos) return;
+    TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ atrib[k]=1 }) }) });
+    Object.keys(p.feito||{}).forEach(function(k){ var q=(p.feito[k]||{}).q||0; if(q>(feito[k]||0)) feito[k]=q }) });
+  var parte=function(j){ if(fin[j.k]) return 1; var q=j.r.qtd||0; return q? Math.min(1,(feito[j.k]||0)/q) : 0 };
+  var nA=0, nL=0, nF=0, tot=0, dias={};
+  todos.forEach(function(j){ var p=parte(j); tot+=p; if(p>=1) nF++; else if(atrib[j.k]) nA++; else nL++;
+    var d=j.r.data||L[0], o=dias[d]=dias[d]||{n:0,f:0}; o.n++; o.f+=p });
+  var pct=todos.length? tot/todos.length*100 : 0, cor=function(v){ return v>=95?'var(--st-good)':v>=80?'var(--st-warn)':'var(--st-crit)' };
+  /* acumulado até cada dia: o que tinha de estar pronto até esse dia */
+  var ds=Object.keys(dias).sort(), acN=0, acF=0, ac={}; ds.forEach(function(d){ acN+=dias[d].n; acF+=dias[d].f; ac[d]=acN? acF/acN*100 : 0 });
+  var dHoje=ds.filter(function(d){ return d<=hoje }).pop(), pHoje=dHoje? ac[dHoje] : null;
+  var seg=function(n,c,l){ return n? '<span style="width:'+(n/todos.length*100)+'%;background:'+c+'" title="'+esc(n+' '+l)+'"></span>' : '' };
+  return '<div class="panel eb-cump eb-mapa" style="margin-bottom:14px"><div class="eb-cump-h"><h2>Cumprimento do mapa de entregas</h2><b style="color:'+cor(pct)+'">'+fmt(pct,0)+'%</b>'+
+      '<span class="small muted">'+esc(mapa.nome||'')+' · '+todos.length+' entregas de '+esc(fdate(L[0]))+' a '+esc(fdate(L[L.length-1]))+'</span>'+
+      (pHoje!=null? '<span class="small">Até hoje ('+esc(fdate(dHoje))+'): <b style="font-size:16px;color:'+cor(pHoje)+'">'+fmt(pHoje,0)+'%</b></span>' : '')+'</div>'+
+    '<div class="eb-bar">'+seg(nF,'var(--st-good)','concluídas')+seg(nA,'var(--info)','atribuídas a equipas')+seg(nL,'var(--st-warn)','por atribuir')+'</div>'+
+    '<div class="eb-leg small"><span><i style="background:var(--st-good)"></i>Concluídas · '+nF+'</span><span><i style="background:var(--info)"></i>Atribuídas a equipas · '+nA+'</span><span><i style="background:var(--st-warn)"></i>Por atribuir · '+nL+'</span>'+
+      '<span class="muted">Cada entrega vale a parte feita (verificada ou finalizada)</span></div>'+
+    '<div class="eb-dias">'+ds.map(function(d){ var v=ac[d]; return '<div class="eb-dia'+(d===dHoje?' hoje':'')+'" title="Entregas até '+esc(fdate(d))+': '+fmt(v,0)+'% concluído"><span class="muted">até '+esc(fdate(d).slice(0,5))+'</span><b style="color:'+cor(v)+'">'+fmt(v,0)+'%</b><i><span style="width:'+Math.min(100,v)+'%;background:'+cor(v)+'"></span></i></div>' }).join('')+'</div></div>';
+}
 /* pessoas disponíveis num turno: as escolhidas para este dia, ou as do turno nos Dados mestre */
 function genteMestre(x){ return A.operadores('Embalamento').filter(function(o){ return (o.turno||'').replace('h','')===x[2].replace('–','-').replace('h','') }).map(function(o){ return o.nome }) }
 function genteDe(plano, x){ var g=plano.gente&&plano.gente[x[0]]; return Array.isArray(g)? g : genteMestre(x) }
@@ -460,7 +487,7 @@ A.register('cargas',{
         A.kpis([{v:js.length,l:multi?'Entregas do período':'Entregas do dia',s:multi?fdate(data)+' a '+fdate(ate):''},{v:totPal?fmt(totPal,0):'–',l:'Paletes a preparar'},{v:hm(tot1),l:'Trabalho total (1 pessoa)',s:'≈ '+fmt(tot1/cap,1)+' turnos de 1 pessoa'},
           {v:pessoas,l:'Pessoas nas equipas',cls:pessoas>disp?'warn':'',s:disp+' disponíveis hoje'},{v:livres.length,l:'Por atribuir',cls:livres.length?'warn':''},
           {v:semSp.length,l:'MM sem specs',cls:semSp.length?'warn':'',s:semSp.length?'<a href="#" id="ebMiss">preencher agora</a>':(nEst?nEst+' com velocidade estimada':'')}])+
-        cumprimento(js,turnos,byK,cap)+'<div class="eb-lay">'+
+        cumprimentoMapa(mapa,X,A.today())+cumprimento(js,turnos,byK,cap)+'<div class="eb-lay">'+
         '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Equipas por turno</h2>'+(plano.validado?'<span class="small muted">Plano impresso e validado por <b>'+esc(plano.validado.por)+'</b> em '+esc(String(plano.validado.em).slice(0,16).replace('T',' '))+'</span>':'')+'<div class="acts"><button class="btn sm" id="ebPrint" title="Folha para as equipas: OF por turno e equipa, pela ordem do plano">Imprimir plano</button><button class="btn sm primary" id="ebSug">Sugerir distribuição</button><button class="btn sm ghost" id="ebClr">Limpar entregas</button><button class="btn sm ghost" id="ebClrAll">Limpar tudo</button></div></div>'+
           '<div class="eb-pal"><span class="small muted">Arraste para um turno (nova equipa) ou para uma equipa (muda o n.º de pessoas):</span>'+[1,2,4].map(function(n){ return '<span class="eb-chip" draggable="true" data-chip="'+n+'">'+n+' '+(n>1?'pessoas':'pessoa')+'</span>' }).join('')+
           '<span class="eb-chip" draggable="true" data-chip="'+(S._ebN||3)+'" id="ebChipN"><input id="ebN" type="number" min="1" max="30" value="'+(S._ebN||3)+'" aria-label="Número de pessoas"> pessoas</span>'+

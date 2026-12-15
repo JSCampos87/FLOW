@@ -15,7 +15,7 @@
 (function(){
 var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, C='var(--c-ind)';
 var MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-var DEF={horasMin:16, tolFII:0.5, penFIIpp:5, penFIImax:30, penFIIsem:5, penFIQ:30, exposicao:true, pesoHoras:50, maxExp:5, volBonus:25, volMin:50, volMax:125, excluir:['Vitor Moreira'],
+var DEF={horasMin:16, tolFII:0.5, penFIIpp:5, penFIImax:30, penFIIsem:5, penFIQ:30, autoDetFII:50, exposicao:true, pesoHoras:50, maxExp:5, volBonus:25, volMin:50, volMax:125, excluir:['Vitor Moreira'],
   niveis:[{nome:'Raro', min:0}, {nome:'Super-raro', min:80}, {nome:'Épico', min:95}, {nome:'Mítico', min:105}, {nome:'Lendário', min:115}]};
 var P={ano:null, tipo:'ano', mes:null, sem:null};
 var A_CARREGAR=null;
@@ -32,7 +32,7 @@ function fora(op, c){ var r=A.opRec(op), n=A.norm? A.norm(op) : String(op).toLow
   return (c.excluir||[]).some(function(x){ var k=A.opNome(x); return k===op || (A.norm? A.norm(k)===n : String(k).toLowerCase()===n) }) }
 
 function cfg(){ var c=A.cfg('perfOp')||{}, o=Object.assign({}, DEF);
-  ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ','pesoHoras','maxExp','volBonus','volMin','volMax'].forEach(function(k){ if(c[k]!=null && c[k]!=='' && isFinite(+c[k])) o[k]=+c[k] });
+  ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ','autoDetFII','pesoHoras','maxExp','volBonus','volMin','volMax'].forEach(function(k){ if(c[k]!=null && c[k]!=='' && isFinite(+c[k])) o[k]=+c[k] });
   if(c.exposicao!=null) o.exposicao=c.exposicao===true || c.exposicao==='sim';
   o.excluir=Array.isArray(c.excluir)? c.excluir : DEF.excluir.slice();
   o.niveis=(Array.isArray(c.niveis) && c.niveis.length? c.niveis : DEF.niveis).filter(function(n){ return n && n.nome }).slice().sort(function(a,b){ return a.min-b.min });
@@ -93,13 +93,18 @@ function resolver(ctx){ if(ctx._res) return ctx._res; var up=ctx.up||{}, cand=[]
       if(w.length>=2) cand.forEach(function(c){ if(c.w[0]===w[0] && w.every(function(p){ return c.w.indexOf(p)>=0 })) ops[c.op]=1 });
       var k=Object.keys(ops); if(k.length===1) r=k[0] }
     return memo[x]=r } }
+/* FII em que quem cometeu o erro foi quem o detetou: «Detetado pelo próprio operador» = Sim, ou «Detetado por › Operador» é ele */
+function proprio(i, op, ctx){ if(!i || i.tipo!=='FII') return false; if(/^s/i.test(String(i.autoDetecao||''))) return true; if(!i.opDetetou) return false; var res=ctx? resolver(ctx) : A.opNome; return res(String(i.opDetetou).trim())===op }
 function opsDe(i, ctx){ var v={}, res=ctx? resolver(ctx) : A.opNome; String(i.opOrigem||'').split(/[,;]/).forEach(function(x){ x=x.trim(); if(x){ var n=res(x); if(n) v[n]=1 } }); return Object.keys(v) }
 
 fator({id:'qualidade', nome:'Qualidade (FII / FIQ)', base:1,
   vazio:function(){ return {v:1, pen:0, L:[]} },
   calc:function(ctx){ var o={};
     ctx.inc.forEach(function(i){ if(i.tipo==='FII' && (i.contaInd==='nao' || i.contaInd===false)) return;
-      var p=penInc(i, ctx.c); opsDe(i, ctx).forEach(function(op){ var x=o[op]=o[op]||{pen:0, L:[]}; x.pen+=p.pen; x.L.push({i:i, pen:p.pen, r:p.r, motivo:p.motivo}) }) });
+      var p=penInc(i, ctx.c); opsDe(i, ctx).forEach(function(op){ var x=o[op]=o[op]||{pen:0, L:[]}, pen=p.pen, mot=p.motivo;
+        /* FII detetada e assinalada pelo próprio operador: conta só autoDetFII % (pedido do João, 15/12/2026) */
+        if(pen && proprio(i, op, ctx)){ var f=Math.max(0, Math.min(100, ctx.c.autoDetFII))/100; pen=pen*f; mot+=' · detetada pelo próprio (conta '+fmt(f*100,0)+'%)' }
+        x.pen+=pen; x.L.push({i:i, pen:pen, r:p.r, motivo:mot}) }) });
     /* ponderação pela exposição: quem tirou muito mais folhas / horas do que o operador típico do período tem mais ocasiões de errar,
        por isso cada penalização vale menos (÷ E). Ver exposicao() */
     Object.keys(o).forEach(function(k){ var x=o[k]; x.E=(ctx.exp && ctx.exp[k])||1; x.penEf=x.pen/x.E; x.v=Math.max(0, 1-x.penEf/100) });
@@ -247,7 +252,7 @@ function perfHtml(){
     (R.semUp.length? '<p class="small muted" style="margin-top:10px">Com FII / FIQ mas sem horas suficientes no período: '+R.semUp.map(function(o){ return '<a href="'+linkOp(o)+'">'+esc(o)+'</a>' }).join(', ')+'.</p>' : '');
 }
 function perfBind(r){ bindFiltros(); A.bindRows(r, function(id){ location.hash=linkOp(id) }); if($('pfCfg')) $('pfCfg').onclick=cfgForm }
-function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin, tolFII:c.tolFII, penFIIpp:c.penFIIpp, penFIImax:c.penFIImax, penFIIsem:c.penFIIsem, penFIQ:c.penFIQ, exposicao:c.exposicao?'sim':'nao', pesoHoras:c.pesoHoras, maxExp:c.maxExp, volBonus:c.volBonus, volMin:c.volMin, volMax:c.volMax, excluir:c.excluir.join(', ')};
+function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin, tolFII:c.tolFII, penFIIpp:c.penFIIpp, penFIImax:c.penFIImax, penFIIsem:c.penFIIsem, penFIQ:c.penFIQ, autoDetFII:c.autoDetFII, exposicao:c.exposicao?'sim':'nao', pesoHoras:c.pesoHoras, maxExp:c.maxExp, volBonus:c.volBonus, volMin:c.volMin, volMax:c.volMax, excluir:c.excluir.join(', ')};
   c.niveis.slice(0,5).forEach(function(n, i){ v['n'+i]=n.nome; v['m'+i]=n.min });
   var F=[{t:'sep', l:'Qualidade'},
     {k:'tolFII', l:'Tolerância de rejeição da FII (%)', t:'number', help:'Até esta % (rejeitada ÷ encomenda) a FII não penaliza'},
@@ -255,6 +260,7 @@ function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin
     {k:'penFIImax', l:'FII: penalização máxima por FII (%)', t:'number'},
     {k:'penFIIsem', l:'FII sem quantidades: penalização (%)', t:'number'},
     {k:'penFIQ', l:'FIQ: penalização por reclamação (%)', t:'number'},
+    {k:'autoDetFII', l:'FII detetada pelo próprio operador: penalização que conta (%)', t:'number', help:'Quem comete o defeito, deteta e assinala não deixa seguir NOK para o cliente. Ex.: 50 → conta metade. 100 = sem desconto'},
     {t:'sep', l:'Exposição (ponderar as penalizações pelo volume de trabalho)'},
     {k:'exposicao', l:'Ponderar pela exposição', t:'select', o:[['sim','Sim'],['nao','Não']], help:'Quem tira mais folhas e passa mais horas em tiragem tem mais ocasiões de errar: cada penalização é dividida pela exposição'},
     {k:'pesoHoras', l:'Peso das horas em tiragem (%)', t:'number', help:'O resto é o peso das folhas tiradas. Referência: a mediana dos operadores avaliados no período'},
@@ -271,7 +277,7 @@ function cfgForm(){ var c=cfg(), raw=A.cfg('perfOp')||{}, v={horasMin:c.horasMin
   A.openForm({title:'Critérios da performance', intro:'Valem para todos os operadores e para o portal. Ficam no registo de alterações.', values:v, fields:F,
     submit:function(x){ var N=[]; for(var i=0;i<5;i++){ var n=String(x['n'+i]||'').trim(); if(n) N.push({nome:n, min:+x['m'+i]||0}) }
       if(!N.length) N=DEF.niveis; N.sort(function(a,b){ return a.min-b.min }); N[0].min=0;
-      var o={niveis:N, exposicao:x.exposicao!=='nao', excluir:String(x.excluir||'').split(/[,;\n]/).map(function(s){ return s.trim() }).filter(Boolean)}; ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ','pesoHoras','maxExp','volBonus','volMin','volMax'].forEach(function(k){ var n=A.num(x[k]); o[k]=n==null? DEF[k] : n });
+      var o={niveis:N, exposicao:x.exposicao!=='nao', excluir:String(x.excluir||'').split(/[,;\n]/).map(function(s){ return s.trim() }).filter(Boolean)}; ['horasMin','tolFII','penFIIpp','penFIImax','penFIIsem','penFIQ','autoDetFII','pesoHoras','maxExp','volBonus','volMin','volMax'].forEach(function(k){ var n=A.num(x[k]); o[k]=n==null? DEF[k] : n });
       return A.put('config','perfOp', Object.assign({}, A.clean(raw), o)) }}) }
 A.register('kpi-perf', {html:perfHtml, bind:perfBind});
 

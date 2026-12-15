@@ -30,6 +30,9 @@ function resolvedor(P){ var cand=[], memo={};
     else if(!P[n]){ var w=palavras(x), ops={}; if(w.length>=2) cand.forEach(function(c){ if(c.w[0]===w[0] && w.every(function(p){ return c.w.indexOf(p)>=0 })) ops[c.op]=1 });
       var k=Object.keys(ops); if(k.length===1) r=k[0] }
     return memo[x]=r } }
+/* FII detetada pelo próprio operador: os não conformes contam só autoDetFII % para ele (Critérios da performance; pedido do João, 15/12/2026) */
+function fatorProprio(){ var v=(A.cfg('perfOp')||{}).autoDetFII; v=v==null? 50 : +v; return isFinite(v)? Math.max(0, Math.min(100, v))/100 : 0.5 }
+function proprio(i, op, res){ if(!i || i.tipo!=='FII') return false; if(/^s/i.test(String(i.autoDetecao||''))) return true; return !!i.opDetetou && res(String(i.opDetetou).trim())===op }
 function opsDe(i, res){ var v={}; String(i.opOrigem||'').split(/[,;\/]/).forEach(function(x){ x=x.trim(); if(x){ var n=res(x); if(n) v[n]=1 } }); return Object.keys(v) }
 /* F = factos do ano, o = período, L = OEE.incidentes(o). Devolve {ops:[…], maqs:[{id, ops}], semTir:[…], nInc} */
 function calcular(F, o, L){
@@ -40,8 +43,9 @@ function calcular(F, o, L){
   var res=resolvedor(P), semTir={};
   (L||[]).forEach(function(y){ opsDe(y.i, res).forEach(function(op){ var x=P[op];
     if(!x){ (semTir[op]=semTir[op]||{op:op, n:0}).n++; return }
-    x.n++; x.L.push(y); if(y.r.q==null) x.sem++; else x.nc+=y.r.q;
-    if(y.maq){ var m=x.maq[y.maq]=x.maq[y.maq]||{q:0, ht:0, nc:0, n:0, sem:0}; m.n++; if(y.r.q==null) m.sem++; else m.nc+=y.r.q } }) });
+    var fp=proprio(y.i, op, res)? fatorProprio() : 1, nc=y.r.q==null? null : y.r.q*fp; if(fp<1) x.proprias=(x.proprias||0)+1;
+    x.n++; x.L.push(y); if(nc==null) x.sem++; else x.nc+=nc;
+    if(y.maq){ var m=x.maq[y.maq]=x.maq[y.maq]||{q:0, ht:0, nc:0, n:0, sem:0}; m.n++; if(nc==null) m.sem++; else m.nc+=nc } }) });
   var taxa=function(q, nc){ return q>0? Math.max(0, 1-nc/q) : null };
   var ops=Object.keys(P).map(function(k){ var x=P[k]; x.taxa=taxa(x.q, x.nc);
     x.principal=Object.keys(x.maq).sort(function(a,b){ return x.maq[b].q-x.maq[a].q })[0]||''; return x });

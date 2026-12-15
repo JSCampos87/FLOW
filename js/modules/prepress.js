@@ -47,7 +47,11 @@ function analisa(s){
   var tintas=soma(comp.filter(function(c){ return /^2\d{9}$/.test(c.mm) && opsImp[c.op] && !/^(vz|verniz)\b|verniz|cola|biocida|aditivo/i.test(c.d) }));
   var ex=(s.ex||[]).map(function(e){ return {mm:e.mm, d:e.d, n:nSap(e.n)} });
   if(!ex.length && s.material) ex=[{mm:s.material, d:s.descricao, n:null}];
-  if(ex.length===1 && !ex[0].n){ var n=exCortante(ex[0].mm); if(n){ ex[0].n=n; ex[0].cort=true } }
+  /* SAP sem exemplares (ordem coletiva: cada modelo é uma OF à parte): exemplares desta OF = quantidade da OF ÷ folhas de impressão
+     (ex.: 9 600 uds ÷ 800 FL = 12). O cortante dá o total da folha; se for maior, o resto são outros modelos (pedido do João, 15/12/2026). */
+  if(ex.length===1 && !ex[0].n){ var fl=imp[0]&&imp[0].um==='FL'? nSap(imp[0].qtd) : 0, qq=s.um==='UN'? nSap(s.qtd) : 0, nc=fl&&qq? qq/fl : 0;
+    if(nc>=1 && Math.abs(nc-Math.round(nc))<0.05){ ex[0].n=Math.round(nc); ex[0].calc=true }
+    var ct=exCortante(ex[0].mm); if(ct){ if(!ex[0].n){ ex[0].n=ct; ex[0].cort=true } else if(ct>ex[0].n) ex[0].ct=ct } }
   var h=JSON.stringify([chapas.map(function(c){ return c.mm+':'+c.q }), cart.map(function(c){ return c.mm }).sort(), tintas.map(function(c){ return c.mm }).sort(), verniz.map(function(c){ return c.mm }).sort(), ex.map(function(e){ return e.mm+':'+(e.n||'') })]);
   return {maq:imp[0]? imp[0].posto : '', imp:imp, folhas:imp[0]? imp[0].qtd+' '+imp[0].um : '', ini:imp[0]? imp[0].ini : (s.inicio||''), chapas:chapas, cart:cart, tintas:tintas, verniz:verniz, ex:ex,
     combinada:ex.length>1, h:h}
@@ -127,7 +131,7 @@ function fichaMM(mm, of){ var s=specMM(mm); if(!s) return '<small class="pp-fic 
   return '<small class="pp-fic">'+L.join('')+'</small>'+(x.length? '<span class="pp-exc">'+x.map(function(t){ return '<b>⚠ '+esc(t)+'</b>' }).join('')+'</span>' : '') }
 
 /* ---------- vista ---------- */
-function pillsEx(a, of){ return a.ex.map(function(e){ return '<span class="pp-sku"><b class="num">'+(e.n? fN(e.n)+'×' : '?×')+'</b> '+esc(e.d||e.mm)+' <small class="mono muted">'+esc(e.mm)+(e.cort?' · exemplares do cortante':(e.n?'':' · exemplares não indicados na SAP'))+'</small>'+fichaMM(e.mm, of)+'</span>' }).join('') }
+function pillsEx(a, of){ return a.ex.map(function(e){ return '<span class="pp-sku"><b class="num">'+(e.n? fN(e.n)+'×' : '?×')+'</b> '+esc(e.d||e.mm)+' <small class="mono muted">'+esc(e.mm)+(e.cort?' · exemplares do cortante':e.calc?' · calculado: quantidade ÷ folhas':(e.n?'':' · exemplares não indicados na SAP'))+'</small>'+fichaMM(e.mm, of)+'</span>' }).join('') }
 function linhaMat(c, fmt){ return '<div class="pp-mat"><span>'+esc(c.d)+'</span>'+(fmt&&formato(c.d)? ' <span class="pill mute">'+esc(formato(c.d))+'</span>' : '')+' <b class="num">'+fN(c.q)+' '+esc(c.um)+'</b></div>' }
 /* tintas: cor, nome sem códigos (FEP25:, 91808932, JP02) e kg alinhados à direita */
 var INK=[[/cyan|ciano/i,'c'],[/magent/i,'m'],[/yellow|amarel/i,'y'],[/black|preto|negro/i,'k'],[/orange|laranja/i,'or'],[/green|verde/i,'gr'],[/violet|violeta|roxo/i,'vi'],[/\bred\b|vermelh|rubine|warm red/i,'rd'],[/\bblue\b|azul|reflex/i,'bl'],[/white|branco/i,'wh']];
@@ -155,13 +159,21 @@ function detalhe(of, s){
         '<table class="t pp-comp"><thead><tr><th>Item</th><th>Material</th><th>Descrição</th><th class="n">Quantidade</th><th>UM</th><th>Depósito</th></tr></thead><tbody>'+
         grupos[op].map(function(c){ return '<tr'+(/^SAI/i.test(c.mm)? ' class="muted"' : '')+'><td class="mono">'+esc(c.it)+'</td><td class="mono">'+esc(c.mm)+'</td><td>'+esc(c.d)+'</td><td class="n num">'+esc(c.qtd)+'</td><td>'+esc(c.um)+'</td><td class="mono">'+esc(c.dep||'')+'</td></tr>' }).join('')+'</tbody></table>' }).join('')+
     '<div class="acts"><button class="btn sm ghost" data-reler="'+esc(of)+'">Ler esta OF de novo da SAP</button></div></div>' }
+/* outras OF do plano impressas na mesma folha (ordem coletiva): mesma máquina, mesmas folhas e mesmo início de impressão */
+function mesmaFolha(of, a, P){ if(!a || !a.maq || !a.folhas || a.ex.length!==1) return [];
+  return (P.ofs||[]).filter(function(o){ if(o===of) return false; var s=sap(o); if(!s||s.erro) return false; var b=analisa(s); return b.maq===a.maq && b.folhas===a.folhas && b.ini===a.ini && b.ex.length===1 })
+    .map(function(o){ return {of:o, e:analisa(sap(o)).ex[0]} }) }
+function propFolha(of, a, P){ var e=a&&a.ex.length===1? a.ex[0] : null; if(!e) return ''; var ir=mesmaFolha(of, a, P); if(!ir.length && !e.ct) return '';
+  var tot=ir.reduce(function(t,x){ return t+(x.e.n||0) }, e.n||0);
+  return '<div class="pp-prop small"><b>Mesma folha'+(e.ct? ' · cortante de '+fN(e.ct)+' exp.' : '')+':</b> '+[{of:of,e:e}].concat(ir).map(function(x){ return fN(x.e.n||0)+'× '+esc(x.e.d||x.e.mm)+' <span class="mono muted">(OF '+esc(x.of)+')</span>' }).join(' + ')+
+    (e.ct && tot<e.ct? ' <span class="pill warn">faltam '+fN(e.ct-tot)+' exp. de outra OF fora deste plano</span>' : '')+(e.ct && tot>e.ct? ' <span class="pill bad">soma '+fN(tot)+' > cortante</span>' : '')+'</div>' }
 function linha(of, i, P){
   var s=sap(of), e=estado(of), d=ofDoc(of), a=s&&!s.erro? analisa(s) : null, aberto=!!E.abre[of];
   var pode=!!a, chk=d&&d.prep;
   var r='<tr class="pp-r'+(e.k==='ok'?' feito':'')+'" data-of="'+esc(of)+'">'+
     '<td class="pp-ck"><label class="pp-lbl"><input type="checkbox" data-ck="'+esc(of)+'"'+(chk?' checked':'')+(pode?'':' disabled')+'><span>Já preparado</span></label>'+(chk? '<small class="muted">'+esc(d.prep.por||'')+' · '+esc(A.fdate((d.prep.em||'').slice(0,10)))+'</small>' : '')+'</td>'+
     '<td><b class="mono">'+esc(of)+'</b><br><small class="muted">#'+(i+1)+(a&&a.ini? ' · '+esc(a.ini) : '')+'</small></td>'+
-    '<td>'+(a? pillsEx(a, of)+(a.combinada? '<span class="pill info">Folha combinada · '+a.ex.length+' SKU</span>' : '') : (s&&s.erro? '<span class="pill bad">'+esc(s.erro)+'</span>' : '<span class="muted">'+esc(P.maq&&P.maq[of]? P.maq[of]+' · ' : '')+'à espera da SAP</span>'))+'</td>'+
+    '<td>'+(a? pillsEx(a, of)+propFolha(of, a, P)+(a.combinada? '<span class="pill info">Folha combinada · '+a.ex.length+' SKU</span>' : '') : (s&&s.erro? '<span class="pill bad">'+esc(s.erro)+'</span>' : '<span class="muted">'+esc(P.maq&&P.maq[of]? P.maq[of]+' · ' : '')+'à espera da SAP</span>'))+'</td>'+
     '<td class="num">'+(a? esc(a.folhas) : '')+'</td>'+
     '<td>'+(a? celMat(a.cart, true) : '')+'</td>'+
     '<td>'+(a? celMat(a.chapas, true) : '')+'</td>'+

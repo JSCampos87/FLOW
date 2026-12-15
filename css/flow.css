@@ -125,6 +125,7 @@ table.t{border-collapse:collapse;width:100%;font-size:14px}
 .fld input,.fld select,.fld textarea{border:1px solid var(--line);background:var(--surface-2);border-radius:8px;padding:9px 10px;font-weight:400;font-size:15px;width:100%;min-width:0}
 .fld input:focus,.fld select:focus,.fld textarea:focus{background:#fff;border-color:var(--brand);outline:none}
 .fld small{font-weight:400;color:var(--muted);font-size:12px}
+.op-num{display:block;font:500 12px var(--f-mono);color:var(--brand);margin-top:2px}
 .fld.check{display:flex;align-items:center;gap:8px;font-weight:600;padding-top:20px}
 .fld.check input{width:18px;height:18px}
 .sep{grid-column:1/-1;font:600 13px var(--f-body);letter-spacing:.01em;color:var(--muted);border-top:1px solid var(--line);padding-top:10px;margin-top:2px}
@@ -896,8 +897,13 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 .es-p.v,.es-p.v:hover{background:var(--st-good);color:var(--surface);font-weight:600}
 p .es-p{display:inline-flex}
 .es-p button{border:0;background:none;color:inherit;opacity:.5;cursor:pointer;padding:0 2px;font-size:14px}.es-p button:hover{opacity:1}
-.es-in{width:100%;border:1px dashed var(--line);background:transparent;padding:2px 5px;font-size:12px;border-radius:4px}
+.es-in{width:100%;border:1px dashed transparent;background:transparent;padding:2px 5px;font-size:12px;border-radius:4px;cursor:text}
+.es-in::placeholder{color:transparent}
+/* "+ nome ou ?" só aparece ao passar o rato ou ao tocar na célula (sugestão Valério Pinto, 15/12/2026) */
+.es-t td:hover .es-in{border-color:var(--line)}
+.es-t td:hover .es-in::placeholder,.es-in:focus::placeholder{color:var(--faint)}
 .es-in:focus{border-style:solid;border-color:var(--c-gp);outline:0}
+.es-ac small{margin-left:6px;font:500 11px var(--f-mono);color:var(--muted)}
 .es-obs{width:100%;font-size:12px;resize:vertical}
 .warn-t{color:var(--st-warn)}
 @media (max-width:700px){.es-piq input{width:140px}}

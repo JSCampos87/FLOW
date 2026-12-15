@@ -178,7 +178,7 @@ function autoc(inp, juntar){ var box=null, L=[], ativo=-1;
   var escolher=function(i){ var v=inp.value; if(i===L.length) inp.value='? '+(v.replace(/^\s*\?\s*/,'')); else inp.value=L[i]; fechar(); juntar() };
   var desenhar=function(){ var v=inp.value.trim(); L=eFalta(v)? [] : procura(v); if(!v){ fechar(); return }
     if(!box){ box=document.createElement('div'); box.className='es-ac'; box.setAttribute('role','listbox'); inp.parentNode.appendChild(box) }
-    box.innerHTML=L.map(function(n, i){ return '<div role="option" data-i="'+i+'"'+(i===ativo?' class="on"':'')+'>'+esc(n)+'</div>' }).join('')+
+    box.innerHTML=L.map(function(n, i){ return '<div role="option" data-i="'+i+'"'+(i===ativo?' class="on"':'')+'>'+esc(n)+(A.opNumDe && A.opNumDe(n)? '<small>– '+esc(A.opNumDe(n))+'</small>' : '')+'</div>' }).join('')+
       '<div role="option" data-i="'+L.length+'" class="es-acf'+(ativo===L.length?' on':'')+'">Assinalar em falta (laranja)'+(v && !eFalta(v)? ': '+esc(v) : '')+'</div>';
     box.querySelectorAll('[data-i]').forEach(function(o){ o.onmousedown=function(e){ e.preventDefault(); escolher(+o.dataset.i) } }) };
   inp.addEventListener('input', function(){ ativo=-1; desenhar() });

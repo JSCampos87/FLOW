@@ -63,6 +63,28 @@ function reduzirFoto(file){ return new Promise(function(res, rej){ var rd=new Fi
 A.numN=numN; A.opPorNum=opPorNum; A.opRec=opRec; A.opNome=opNome; A.fotoOp=fotoOp; A.curtoFotoOp=curtoFotoOp; A.lerFotosOp=lerFotosOp; A.gravarFotoOp=gravarFotoOp; A.reduzirFoto=reduzirFoto;
 A.norm=norm; A.canon=canon; A.canonKey=canonKey; A.canonInc=canonInc; A.known=known;
 
+/* n.º mecanográfico junto do nome em toda a app (sugestão Valério Pinto, 15/12/2026): formato "Nome – n.º".
+   Só se mostra; o que se grava continua a ser o nome abreviado (não muda dados nem comparações). */
+function opNumDe(v){ var r=opRec(String(v||'').trim()); return r && numN(r.numero)? numN(r.numero) : '' }
+function opLabel(v){ var n=opNumDe(v); return n? String(v).trim()+' – '+n : String(v||'') }
+A.opNumDe=opNumDe; A.opLabel=opLabel;
+/* qualquer campo com lista (datalist): as opções que são colaboradores mostram o n.º e, escolhido o nome,
+   aparece "n.º 123" por baixo do campo. Vários nomes separados por vírgula: um n.º por nome. */
+function opDatalist(dl){ if(dl._opN===dl.options.length) return; dl._opN=dl.options.length;
+  for(var i=0;i<dl.options.length;i++){ var o=dl.options[i], n=opNumDe(o.value); if(n && !o.label) o.label=o.value+' – '+n } }
+function opBadge(inp){ if(!inp || !inp.getAttribute || !inp.getAttribute('list')) return;
+  var ns=String(inp.value||'').split(',').map(function(x){ return opNumDe(x) }), tem=ns.some(Boolean), b=inp._opB;
+  if(!tem){ if(b && !b.hidden) b.hidden=true; return }
+  if(!b){ b=inp._opB=document.createElement('small'); b.className='op-num'; inp.insertAdjacentElement('afterend', b) }
+  var t='N.º mecanográfico '+ns.map(function(n){ return n||'–' }).join(' · ');
+  if(b.hidden) b.hidden=false; if(b.textContent!==t) b.textContent=t }   /* só muda o que mudou: o observador não entra em ciclo */
+function opVarrer(root){ if(!root || !root.querySelectorAll || !A.list('operadores').length) return;
+  root.querySelectorAll('datalist').forEach(opDatalist); root.querySelectorAll('input[list]').forEach(opBadge) }
+if(!window._opNumOn){ window._opNumOn=1;
+  ['input','change'].forEach(function(ev){ document.addEventListener(ev, function(e){ if(e.target && e.target.matches && e.target.matches('input[list]')) opBadge(e.target) }, true) });
+  document.addEventListener('focusin', function(e){ var t=e.target; if(t && t.matches && t.matches('input[list]')){ var dl=document.getElementById(t.getAttribute('list')); if(dl) opDatalist(dl) } }, true);
+  var _opT=null; new MutationObserver(function(){ clearTimeout(_opT); _opT=setTimeout(function(){ opVarrer(document.body) }, 60) }).observe(document.body, {childList:true, subtree:true}) }
+
 /* ---------- sugestão de correspondência ---------- */
 function lev(a,b){ if(a===b) return 0; var m=a.length,n=b.length; if(!m) return n; if(!n) return m; var p=[],i,j; for(j=0;j<=n;j++) p[j]=j;
   for(i=1;i<=m;i++){ var prev=p[0]; p[0]=i; for(j=1;j<=n;j++){ var t=p[j]; p[j]=Math.min(p[j]+1,p[j-1]+1,prev+(a[i-1]===b[j-1]?0:1)); prev=t } } return p[n] }

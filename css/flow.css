@@ -1001,3 +1001,14 @@ p .es-p{display:inline-flex}
 .kp-filtxt{position:sticky;top:0;z-index:3;background:var(--bg);padding:6px 2px;color:var(--muted)}
 .kp-filtxt b{color:var(--fg)}
 .kp-corr{cursor:help}
+
+/* oee.js / kpiqual.js */
+.oee-t td.oee-m{border-left:4px solid var(--c);white-space:nowrap}
+.oee-t tr.oee-tot td{background:var(--surface-2);font-weight:600}
+.oee-st{display:inline-block;font:600 12.5px var(--f-mono);font-variant-numeric:tabular-nums;padding:1px 8px;border-radius:10px;border:1px solid var(--line);color:var(--fg);white-space:nowrap}
+.oee-st.good{background:color-mix(in srgb,var(--st-good) 18%,var(--surface));border-color:var(--st-good)}
+.oee-st.warn{background:color-mix(in srgb,var(--st-warn) 28%,var(--surface));border-color:var(--st-warn)}
+.oee-st.crit{background:color-mix(in srgb,var(--st-crit) 16%,var(--surface));border-color:var(--st-crit)}
+.oee-como{margin-top:14px}
+.kq-maq{border-top:4px solid var(--c)}
+span.kop-ph{display:block;cursor:default}

@@ -7,6 +7,7 @@
 '     E  <material> <descricao> <exemplares>   Nº exemplares por produto (separador "Nº Exemplares/Produto")
 '     O  <op> <posto> <descricao> <qtd> <um> <inicio>
 '     C  <item> <material> <descricao> <qtd> <um> <op> <deposito>
+'     R  <ordem> <ordem mae> <material> <qtd> <um> <eu>   rede de ordens (ordem coletiva: mae = folhas, uma filha por modelo)
 '     ERR <mensagem>
 ' Abre uma sessão nova da SAP já iniciada e fecha-a no fim: o ecrã do utilizador não é tocado.
 Option Explicit
@@ -152,6 +153,38 @@ Sub LerOF(of)
   ses.FindById("wnd[0]/tbar[1]/btn[6]").Press
   WScript.Sleep 600
   Tabela "wnd[0]/usr/tblSAPLCOMKTCTRL_0120", "wnd[0]/usr/txtRC27X-ENTRIES", "C"
+  Rede of
+End Sub
+
+' Ir para > Rede de ordens: na ordem coletiva a OF mae tem as folhas e cada OF filha um modelo (exemplares = qtd filha / folhas)
+Function SemZeros(x)
+  SemZeros = x
+  If IsNumeric(x) And x <> "" Then SemZeros = CStr(CDbl(x))
+End Function
+Function IIf(c, a, b)
+  If c Then IIf = a Else IIf = b
+End Function
+Sub Rede(of)
+  Dim t, keys, i, k
+  On Error Resume Next
+  Err.Clear
+  Abrir of
+  ses.FindById("wnd[0]/tbar[1]/btn[18]").Press
+  WScript.Sleep 600
+  ses.FindById("wnd[0]/mbar/menu[3]/menu[1]").Select
+  WScript.Sleep 1200
+  If ses.Children.Count > 1 Then ses.FindById("wnd[1]").Close : Exit Sub
+  Set t = Nothing
+  Set t = ses.FindById("wnd[0]/usr/cntlTREE_CONTAINER/shell")
+  If t Is Nothing Then Exit Sub
+  t.ExpandNode t.TopNode
+  WScript.Sleep 300
+  Set keys = t.GetAllNodeKeys()
+  If keys.Count < 2 Then Exit Sub
+  For i = 0 To keys.Count - 1
+    k = keys(i)
+    Escreve Array("R", SemZeros(t.GetItemText(k, "caufvd-aufnr")), SemZeros(t.GetParent(k)), SemZeros(t.GetItemText(k, "matnr")), t.GetItemText(k, "caufvd-gamng"), t.GetItemText(k, "caufvd-gmein"), IIf(SemZeros(k) = SemZeros(of), "1", ""))
+  Next
 End Sub
 
 Dim lidas : lidas = 0

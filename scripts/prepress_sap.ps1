@@ -70,12 +70,12 @@ function Obj([System.Collections.IDictionary]$d) { '{' + (($d.Keys | ForEach-Obj
 
 # saída do ler_ofs.vbs -> { "<OF>": "<json>" }
 function Interpretar([string]$ficheiro) {
-  $res = [ordered]@{}; $of = $null; $h = $null; $ex = $null; $ops = $null; $comp = $null; $erro = $null
+  $res = [ordered]@{}; $of = $null; $h = $null; $ex = $null; $ops = $null; $comp = $null; $rede = $null; $erro = $null
   $fecha = {
     if ($of) {
       $d = [ordered]@{}
       foreach ($k in $h.Keys) { $d[$k] = Q $h[$k] }
-      $d['ex'] = '[' + ($ex -join ',') + ']'; $d['ops'] = '[' + ($ops -join ',') + ']'; $d['comp'] = '[' + ($comp -join ',') + ']'
+      $d['ex'] = '[' + ($ex -join ',') + ']'; $d['ops'] = '[' + ($ops -join ',') + ']'; $d['comp'] = '[' + ($comp -join ',') + ']'; $d['rede'] = '[' + ($rede -join ',') + ']'
       if ($erro) { $d['erro'] = Q $erro }
       $res[$of] = Obj $d
     }
@@ -83,11 +83,12 @@ function Interpretar([string]$ficheiro) {
   foreach ($l in [IO.File]::ReadAllLines($ficheiro, [Text.Encoding]::Unicode)) {
     $c = $l.Split("`t")
     switch ($c[0]) {
-      'OF' { & $fecha; $of = $c[1]; $h = [ordered]@{}; $ex = @(); $ops = @(); $comp = @(); $erro = $null }
+      'OF' { & $fecha; $of = $c[1]; $h = [ordered]@{}; $ex = @(); $ops = @(); $comp = @(); $rede = @(); $erro = $null }
       'H' { $h[$c[1]] = $c[2] }
       'E' { $ex += Obj ([ordered]@{ mm = Q $c[1]; d = Q $c[2]; n = Q $c[3] }) }
       'O' { $ops += Obj ([ordered]@{ op = Q $c[1]; posto = Q $c[2]; d = Q $c[3]; qtd = Q $c[4]; um = Q $c[5]; ini = Q $c[6] }) }
       'C' { $comp += Obj ([ordered]@{ it = Q $c[1]; mm = Q $c[2]; d = Q $c[3]; qtd = Q $c[4]; um = Q $c[5]; op = Q $c[6]; dep = Q $c[7] }) }
+      'R' { $rede += Obj ([ordered]@{ of = Q $c[1]; pai = Q $c[2]; mm = Q $c[3]; q = Q $c[4]; um = Q $c[5]; eu = Q $c[6] }) }
       'ERR' { $erro = $c[1] }
     }
   }
@@ -107,6 +108,7 @@ function LerSAP([string[]]$lista) {
 try {
   if ($OFs) {
     $lista = @($OFs | ForEach-Object { $_ -split '[,; ]+' } | Where-Object { $_ -match '^\d{6,8}$' })
+    if (-not $Teste) { Ligar }
   } else {
     Ligar; $lista = Fila
     $sapAberta = [bool](Get-Process saplogon -ErrorAction SilentlyContinue)

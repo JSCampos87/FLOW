@@ -163,6 +163,12 @@ try {
   }
   # ficheiros: mm_<CLASSE>.txt das classes pedidas; sem eles, o .xlsx/.txt mais recente (produto acabado)
   $fs = @($Classes.Split(',') | ForEach-Object { Get-Item -LiteralPath (Join-Path $Pasta ('mm_' + $_.Trim() + '.txt')) -ErrorAction SilentlyContinue } | Where-Object { $_ })
+  # sapmp leva sempre todas as classes: se só se pediram algumas, juntam-se as outras que já estão nesta pasta (da última exportação).
+  # Assim um envio parcial nunca apaga do FLOW as classes que não foram pedidas (problema de 15/12/2026).
+  if (@($fs | Where-Object { $_.Name -ne 'mm_Z_PRODUTOACABADO.txt' }).Count) {
+    $ja = @($fs | ForEach-Object { $_.Name })
+    $fs += @(Get-ChildItem -LiteralPath $Pasta -File -Filter 'mm_Z_*.txt' | Where-Object { $_.Name -ne 'mm_Z_PRODUTOACABADO.txt' -and $ja -notcontains $_.Name })
+  }
   if (-not $fs.Count) { $fs = @(Get-ChildItem -LiteralPath $Pasta -File | Where-Object { $_.Name -notmatch '^~\$' -and $_.Extension -match '^\.(xlsx|txt)$' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1) }
   if (-not $fs.Count) { throw "Nenhum ficheiro da SAP em $Pasta" }
   $sbA = New-Object Text.StringBuilder; $nA = 0; $usadas = ''

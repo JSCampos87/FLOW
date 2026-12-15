@@ -365,9 +365,10 @@ var IMP=null;
 function previsao(files){
   var pdfs=files.filter(function(f){ return /\.pdf$/i.test(f.name) }), outros=files.length-pdfs.length, ano=+hoje().slice(0,4);
   var linhas=pdfs.map(function(f, i){ var p=f.webkitRelativePath||f.name, fn=fornDoCaminho(p), ex=fn? forns().filter(function(x){ return normNome(x.nome)===normNome(fn) })[0] : null, an=(p.match(/\/(20\d\d)\//)||[])[1];
-    return {i:i, f:f, p:p, forn:fn, existe:ex? ex.id : '', tipo:tipoDoNome(f.name), sel:!an || +an>=ano-1} });
+    var raiz=p.split('/').length<=2;   /* ficheiros soltos na raiz da pasta: modelos internos (formulários, normas), não são de fornecedores */
+    return {i:i, f:f, p:p, forn:fn, raiz:raiz, existe:ex? ex.id : '', tipo:tipoDoNome(f.name), sel:!raiz && (!an || +an>=ano-1)} });
   IMP={linhas:linhas};
-  var grupos={}; linhas.forEach(function(l){ var k=l.forn||'(sem fornecedor na pasta: identificar pelo conteúdo)'; (grupos[k]=grupos[k]||[]).push(l) });
+  var grupos={}; linhas.forEach(function(l){ var k=l.raiz? '(raiz da pasta: modelos internos, não marcados)' : l.forn||'(sem fornecedor na pasta: identificar pelo conteúdo)'; (grupos[k]=grupos[k]||[]).push(l) });
   var ks=Object.keys(grupos).sort();
   $('siOut').innerHTML='<p class="small">'+pdfs.length+' PDF em '+ks.length+' grupos'+(outros? ' · '+outros+' ficheiros que não são PDF ficam de fora (zip, msg, docx, imagens)' : '')+'. Marcados por omissão: pastas sem ano e dos anos '+(ano-1)+' e '+ano+'.</p>'+
     '<div class="tw" style="max-height:52vh;overflow:auto"><table class="t"><thead><tr><th></th><th>Ficheiro</th><th>Fornecedor</th><th>Tipo proposto</th></tr></thead><tbody>'+

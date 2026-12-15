@@ -1051,3 +1051,4 @@ tr.si-g td{background:var(--surface-2)}
 .sa-cb input{width:22px;height:22px;margin:0}
 .sa-sig canvas{width:100%;max-width:600px;height:auto;aspect-ratio:10/3;border:1px dashed var(--line);border-radius:8px;background:var(--surface);touch-action:none;display:block;margin:4px 0}
 @media (max-width:640px){ .sa-secs{grid-template-columns:1fr} .se-acts{white-space:normal} }
+.box:has(#siOut){width:min(1200px,100%)}   /* importação da documentação externa: tabela larga */

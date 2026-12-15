@@ -517,7 +517,7 @@ A.mail={
     var r=await fetch(c.scriptUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({token:c.token},o))});
     var j=null; try{ j=await r.json() }catch(e){}
     if(j&&j.ok&&j[campo]) return j[campo];
-    if(j&&j.err==='sem destinatários') throw new Error('o Apps Script ainda não tem a versão 5 (Segurança)');
+    if(j&&j.err==='sem destinatários') throw new Error('o Apps Script ainda não tem a versão mais recente (atualize-o: Configuração › Email)');
     throw new Error((j&&j.err)||('HTTP '+r.status));
   },
   ler:function(formulario, campos, imagem){ return A.mail.pedir({acao:'ler', formulario:formulario, campos:campos, imagem:imagem}, 'campos') },

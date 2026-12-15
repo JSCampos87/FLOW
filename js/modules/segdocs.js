@@ -143,6 +143,7 @@ function txt(o, tr, k){ return tr && tr[k]!=null? tr[k] : o[k] }
 var TIPOS=['t0','t1','t2','t3'];
 Seg.TIPOS_RISCO=TIPOS.map(function(k){ return T[k][0] });
 Seg.doc={};
+Seg.cab=cab; Seg.rodape=rodape;   /* também para os PDF da documentação externa e das autorizações de trabalho (segext.js) */
 Seg.doc.risco=function(r, l, tr){
   var acs=(Seg.acoesDe? Seg.acoesDe(r.id) : []);
   return '<div class="pg">'+cab('Hinojosa Packaging Graphicsleader', t('crTit',l), r.numero)+

@@ -9,6 +9,7 @@
    Versão 3: email em HTML com imagem de assinatura (PDF de indicadores de produção).
    Versão 4: análise de causas (5 porquês + Ishikawa) sugerida pelo Claude — chave ANTHROPIC_API_KEY nas Propriedades do script (ver fim do ficheiro).
    Versão 5: Segurança — ler comunicados de risco em papel pela fotografia, sugerir medidas para acidentes e enviar para hinojosa.es.
+   Versão 6: Documentação externa — ler o PDF de um documento de fornecedor (também digitalizações): tipo, empresa, validade e emissão.
    Atualização: colar esta versão (mantendo o seu TOKEN), Guardar › Implementar › Gerir implementações ›
    editar (lápis) › Versão: Nova versão › Implementar. O URL /exec mantém-se.
    Proteções: só envia para os domínios da lista DOMINIOS, exige o TOKEN e tem um limite diário. */
@@ -35,6 +36,8 @@ function doPost(e) {
     /* versão 5: segurança — ler formulário em papel pela fotografia e sugerir medidas para um acidente */
     if (d.acao === 'ler') return out(lerFormulario(d));
     if (d.acao === 'acoes') return out(acoesAcidente(d.caso || {}));
+    /* versão 6: documentação externa — ler um PDF de fornecedor */
+    if (d.acao === 'docext') return out(lerDocumento(d));
     const to = lista(d.to), cc = lista(d.cc);
     if (!to.length) return out({ ok: false, err: 'sem destinatários' });
     const fora = to.concat(cc).filter(a => !DOMINIOS.some(x => a.toLowerCase().endsWith('@' + x)));
@@ -67,7 +70,7 @@ function doPost(e) {
     return out({ ok: false, err: String(err) });
   }
 }
-function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 5, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'analise', 'ler', 'acoes'], analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
+function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 6, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'analise', 'ler', 'acoes', 'docext'], analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
 function lista(v) { return (Array.isArray(v) ? v : String(v || '').split(/[,;]\s*/)).map(s => String(s).trim()).filter(Boolean); }
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 /* versão 4/5: correr UMA vez no editor (Executar › autorizar) para dar a permissão de ligação externa (UrlFetchApp) usada pelo Claude */
@@ -182,4 +185,58 @@ function acoesAcidente(caso) {
     'Cada medida concreta e verificável, com prazo realista em dias. Português de Portugal, frases curtas, sem nomes de pessoas. O que a ficha não diz escreve-o como hipótese a confirmar ("verificar se…").';
   const r = chamarClaude(sistema, JSON.stringify(caso || {}).slice(0, 20000), SCHEMA_ACOES, 6000);
   return r.ok ? { ok: true, sugestao: r.dados } : r;
+}
+
+/* ---------- versão 6: documentação externa ----------
+   docext: {acao:'docext', ficheiro, tipo:{id,n}|null, fornecedor:{nome,nif}|null, tipos:[{id,n}], pdf:<base64>}
+   O Claude lê o PDF (texto ou digitalização) e devolve o tipo, a empresa, a validade (distinta da emissão e da assinatura),
+   a página e a frase onde a encontrou. Não transcreve dados de saúde nem outros dados pessoais além do nome do trabalhador. */
+const DATAS_TIPO = ['emissao', 'assinatura', 'validade', 'inicio_periodo', 'fim_periodo', 'outra'];
+function lerDocumento(d) {
+  const b64 = String(d.pdf || '');
+  if (!b64) return { ok: false, err: 'falta o PDF' };
+  if (b64.length > 30e6) return { ok: false, err: 'PDF demasiado grande para a leitura automática' };
+  const tipos = (Array.isArray(d.tipos) ? d.tipos : []).slice(0, 30).map(t => ({ id: String(t.id).slice(0, 10), n: String(t.n || '').slice(0, 160) }));
+  const ids = tipos.map(t => t.id).concat(['outro']);
+  const schema = {
+    type: 'object', additionalProperties: false,
+    required: ['legivel', 'tipoId', 'tipoConfere', 'fornecedorNoDocumento', 'fornecedorConfere', 'validade', 'validadeOrigem', 'emissao', 'pagina', 'excerto', 'datasContraditorias', 'outrasDatas', 'trabalhador', 'confianca', 'duvidas'],
+    properties: {
+      legivel: { type: 'boolean' },
+      tipoId: { type: 'string', enum: ids },
+      tipoConfere: { type: 'boolean' },
+      fornecedorNoDocumento: { type: 'string' },
+      fornecedorConfere: { type: 'string', enum: ['sim', 'nao', 'sem_info'] },
+      validade: { type: 'string' },
+      validadeOrigem: { type: 'string', enum: ['explicita', 'periodo', 'calculada', 'nenhuma'] },
+      emissao: { type: 'string' },
+      pagina: { type: 'integer' },
+      excerto: { type: 'string' },
+      datasContraditorias: { type: 'boolean' },
+      outrasDatas: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['data', 'tipo', 'pagina'], properties: { data: { type: 'string' }, tipo: { type: 'string', enum: DATAS_TIPO }, pagina: { type: 'integer' } } } },
+      trabalhador: { type: 'string' },
+      confianca: { type: 'number' },
+      duvidas: { type: 'array', items: { type: 'string' } }
+    }
+  };
+  const esperado = d.tipo ? d.tipo.id + ' (' + d.tipo.n + ')' : 'desconhecido';
+  const forn = d.fornecedor ? String(d.fornecedor.nome || '') + (d.fornecedor.nif ? ' (NIF ' + d.fornecedor.nif + ')' : '') : 'desconhecido';
+  const sistema = 'Verificas documentos que empresas externas entregam a uma fábrica em Portugal antes de trabalharem nas instalações (segurança e saúde no trabalho). ' +
+    'Os documentos podem estar em português, espanhol, italiano ou inglês, em texto ou digitalizados. Lê o PDF e responde:\n' +
+    '- legivel: false se não consegues ler o conteúdo;\n' +
+    '- tipoId: o tipo da lista que o documento é (ou "outro"); tipoConfere: true só se o documento é claramente o tipo esperado;\n' +
+    '- fornecedorNoDocumento: a empresa a que o documento diz respeito; fornecedorConfere: sim / nao / sem_info (comparando com a empresa indicada);\n' +
+    '- validade: a data até à qual o documento é válido, em AAAA-MM-DD. Distingue-a da data de emissão, de assinatura, de impressão e de carregamento. ' +
+    'Numa apólice ou recibo com período, é o fim do período. Se o documento só diz "válido por N meses/dias", calcula-a a partir da emissão e usa validadeOrigem "calculada". Sem validade: "" e "nenhuma";\n' +
+    '- emissao: data de emissão em AAAA-MM-DD ou "";\n' +
+    '- pagina e excerto: a página (1, 2, …) e a frase curta (até 200 caracteres) onde está a validade; sem dados de saúde;\n' +
+    '- datasContraditorias: true se há mais do que uma validade possível;\n' +
+    '- trabalhador: o nome do trabalhador quando o documento é de uma só pessoa (ex.: ficha de aptidão), senão "". Não transcrevas resultados médicos nem outros dados pessoais;\n' +
+    '- confianca: 0 a 1; duvidas: frases curtas em português de Portugal com o que não é claro.';
+  const conteudo = [
+    { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 } },
+    { type: 'text', text: 'Ficheiro: ' + String(d.ficheiro || '').slice(0, 200) + '\nTipo esperado: ' + esperado + '\nEmpresa indicada: ' + forn + '\nTipos possíveis:\n' + tipos.map(t => '- ' + t.id + ': ' + t.n).join('\n') }
+  ];
+  const r = chamarClaude(sistema, conteudo, schema, 4000);
+  return r.ok ? { ok: true, doc: r.dados } : r;
 }

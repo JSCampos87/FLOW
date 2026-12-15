@@ -45,7 +45,7 @@ A navegação usa apenas `#nome` (sem barras), por compatibilidade com o claude.
 | Qualidade (`qualidade`) | `incidencias`, `fornecedores`, `cartolina` | Auditorias PCM |
 | Manutenção (`manutencao`) | — | — |
 | Oficina Técnica (`oficina`) | — | 2 por ligar |
-| Segurança (`seguranca`) | `riscos`, `acidentes`, `pdca` (+ `#risco-<id>`, `#acidente-<id>`) | `seg_riscos`, `seg_acoes`, `seg_acidentes` (só supervisores+ e permissão `seguranca`: dados de saúde) |
+| Segurança (`seguranca`) | `riscos`, `acidentes`, `pdca`, `seg-externos`, `seg-aut` (+ `#risco-<id>`, `#acidente-<id>`, `#segforn-<id>`, `#segaut-<id|nova>`) | `seg_riscos`, `seg_acoes`, `seg_acidentes`, `seg_fdoc`, `seg_fpdf`, `seg_alert` (só supervisores+ e permissão `seguranca`), `seg_forn`, `seg_aut` |
 | Gestão de produção (`gestao`, aberto a todos) | `escala`, `horas-extra`, `kpi-horas` (a seguir: férias, horários das máquinas) | `escala`, `hext`, `kpi_horas` |
 | Indicadores (`indicadores`) | `kpi`, `kpi-sap`, `painel`, `ind-qualidade` | `kpi_horas`, `kpi_corr`, `kpi_idx`, `kpi_imp` (+ `kpi_sem`, `kpi_fac` lidos a pedido) |
 
@@ -195,6 +195,8 @@ Adaptação da app "Mapa de Entregas" (HTML isolado, dados no localStorage de um
 - **PDCA** (`seg_acoes`): todas as origens (comunicado de risco, acidentes, EPH, comité, plano de prevenção). Importa a folha "PDA <ano>" do Excel do grupo (ids `pda_<folha>_<linha>`; as ações alteradas no FLOW têm `editado:true` e não são substituídas). Prazo = sexta-feira da semana de fim; as mudanças de prazo ficam em `datas[]` com o motivo. Uma ação é "minha" por `respUids` ou pelo nome no texto do responsável.
 - **PDF** em PT/ES/EN/FR (`Seg.gerar`: escolher a língua → rever a tradução → guardar com escolha de pasta).
 - **Sino**: ações atrasadas ou em curso de cada pessoa, comunicados atribuídos e por validar, notificações e investigações em falta.
+- **Documentação externa** (`js/modules/segext.js`): fornecedores `seg_forn`; um documento por PDF em `seg_fdoc` (estado `revisao` → `validado` → `substituido`; `rejeitado`), PDF em base64 em partes em `seg_fpdf` (lido só ao abrir). Tipos e regras em `config/segext.tipos` (`ob`: sim/nao/aplicavel/altura; `modo`: data/meses/sem; `meses`; `kw`). Leitura: texto pelo pdf.js e regras locais (rótulo mais perto da data, «válida por N meses», período «de X a Y», bom senso da duração); digitalizações e casos duvidosos pelo Claude (`A.mail.pedir({acao:'docext'})`, Apps Script v6). Validação automática só sem motivos de dúvida; a revisão grava `revisto{porNome, em, antes}`. Alertas: `pendentesAlerta` + `seg_alert/<doc>_<validade>_<dias>` (sem duplicados), no browser de quem tem a permissão e na tarefa `scripts/seg_alertas.ps1` (todos os dias às 09:45). Importação da pasta do SharePoint no browser (`webkitdirectory`): pré-visualização, fornecedor pela pasta, tipo pelo nome, deduplicação por hash.
+- **Autorizações especiais de trabalho** (`seg_aut`, n.º `AET-AAAA-NNN`): modelo Mod. Impresso revisão 1 (secções e medidas em `SEC`, R/C/F por medida em `med`), assinaturas desenhadas no ecrã (`sig.aut/exe/fin`, PNG), estado `autorizada` → `finalizada`. O PDF gera-se a pedido (`Seg.pdf`) a partir dos dados.
 - Os formulários e o Excel originais ficam na pasta `Segurança/` (no `.gitignore`: têm dados pessoais e de saúde).
 
 ## Portal do operador e performance (`js/modules/operador.js`, dez. 2026)

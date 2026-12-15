@@ -1,6 +1,6 @@
 /* Graphicsleader Operações — núcleo: estado, base de dados, perfis, navegação, formulários e tabelas. */
 (function(){
-var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_mat','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp','emb_cortreg','emb_fichas','seg_riscos','seg_acoes','seg_acidentes','proj','proj_acoes','prep'];
+var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_mat','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp','emb_cortreg','emb_fichas','seg_riscos','seg_acoes','seg_acidentes','seg_forn','seg_fdoc','seg_aut','seg_alert','proj','proj_acoes','prep'];
 var S = { hist:{fii:[],fiq:[],rf:[],mm:[],cort:null,sap:[],ok:false}, db:null, user:null, uid:null, admin:false, live:false, data:{}, names:{}, route:'inicio', views:{}, tabs:{} };
 COLS.forEach(function(c){ S.data[c] = [] });
 
@@ -34,9 +34,10 @@ var NIVEL_R={posto:1, operador:1, supervisor:2, gestor:3, diretor:3, master:9};
 /* coleções que só se alteram com uma permissão; o resto: qualquer utilizador aprovado (menos diretor) */
 var COLCAP={incidencias:'qualidade', recfor:'qualidade', ensaios:'qualidade', cartolinactrl:'qualidade', cartolinas:'qualidade',
   emb_mm:'embalamento', emb_mmx:'embalamento', emb_cort:'embalamento', emb_cortx:'embalamento', emb_mapas:'embalamento', emb_planos:'embalamento', emb_pdfs:'embalamento', emb_cortreg:'embalamento', emb_fichas:'embalamento', emb_fichasx:'embalamento',
+  seg_forn:'seguranca', seg_fdoc:'seguranca', seg_fpdf:'seguranca', seg_alert:'seguranca',
   kpi_horas:'producao', kpi_corr:'producao', kpi_idx:'producao', kpi_imp:'producao', kpi_sem:'producao', kpi_fac:'producao'};
 /* coleções que o supervisor (ou acima) altera sem precisar da permissão do módulo */
-var SUPCAP={emb_mmx:1, emb_cortx:1, emb_cortreg:1, emb_fichas:1, emb_fichasx:1, kpi_horas:1, kpi_corr:1, kpi_idx:1, kpi_imp:1, kpi_sem:1, kpi_fac:1};
+var SUPCAP={seg_forn:1, seg_fdoc:1, seg_fpdf:1, emb_mmx:1, emb_cortx:1, emb_cortreg:1, emb_fichas:1, emb_fichasx:1, kpi_horas:1, kpi_corr:1, kpi_idx:1, kpi_imp:1, kpi_sem:1, kpi_fac:1};
 function semPerm(m){ return uerr(m+' Peça a permissão ao responsável do FLOW.') }
 function guarda(c, id, apagar){
   if(!S.nivel || S.nivel==='master' || c==='auditoria') return;
@@ -44,7 +45,7 @@ function guarda(c, id, apagar){
   if(!apagar && (c==='sugestoes' || (c==='utilizadores' && id===S.uid))) return;
   if(S.nivel==='diretor') throw semPerm('O seu perfil é só de consulta.');
   if(c==='utilizadores' || (c==='config' && (id==='acessos'||id==='perfis'))) throw semPerm('Só o master gere utilizadores e permissões.');
-  if(c==='config'){ if(['relqualidade','qualidadeCab','qualidadeExport'].indexOf(id)>=0? can('qualidade') : (id==='relproducao'||id==='kpiop')? (can('producao') || (NIVEL_R[S.nivel]||0)>=2) : id==='seguranca'? can('seguranca') : S.admin) return; throw semPerm('Sem permissão para alterar a configuração.') }
+  if(c==='config'){ if(['relqualidade','qualidadeCab','qualidadeExport'].indexOf(id)>=0? can('qualidade') : (id==='relproducao'||id==='kpiop')? (can('producao') || (NIVEL_R[S.nivel]||0)>=2) : (id==='seguranca'||id==='segext')? can('seguranca') : S.admin) return; throw semPerm('Sem permissão para alterar a configuração.') }
   /* velocidades por cortante: também o supervisor (ou acima) altera e regista medições */
   var cap=COLCAP[c]; if(cap && !can(cap) && !(SUPCAP[c] && (NIVEL_R[S.nivel]||0)>=2)) throw semPerm('Sem permissão: '+ROLES[cap]+'.');
   if(apagar && (NIVEL_R[S.nivel]||0)<3 && !cap) throw semPerm('Só gestores eliminam registos.');
@@ -75,7 +76,7 @@ function uname(id){ return S.names[id] || (id? 'Utilizador' : '–') }
 
 /* ---------- escrita ---------- */
 /* registo de alterações (auditoria): quem mudou o quê e quando. Coleção 'auditoria', um documento por escrita. */
-var NO_AUDIT={auditoria:1,emb_planos:1,kpi_sem:1,kpi_fac:1,emb_fichasx:1};
+var NO_AUDIT={seg_fpdf:1,auditoria:1,emb_planos:1,kpi_sem:1,kpi_fac:1,emb_fichasx:1};
 function resumo(obj){ var o={}; Object.keys(obj||{}).forEach(function(k){ var v=obj[k]; if(k==='criadoEm'||k==='alteradoEm'||k==='criadoPor') return; if(v==null||v==='') return; if(typeof v==='object') return; o[k]=String(v).slice(0,80) }); return o }
 function difs(a,b){ var o={}; a=a||{}; b=b||{}; Object.keys(Object.assign({},a,b)).forEach(function(k){ if(k==='alteradoEm'||k==='id') return; var x=a[k], y=b[k]; if(typeof x==='object'||typeof y==='object'){ if(JSON.stringify(x)!==JSON.stringify(y)) o[k]='(alterado)'; return } if(String(x==null?'':x)!==String(y==null?'':y)) o[k]=String(x==null?'':x).slice(0,60)+' → '+String(y==null?'':y).slice(0,60) }); return o }
 function audit(c, id, acao, det){
@@ -196,7 +197,7 @@ var SECTORS=[
   {id:'qualidade',nome:'Qualidade',c:'var(--c-qual)',desc:'Incidências internas, reclamações de clientes e de fornecedores, controlo de matérias-primas.',tools:['incidencias','fornecedores','laboratorio','auditorias']},
   {id:'manutencao',nome:'Manutenção',c:'var(--c-man)',desc:'Pedidos de intervenção, preventivas e histórico de equipamentos.',tools:[]},
   {id:'oficina',nome:'Oficina Técnica',curto:'Oficina',c:'var(--c-ofi)',desc:'Preparação do plano de produção (chapas, cartolina, tintas e exemplares por SKU) e apoio técnico.',tools:['prepress']},
-  {id:'seguranca',nome:'Segurança',c:'var(--c-seg)',desc:'Comunicados de risco, acidentes de trabalho e o PDCA de segurança com todas as ações.',tools:['riscos','acidentes','pdca']},
+  {id:'seguranca',nome:'Segurança',c:'var(--c-seg)',desc:'Comunicados de risco, acidentes de trabalho, PDCA de segurança, documentação das empresas externas e autorizações especiais de trabalho.',tools:['riscos','acidentes','pdca','seg-externos','seg-aut'],pref:['segforn-','segaut-']},
   {id:'projetos',nome:'Projetos',c:'var(--c-proj)',desc:'Os PDCA de projeto num só sítio: plano, ações, Gantt, documentos e a pasta de cada projeto.',tools:['projetos'],pref:['projeto-']},
   /* Gestão de produção (João, 14/12/2026): registo de horas, horas extra, escala de fim de semana; a seguir férias e horários das máquinas.
      Setor aberto a todos (aberto:true): cada ferramenta decide o acesso (App.TOOLOK) */
@@ -209,7 +210,7 @@ var CFG={id:'config',nome:'Configuração',c:'var(--c-cfg)',tools:['utilizadores
 var TOOLS={'producao-imp':'Produção e OEE','producao-cv':'Produção e OEE','producao-col':'Produção e OEE','qualidade-dados':'Qualidade dos dados',etiquetas:'Etiquetas QR',auditoria:'Registo de alterações',alertas:'Alertas',posto:'Modo posto',requisicoes:'Requisições de materiais',verniz:'Reservas de verniz','offset-print':'Offset Print','ficha-imp':'Ficha técnica das máquinas',cauchos:'Consumo de cauchos',intervencoes:'Incidências técnicas',aguas:'Águas e molhas','intervencoes-cv':'Intervenções técnicas',
   cargas:'Plano de cargas',specs:'Specs de embalamento',incidencias:'FII / FIQ',fornecedores:'Reclamações a fornecedores',cartolina:'Controlo de cartolina',ensaios:'Laboratório',laboratorio:'Laboratório',
   painel:'Painel geral','ind-qualidade':'Indicadores de qualidade',kpi:'Indicadores de produção','kpi-oee':'OEE','kpi-op':'Uptime por operador','kpi-qual':'Qualidade por operador','kpi-perf':'Performance dos operadores','kpi-sap':'Importar SAP e validar','kpi-horas':'Registo de horas',dados:'Dados mestre',maquinas:'Máquinas','horas-extra':'Horas extra',escala:'Escala de fim de semana',perfis:'Perfis',email:'Email',ferramentas:'Ferramentas externas',
-  projetos:'Projetos (PDCA)',riscos:'Comunicados de risco',acidentes:'Acidentes de trabalho',pdca:'PDCA de segurança',
+  projetos:'Projetos (PDCA)',riscos:'Comunicados de risco',acidentes:'Acidentes de trabalho',pdca:'PDCA de segurança','seg-externos':'Documentação externa','seg-aut':'Autorizações especiais de trabalho',
   prepress:'Preparação do plano',entregas:'Mapa de entregas',pcv:'PCV Ferramentas',auditorias:'Auditorias PCM',contador:'Contador de Folhas'};
 /* apps da Graphicsleader que correm dentro do FLOW, cada uma no seu repositório. No Firebase Hosting (14/12/2026) são publicadas
    no mesmo site, em /pcv/, /auditorias/ e /contador/ (scripts/publicar_firebase.ps1): mesmo endereço que o FLOW, por isso a app embutida
@@ -343,7 +344,8 @@ async function start(){
   }
   /* "Ligado" quando todas as coleções responderam (com dados ou com erro). Uma coleção bloqueada ou lenta não deixa a app presa. */
   /* acidentes de trabalho (dados de saúde): só supervisores ou acima e quem tem a permissão de Segurança os lê (firestore.rules) */
-  var cols=COLS.filter(function(c){ return !(c==='seg_acidentes' && S.nivel && (NIVEL_R[S.nivel]||0)<2 && !can('seguranca')) });
+  /* documentação externa (seg_fdoc: validades e excertos dos documentos dos fornecedores): também só supervisores ou acima e Segurança */
+  var cols=COLS.filter(function(c){ return !((c==='seg_acidentes'||c==='seg_fdoc'||c==='seg_alert') && S.nivel && (NIVEL_R[S.nivel]||0)<2 && !can('seguranca')) });
   var pending=cols.length, falhas=[];
   var ligado=function(){ if(S.live) return; clearTimeout(timer); S.live=true;
     var falta=cols.filter(function(c){ return !S['got_'+c] }).concat(falhas);

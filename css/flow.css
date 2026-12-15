@@ -979,3 +979,4 @@ p .es-p{display:inline-flex}
 .es-t th.es-h.x{background:var(--st-warn);color:var(--fg)}
 .es-t th.es-h.x small{font-family:var(--f-body)}
 .es-t th.es-h.x button{border:0;background:none;color:inherit;cursor:pointer;padding:0 2px;font-size:14px}
+.eb-contas{font-size:13px;margin:-4px 0 12px}.eb-contas ul{margin:6px 0 0;padding-left:18px}.eb-contas li{margin:3px 0;line-height:1.4}

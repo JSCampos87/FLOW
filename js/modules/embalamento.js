@@ -489,7 +489,12 @@ A.register('cargas',{
       var rows=Object.keys(CT).map(function(k){var c=CT[k]; c.id=k; return c}).filter(function(c){ return !q||MC[String(c.cortante)]||[c.cortante,c.descricao].join(' ').toLowerCase().indexOf(q)>=0}).sort(A.by('cortante'));
       acts=(S.admin?'<button class="btn" id="ebCtImp">Importar velocidades</button>':'')+(podeVel()?'<button class="btn" id="ebCtNew">+ Cortante</button><button class="btn primary" id="ebMed">Registar medição</button>':'');
       body='<div class="filters"><input type="search" id="ebq" data-f="ebq" placeholder="Procurar cortante ou MM…" value="'+esc(fv('ebq',''))+'"></div>'+mmVelHtml(MV)+
-        '<p class="small muted" style="margin:-4px 0 10px">Unidades ÷ (horas × pessoas), a partir do registo de produção do embalamento (Dados op) e das medições registadas na app. O plano usa: tempo = quantidade ÷ (uds/h por pessoa × pessoas). Média geral quando o cortante não tem medições: <b>'+fmt(mediana(),0)+' uds/h/pessoa</b>. Ao finalizar uma OF no plano, o FLOW pede o tempo real para melhorar a velocidade.</p>'+
+        '<div class="banner eb-contas"><b>Como se fazem as contas</b><ul>'+
+          '<li><b>Uds/h por pessoa</b> = soma das unidades ÷ soma de (horas × pessoas) de todos os registos do cortante. Ex.: 6 000 uds em 2 h com 2 pessoas = 6 000 ÷ 4 = 1 500.</li>'+
+          '<li><b>Uds/h · 1 pessoa</b> e <b>Uds/h · 2 pessoas</b> = unidades ÷ horas, só dos registos com 1 ou 2 pessoas. É o ritmo da equipa inteira, não por pessoa: com 2 pessoas dá cerca do dobro. Ficam só como informação; o plano não os usa.</li>'+
+          '<li><b>Fontes</b>: registo de produção do embalamento (Dados op) e as medições da app (tempo indicado ao verificar ou finalizar no plano, ou "Registar medição"). Juntam-se pesadas pelas horas·pessoa.</li>'+
+          '<li><b>O plano usa</b>: tempo = quantidade ÷ (uds/h por pessoa × pessoas). Cortante sem medições: média geral de <b>'+fmt(mediana(),0)+' uds/h/pessoa</b>.</li>'+
+          '<li><b>Valores estranhos</b> (muito altos ou baixos) vêm quase sempre de registos com poucas horas ou quantidades noutra unidade. Abra o cortante para ver os registos e, se preciso, escreva o valor à mão (fica fixo).</li></ul></div>'+
         A.table(rows,[{l:'Cortante',v:function(c){return '<b>'+esc(c.cortante)+'</b>'}},{l:'Uds/h por pessoa',n:1,v:function(c){return fmt(c.udsHPs,0)}},{l:'Uds/h · 1 pessoa',n:1,v:function(c){return c.udsH1?fmt(c.udsH1,0):'–'}},{l:'Uds/h · 2 pessoas',n:1,v:function(c){return c.udsH2?fmt(c.udsH2,0):'–'}},{l:'Registos',n:1,v:function(c){return (c.registos||'–')+(c.medApp?' <span class="pill info">'+c.medApp+' na app</span>':'')+(c.manual?' <span class="pill mute">fixo</span>':'')}},{l:'Horas medidas',n:1,v:function(c){return c.horas?fmt(c.horas,0)+' h':'–'}}],{click:1,empty:'Ainda sem velocidades. Importe a base de uptimes por cortante.'});
     }
     return A.head({c:C,mod:MOD,title:'Planeamento de cargas e pessoas',p:'Carregue o mapa de entregas, ponha as equipas em cada turno (06–14h, 14–22h, 22–06h) e distribua as entregas — à mão, a arrastar, ou com a sugestão automática pelos uptimes.',acts:acts})+
@@ -568,12 +573,11 @@ A.register('cargas',{
           function(){
             $('omX').onclick=A.closeModal;
             var setFin=function(on){ var fin=Object.assign({},E.X.fin||{}); if(on) fin[j.k]={em:A.nowIso(),por:S.uid||'',dia:E.data}; else delete fin[j.k]; saveX({fin:fin}); A.closeModal(); localRender(E.plano) };
-            if($('omF')) $('omF').onclick=function(){ setFin(true);
-              var cr=null; TURNOS.forEach(function(x){ E.turnos[x[0]].forEach(function(c){ if((c.jobs||[]).indexOf(j.k)>=0) cr=c }) });
-              /* sem o tempo do plano já escrito: com ele, quem só confirmava gravava o tempo teórico como real (sugestão Mónica Asensi, 15/12/2026).
-                 Se o tempo já foi dado na verificação, não se pede outra vez. */
-              var vf=(E.plano.feito||{})[j.k];
-              if(j.cort && podeVel() && j.r.qtd && !(vf && vf.h)) setTimeout(function(){ medicaoForm({cortante:j.cort, of:j.r.of||'', qtd:j.r.qtd, pessoas:cr? cr.n : 1, data:A.today()}) },250) };
+            /* finalizar = verificar a quantidade toda com o tempo que demorou (obrigatório): o tempo entra na velocidade do cortante.
+               Já verificada toda e com tempo: finaliza logo. */
+            if($('omF')) $('omF').onclick=function(){ var vf=(E.plano.feito||{})[j.k];
+              if(!j.r.qtd || (vf && vf.h && vf.q>=j.r.qtd)){ setFin(true); return }
+              A.closeModal(); setTimeout(function(){ verificar(j, true) }, 50) };
             if($('omR')) $('omR').onclick=function(){ setFin(false) };
             if($('omPdf')) $('omPdf').onclick=function(){ A.closeModal(); verFicha(j.r.mm) };
             if($('omNf')) $('omNf').onclick=function(){ fichaForm(j) };
@@ -641,12 +645,14 @@ A.register('cargas',{
       r.querySelectorAll('[data-delcrew]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var p=b.dataset.delcrew.split('|'), T=turnosDe(E.plano); T[p[0]]=T[p[0]].filter(function(c){return c.id!==p[1]}); save(T) } });
       r.querySelectorAll('[data-unjob]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var j=E.byK[b.dataset.unjob]; if(j) ofMenu(j) } });
       /* marcar OF concretizada com um clique (o supervisor "pisca" o que foi feito): alimenta os indicadores do embalamento */
-      r.querySelectorAll('[data-ck]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var j=E.byK[b.dataset.ck]; if(j) verificarForm(E, j, function(feito){
+      r.querySelectorAll('[data-ck]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); hideTip(); var j=E.byK[b.dataset.ck]; if(j) verificar(j) } });
+      /* verificar (caixa ✓ ou "Finalizar OF"): quantidade feita e tempo que demorou, obrigatório (pedido do João, 15/12/2026) */
+      function verificar(j, tudo){ verificarForm(E, j, function(feito){
         /* quantidade verificada = quantidade total: a OF fica concluída e sai da pilha */
         var v=feito[j.k], fin=Object.assign({},E.X.fin||{}), tot=j.r.qtd||0;
         if(v && tot && v.q>=tot && !fin[j.k]){ fin[j.k]={em:A.nowIso(), por:S.uid||'', dia:E.data, auto:true}; saveX({fin:fin}); A.toast(ofDe(j)+' concluída: sai da pilha.') }
         else if(fin[j.k] && fin[j.k].auto && !(v && v.q>=tot)){ delete fin[j.k]; saveX({fin:fin}) }
-        save(turnosDe(E.plano), {feito:feito}) }) } });
+        save(turnosDe(E.plano), {feito:feito}) }, tudo) }
       if($('ebSug')) $('ebSug').onclick=function(){ var T=distribuir(E.js,turnosDe(E.plano),E.cap,E.FIN); if(!T){ A.toast('Arraste primeiro as equipas (1, 2 ou 4 pessoas) para os turnos.'); return } save(T,{auto:true}); A.toast('Distribuição sugerida — ajuste à mão se precisar.') };
       if($('ebClr')) $('ebClr').onclick=function(){ var T=turnosDe(E.plano), tirados=[]; TURNOS.forEach(function(x){ T[x[0]].forEach(function(c){ (c.jobs||[]).forEach(function(k){ if(!E.FIN[k]) tirados.push(k) }); c.jobs=(c.jobs||[]).filter(function(k){ return E.FIN[k] }) }) }); juntarLivres(T, tirados); save(T) };
       if($('ebClrAll')) $('ebClrAll').onclick=function(){ if(this.dataset.ok!=='1'){this.dataset.ok='1';this.textContent='Confirmar';return} save({t1:[],t2:[],t3:[]}) };
@@ -957,32 +963,36 @@ function indicadoresEmb(){
 }
 /* verificação do supervisor: quantidade já feita desta OF neste dia (pode ser parcial). Não finaliza a OF.
    Os indicadores usam esta quantidade; "Finalizar OF" (clique no bloco) fica para quando está mesmo terminada. */
-function verificarForm(E, j, gravar){
+function verificarForm(E, j, gravar, tudo){
   var tot=j.r.qtd||0, ant=(E.plano.feito||{})[j.k]||{}, atual=ant.q||0, cr=null;
   TURNOS.forEach(function(x){ (E.turnos[x[0]]||[]).forEach(function(c){ if((c.jobs||[]).indexOf(j.k)>=0) cr=c }) });
   A.showModal('<h2>Verificar '+esc(ofDe(j))+'</h2><p class="muted" style="margin:0">'+esc([j.r.cliente,'MM '+j.r.mm].filter(Boolean).join(' · '))+'. Quanto já está feito? Os indicadores contam esta quantidade. Se for a quantidade toda, a OF fica concluída e sai da pilha.</p>'+
     '<div class="tiles" style="margin-top:10px">'+[0.25,0.5,0.75,1].map(function(f){ var q=Math.round(tot*f); return '<button class="tile" type="button" data-vq="'+q+'" style="min-height:56px"><b style="font-size:18px">'+(f===1?'Tudo':Math.round(f*100)+'%')+'</b><span class="small">'+fmt(q,0)+'</span></button>' }).join('')+'</div>'+
-    '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px">Quantidade feita <input id="vqQ" inputmode="numeric" value="'+(atual||'')+'" placeholder="0" style="width:120px;font-size:16px"> de '+fmt(tot,0)+' uds</label>'+
+    '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px">Quantidade feita <input id="vqQ" inputmode="numeric" value="'+(tudo? tot : (atual||''))+'" placeholder="0" style="width:120px;font-size:16px"> de '+fmt(tot,0)+' uds</label>'+
     (atual?'<p class="small muted" style="margin:4px 0 0">Verificado antes: '+fmt(atual,0)+'.</p>':'')+
     /* tempo real que demorou (sugestão Mónica Asensi, 15/12/2026): a verificação faz-se muitas vezes só no fim do turno,
        por isso a hora a que se verifica não diz nada; o tempo escrito aqui é que entra na velocidade do cortante */
     '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px">'+
-      '<label class="small" style="display:flex;gap:8px;align-items:center">Tempo que demorou <input id="vqT" placeholder="h:mm" value="'+(ant.h? esc(hmTxt(ant.h)) : '')+'" style="width:80px;font-size:16px"></label>'+
+      '<label class="small" style="display:flex;gap:8px;align-items:center">Tempo total que demorou <b class="bad">*</b> <input id="vqT" placeholder="h:mm" value="'+(ant.h? esc(hmTxt(ant.h)) : '')+'" style="width:80px;font-size:16px"></label>'+
       '<label class="small" style="display:flex;gap:8px;align-items:center">Pessoas <input id="vqP" inputmode="numeric" value="'+(ant.n||(cr? cr.n : 1))+'" style="width:56px;font-size:16px"></label></div>'+
-    '<p class="small muted" style="margin:4px 0 0">Opcional. Ex.: 2:30. Fica guardado com a verificação'+(j.cort? ' e entra na velocidade do cortante '+esc(j.cort) : '')+', mesmo que verifique no fim do turno.</p>'+
+    '<p class="small muted" style="margin:4px 0 0">Obrigatório. Tempo desde o início desta OF até agora (ex.: 2:30), mesmo que verifique só no fim do turno. '+(j.cort? 'Entra na velocidade do cortante '+esc(j.cort)+'.' : 'Fica guardado com a verificação.')+'</p>'+
     '<div class="foot"><span class="err" id="vqE"></span>'+(atual?'<button class="btn ghost" id="vqZ">Tirar verificação</button>':'')+'<button class="btn" id="vqX">Cancelar</button><button class="btn primary" id="vqOk">Guardar verificação</button></div>',
   function(box){ var inp=$('vqQ'); inp.focus(); inp.select();
     box.querySelectorAll('[data-vq]').forEach(function(t){ t.onclick=function(){ inp.value=t.dataset.vq } });
     var fim=function(q, h, n){ var f=Object.assign({}, E.plano.feito||{});
       if(q>0){ f[j.k]={q:q, em:A.nowIso(), por:S.uid||'', porNome:S.names[S.uid]||''}; if(h){ f[j.k].h=h; f[j.k].n=n } } else delete f[j.k];
       /* tempo novo ou alterado: uma medição real do cortante (só se a OF tem cortante e quem verifica pode registar medições) */
-      if(q>0 && h && j.cort && podeVel() && (Math.abs((ant.h||0)-h)>0.001 || ant.q!==q || ant.n!==n))
-        A.add('emb_cortreg',{cortante:String(j.cort), of:j.r.of||'', data:E.data||A.today(), qtd:q, pessoas:n, horas:h, obs:'Verificação no plano', porNome:S.names[S.uid]||''}).catch(function(){});
+      /* só a parte nova (quantidade e tempo a mais desde a última verificação com tempo): não se conta duas vezes a mesma produção */
+      var dq=q-(ant.h? ant.q||0 : 0), dh=h-(ant.h||0);
+      if(q>0 && h && j.cort && dq>0 && dh>0.001)
+        A.add('emb_cortreg',{cortante:String(j.cort), of:j.r.of||'', data:E.data||A.today(), qtd:dq, pessoas:n, horas:dh, obs:'Verificação no plano', porNome:S.names[S.uid]||''}).catch(function(){});
       E.plano.feito=f; A.closeModal(); gravar(f) };
     $('vqX').onclick=A.closeModal; if($('vqZ')) $('vqZ').onclick=function(){ fim(0) };
     $('vqOk').onclick=function(){ var q=Math.round(A.num(inp.value)); if(!(q>=0) || (tot && q>tot)){ $('vqE').textContent='Entre 0 e '+fmt(tot,0)+'.'; return }
       var tt=$('vqT').value.trim(), h=tt? horasDe(tt) : null, n=Math.round(A.num($('vqP').value));
-      if(tt && !(h>0 && h<24)){ $('vqE').textContent='Tempo inválido (ex.: 2:30).'; return } if(h && !(n>=1 && n<=30)){ $('vqE').textContent='Pessoas entre 1 e 30.'; return }
+      if(q>atual && !tt){ $('vqE').textContent='Indique o tempo que demorou (ex.: 2:30).'; $('vqT').focus(); return }
+      if(ant.h && h && h<ant.h-0.001){ $('vqE').textContent='O tempo é o total desde o início: não pode ser menor do que o já indicado ('+hmTxt(ant.h)+').'; return }
+      if(tt && !(h>0 && h<72)){ $('vqE').textContent='Tempo inválido (ex.: 2:30).'; return } if(h && !(n>=1 && n<=30)){ $('vqE').textContent='Pessoas entre 1 e 30.'; return }
       fim(q, h, n) } });
 }
 function findCrewRef(T, ref){ var p=ref.split('|'); return (T[p[0]]||[]).filter(function(c){return c.id===p[1]})[0] }

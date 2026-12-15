@@ -998,9 +998,9 @@ p .es-p{display:inline-flex}
 .pp-prop{margin-top:6px;padding:4px 8px;border-left:3px solid var(--info);background:var(--info-soft);border-radius:6px;line-height:1.5}
 /* indicadores: cabeçalho da tabela fixo e barra de deslocação sempre à vista (análise de 15/12/2026) */
 .kp-tab{margin-bottom:10px}
-.kp-tab .tw{max-height:calc(100vh - 170px);overflow:auto}
+.kp-tab .tw{max-height:calc(100vh - var(--kp-top,60px) - 40px);overflow:auto}
 .kp-tab .t thead th{z-index:2}
-.kp-filtxt{position:sticky;top:0;z-index:3;background:var(--bg);padding:6px 2px;color:var(--muted)}
+.kp-filtxt{position:sticky;top:var(--kp-top,0px);z-index:3;background:var(--bg);padding:6px 2px;color:var(--muted)}
 .kp-filtxt b{color:var(--fg)}
 .kp-corr{cursor:pointer;border:0;font:inherit;font-size:12px}
 /* registos de um valor: a tabela faz scroll dentro do modal (barra lateral à vista) e o cabeçalho fica fixo */

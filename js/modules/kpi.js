@@ -752,6 +752,7 @@ A.register('kpi',{
         box.querySelectorAll('[data-kdes]').forEach(function(b){ b.onclick=function(){ A.closeModal(); var g=b.dataset.kdes; if(g==='__reg') return registos(id);
           x.path.forEach(function(v,i){ P.f[P.rows[i]]=[v] }); P.rows=P.rows.slice(0,x.nivel+1).concat([g]); re() } }) }) });
     r.querySelectorAll('[data-kreg]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); registos(b.dataset.kreg) } });
+    fixaCabecalho(r);
     if($('kpPdf')) $('kpPdf').onclick=janelaPdf;
     if($('kpObj')) $('kpObj').onclick=objetivos;
   }
@@ -818,6 +819,15 @@ function corrDetalhe(f, voltar){ var L=corrDe(f), pode=podeEditar();
       await A.put('kpi_corr', c.id, o); await recalcular(c.wk); A.closeModal(); A.toast('Correção anulada. Indicadores atualizados.'); A.render() } });
     document.querySelectorAll('[data-cop]').forEach(function(b){ b.onclick=function(){ passar(L[+b.dataset.cop]) } });
   }) }
+/* cabeçalho da tabela sempre à vista (pedido do João, 15/12/2026): a caixa da tabela fica logo abaixo das barras fixas do topo.
+   Ao rodar a roda do rato sobre a tabela, primeiro a página sobe até a caixa encostar às barras; depois desloca-se a tabela. */
+function fixaCabecalho(r){ var kt=r.querySelector('.kp-tab'), tw=kt&&kt.querySelector('.tw'); if(!tw) return;
+  var topo=function(){ var b=0; document.querySelectorAll('.top, .subnav, .tabs-top').forEach(function(x){ var q=x.getBoundingClientRect(), cs=getComputedStyle(x); if(cs.position==='sticky'||cs.position==='fixed') b=Math.max(b, q.bottom) }); return Math.max(0, Math.round(b)) };
+  var ajusta=function(){ kt.style.setProperty('--kp-top', topo()+'px') }; ajusta();
+  tw.addEventListener('wheel', function(e){ if(!e.deltaY) return; var ft=kt.querySelector('.kp-filtxt'), alvo=topo()+(ft? ft.offsetHeight : 0), t=tw.getBoundingClientRect().top, d=t-alvo;
+    if(Math.abs(d)<=2) return;
+    if(d<0 || (e.deltaY>0 && d>0)){ e.preventDefault(); window.scrollBy(0, e.deltaY>0 && d>0? Math.min(e.deltaY, d) : d) } }, {passive:false});
+  window.addEventListener('resize', ajusta) }
 /* contexto da correção (pedido do João, 15/12/2026): a hora dos registos corrigidos, os registos do SAP desse turno tal como vieram
    (antes da correção) e operadores prováveis: quem registou nesse turno, quem estava antes e depois na máquina e o Registo de horas */
 async function corrContexto(f, L, escolher){

@@ -99,8 +99,35 @@ function gravarPlano(){
   return A.put(COL, id, {tipo:'plano', em:em, por:quem(), ficheiro:P.nome||'', ofs:lista, maq:maq, conf:conf})
     .then(function(){ return pedirSap(lista) }).then(function(){ E.pre=null; E.plano=null; E.f=conf.prepMantidas.length||conf.prepSairam.length? 'conf' : 'por'; A.toast('Plano importado: '+lista.length+' OF. A SAP é lida pelo leitor do FLOW.'); A.render() }) }
 
+/* ---------- ficha do MM para a prepress (pedido da Prepress, 15/12/2026): cliente, montagem, cartolina base, verniz e exceções.
+   Vem das specs da SAP (produto acabado Z_PRODUTOACABADO + cortante em Z_MAT_APOIO_PROD), via Embalamento.specs(). ---------- */
+function specMM(mm){ try{ return (window.Embalamento && Embalamento.specs()[String(mm)]) || null }catch(e){ return null } }
+/* nome do cliente: a SAP só dá o n.º de cliente; o nome sai dos mapas de entregas (MM com o mesmo n.º de cliente) */
+var _cli=null;
+function cliNome(s){ if(!s) return ''; if(s.cliente) return s.cliente; if(!s.nCliente) return '';
+  var L=A.list('emb_mapas'); if(!_cli || _cli.n!==L.length){ var m={}, SP=window.Embalamento? Embalamento.specs() : {};
+    L.forEach(function(d){ (d.linhas||[]).forEach(function(r){ var x=SP[String(r.mm)]; if(r.cliente && x && x.nCliente && !m[x.nCliente]) m[x.nCliente]=r.cliente }) }); _cli={n:L.length, m:m} }
+  return _cli.m[s.nCliente] || ('cliente n.º '+s.nCliente) }
+/* montagem a partir do nome do cortante: "C_S0088BM03_Pack Ro-85 …15Ex." -> "S0088BM03" */
+function montagem(s){ var c=s && s.cortante? String(s.cortante) : ''; var m=c.match(/S\d{4}[A-Z]?M\d{2}/i); return m? m[0].toUpperCase() : (c? c.split('_').slice(0,2).join('_') : '') }
+/* exceções a ter em atenção na prepress: operações da OF e campos da SAP fora do normal */
+function excecoes(s, of){ var r=[], so=sap(of)||{};
+  if((so.ops||[]).some(function(o){ return /guilhot/i.test((o.d||'')+' '+(o.posto||'')) })) r.push('Corta na guilhotina');
+  if(s){ if(s.aplicacoes) r.push('Aplicações: '+s.aplicacoes); if(s.plastificacao && !/^n[aã]o$/i.test(s.plastificacao)) r.push('Plastificação: '+s.plastificacao);
+    if(s.tipoEstampagem) r.push('Estampagem: '+s.tipoEstampagem); if(s.contracolagem && !/^n[aã]o$/i.test(s.contracolagem)) r.push('Contracolagem: '+s.contracolagem) }
+  if(so.texto) r.push(so.texto);
+  return r }
+function fichaMM(mm, of){ var s=specMM(mm); if(!s) return '<small class="pp-fic muted">Sem specs da SAP para este MM.</small>';
+  var mt=montagem(s), L=[];
+  if(cliNome(s)) L.push('<span><i>Cliente</i>'+esc(cliNome(s))+'</span>');
+  if(mt) L.push('<span><i>Montagem</i><b class="mono">'+esc(mt)+'</b>'+(s.exemplares? ' · '+fN(s.exemplares)+' exp.' : '')+'</span>');
+  if(s.cartolinaBase) L.push('<span><i>Cartolina base</i>'+esc(s.cartolinaBase)+'</span>');
+  if(s.verniz || s.vernizVerso) L.push('<span><i>Verniz</i>'+esc([s.verniz, s.vernizVerso? 'verso: '+s.vernizVerso : ''].filter(Boolean).join(' · '))+(s.reservaVerniz && !/^n[aã]o$/i.test(s.reservaVerniz)? ' · reserva: '+esc(s.reservaVerniz) : '')+'</span>');
+  var x=excecoes(s, of);
+  return '<small class="pp-fic">'+L.join('')+'</small>'+(x.length? '<span class="pp-exc">'+x.map(function(t){ return '<b>⚠ '+esc(t)+'</b>' }).join('')+'</span>' : '') }
+
 /* ---------- vista ---------- */
-function pillsEx(a){ return a.ex.map(function(e){ return '<span class="pp-sku"><b class="num">'+(e.n? fN(e.n)+'×' : '?×')+'</b> '+esc(e.d||e.mm)+' <small class="mono muted">'+esc(e.mm)+(e.cort?' · exemplares do cortante':(e.n?'':' · exemplares não indicados na SAP'))+'</small></span>' }).join('') }
+function pillsEx(a, of){ return a.ex.map(function(e){ return '<span class="pp-sku"><b class="num">'+(e.n? fN(e.n)+'×' : '?×')+'</b> '+esc(e.d||e.mm)+' <small class="mono muted">'+esc(e.mm)+(e.cort?' · exemplares do cortante':(e.n?'':' · exemplares não indicados na SAP'))+'</small>'+fichaMM(e.mm, of)+'</span>' }).join('') }
 function linhaMat(c, fmt){ return '<div class="pp-mat"><span>'+esc(c.d)+'</span>'+(fmt&&formato(c.d)? ' <span class="pill mute">'+esc(formato(c.d))+'</span>' : '')+' <b class="num">'+fN(c.q)+' '+esc(c.um)+'</b></div>' }
 /* tintas: cor, nome sem códigos (FEP25:, 91808932, JP02) e kg alinhados à direita */
 var INK=[[/cyan|ciano/i,'c'],[/magent/i,'m'],[/yellow|amarel/i,'y'],[/black|preto|negro/i,'k'],[/orange|laranja/i,'or'],[/green|verde/i,'gr'],[/violet|violeta|roxo/i,'vi'],[/\bred\b|vermelh|rubine|warm red/i,'rd'],[/\bblue\b|azul|reflex/i,'bl'],[/white|branco/i,'wh']];
@@ -134,7 +161,7 @@ function linha(of, i, P){
   var r='<tr class="pp-r'+(e.k==='ok'?' feito':'')+'" data-of="'+esc(of)+'">'+
     '<td class="pp-ck"><label class="pp-lbl"><input type="checkbox" data-ck="'+esc(of)+'"'+(chk?' checked':'')+(pode?'':' disabled')+'><span>Já preparado</span></label>'+(chk? '<small class="muted">'+esc(d.prep.por||'')+' · '+esc(A.fdate((d.prep.em||'').slice(0,10)))+'</small>' : '')+'</td>'+
     '<td><b class="mono">'+esc(of)+'</b><br><small class="muted">#'+(i+1)+(a&&a.ini? ' · '+esc(a.ini) : '')+'</small></td>'+
-    '<td>'+(a? pillsEx(a)+(a.combinada? '<span class="pill info">Folha combinada · '+a.ex.length+' SKU</span>' : '') : (s&&s.erro? '<span class="pill bad">'+esc(s.erro)+'</span>' : '<span class="muted">'+esc(P.maq&&P.maq[of]? P.maq[of]+' · ' : '')+'à espera da SAP</span>'))+'</td>'+
+    '<td>'+(a? pillsEx(a, of)+(a.combinada? '<span class="pill info">Folha combinada · '+a.ex.length+' SKU</span>' : '') : (s&&s.erro? '<span class="pill bad">'+esc(s.erro)+'</span>' : '<span class="muted">'+esc(P.maq&&P.maq[of]? P.maq[of]+' · ' : '')+'à espera da SAP</span>'))+'</td>'+
     '<td class="num">'+(a? esc(a.folhas) : '')+'</td>'+
     '<td>'+(a? celMat(a.cart, true) : '')+'</td>'+
     '<td>'+(a? celMat(a.chapas, true) : '')+'</td>'+

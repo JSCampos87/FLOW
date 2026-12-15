@@ -78,7 +78,7 @@ Cada setor tem uma cor própria, usada na barra fina do topo dos cartões, no í
 | Corte e Vinco | `--c-cv` | `#e0612d` (laranja) |
 | Colagem | `--c-col` | `#b0379b` (rosa/violeta) |
 | Pasaban (cortadora) | `--c-pas` | `#c62828` (vermelho) |
-| IOBOX (contracolagem) | `--c-iob` | `#1d1d1b` (preto) |
+| IOBOX (contracolagem) | `--c-iob` | `#22a05a` (verde) |
 | Embalamento | `--c-emb` | `#4f7a0f` |
 | Logística | `--c-log` | `#0e8a9a` |
 | Qualidade | `--c-qual` | `#176b3a` |
@@ -89,7 +89,7 @@ Cada setor tem uma cor própria, usada na barra fina do topo dos cartões, no í
 | Projetos | `--c-proj` | `#a21caf` |
 | Configuração | `--c-cfg` | `#5a6771` |
 
-**Cores dos processos (João, 15/12/2026):** impressão azul, corte e vinco laranja, colagem rosa/violeta, Pasaban vermelho, IOBOX preto. Valem em toda a app: indicadores, setores, ícones, postos, escala de fim de semana e mapas. Nunca usar outra cor para estes processos.
+**Cores dos processos (João, 15/12/2026):** impressão azul, corte e vinco laranja, colagem rosa/violeta, Pasaban vermelho, contracolagem (IOBOX) verde. Valem em toda a app: indicadores, setores, ícones, postos, escala de fim de semana e mapas. Nunca usar outra cor para estes processos.
 
 Setor novo: escolher uma cor que não colida com as existentes nem com os estados, acrescentar `--c-<id>` em `:root` e nesta tabela.
 

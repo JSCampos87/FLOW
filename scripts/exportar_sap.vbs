@@ -96,7 +96,7 @@ Err.Clear
 n = con.Children.Count
 con.Children(0).CreateSession
 If Err.Number <> 0 Then Falha "não foi possível abrir uma sessão nova (já há 6 abertas?)."
-For k = 1 To 60
+For k = 1 To 240
   WScript.Sleep 250
   If con.Children.Count > n Then Exit For
 Next

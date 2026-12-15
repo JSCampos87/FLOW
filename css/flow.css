@@ -1002,7 +1002,15 @@ p .es-p{display:inline-flex}
 .kp-tab .t thead th{z-index:2}
 .kp-filtxt{position:sticky;top:0;z-index:3;background:var(--bg);padding:6px 2px;color:var(--muted)}
 .kp-filtxt b{color:var(--fg)}
-.kp-corr{cursor:help}
+.kp-corr{cursor:pointer;border:0;font:inherit;font-size:12px}
+/* registos de um valor: a tabela faz scroll dentro do modal (barra lateral à vista) e o cabeçalho fica fixo */
+.kp-regtw{max-height:62vh;overflow:auto}
+.kp-regtw thead th{position:sticky;top:0;background:var(--surface);z-index:1}
+.kp-cd{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;margin:10px 0;display:grid;gap:4px}
+.kp-cdv{font-size:15px}
+.kp-ct{background:var(--warn-soft);border-radius:8px;padding:6px 10px;font-size:13px}
+.kp-ct.ok{background:var(--ok-soft)}
+.kp-cd .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 
 /* oee.js / kpiqual.js */
 .oee-t td.oee-m{border-left:4px solid var(--c);white-space:nowrap}

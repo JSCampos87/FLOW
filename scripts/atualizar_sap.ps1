@@ -104,10 +104,15 @@ function ProdutoAcabado($linhas, $sb, [ref]$n, [ref]$usadas) {
     @('comprimento', $C.comprimento), @('largura', $C.largura), @('nCores', $C.nCores), @('gramagem', $C.gramagem), @('espessura', $C.espessura), @('alturaCaixa', $C.alturaCaixa), @('area', $C.area)) | Where-Object { $_[1] -ge 0 }
   $YNC = @(@('cantoneiras', $C.cantoneiras), @('retratil', $C.retratil)) | Where-Object { $_[1] -ge 0 }
   $iMM = $C.mm; $iAlt = $C.altura; $iPro = $C.protecao
+  # nome do cliente: a IH09 só traz o n.º; os nomes vêm de clientes.txt (n.º<TAB>nome), lido da XD03 (ler_clientes.vbs, só consulta)
+  $CLI = @{}; $fc = Join-Path $Pasta 'clientes.txt'
+  if (Test-Path -LiteralPath $fc) { foreach ($l in [IO.File]::ReadAllLines($fc, [Text.Encoding]::Unicode)) { $c2 = $l.Split("`t"); if ($c2.Count -ge 2 -and $c2[1].Trim()) { $CLI[$c2[0].Trim()] = $c2[1].Trim() } } }
+  $iCli = $C.cliente; $iNCli = $C.nCliente
   for ($i = 1; $i -lt $linhas.Count; $i++) { $r = $linhas[$i]
     $mm = ([string]$r[$iMM]).Trim() -replace '\.0$', ''; if (-not $mm) { continue }
     $p = New-Object Collections.Generic.List[string]; $p.Add('"mm":' + (Q $mm))
     foreach ($c in $TXT) { $v = ([string]$r[$c[1]]).Trim(); if ($v) { $p.Add('"' + $c[0] + '":' + (Q $v)) } }
+    if ($iNCli -ge 0 -and $CLI.Count -and ($iCli -lt 0 -or -not ([string]$r[$iCli]).Trim())) { $nc = ([string]$r[$iNCli]).Trim(); if ($CLI.ContainsKey($nc)) { $p.Add('"cliente":' + (Q $CLI[$nc])) } }
     if ($iAlt -ge 0) { $t = (([string]$r[$iAlt]).Trim() -replace '\s*cm$', '').Replace(',', '.'); $x = 0.0
       if ($t -and [double]::TryParse($t, [Globalization.NumberStyles]::Float, $inv, [ref]$x)) { $p.Add('"alturaPalete":' + [math]::Round($x * 10).ToString($inv)) } }   # cm -> mm
     foreach ($c in $NUM) { $t = ([string]$r[$c[1]]).Trim().Replace(' ', '').Replace(',', '.'); if ($t -match '^-?[0-9]+(\.[0-9]+)?') { $t = $Matches[0] }; $x = 0.0
@@ -160,6 +165,19 @@ try {
     $out = & cscript.exe //nologo $vbs $Pasta $Classes 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw ('Exportação da SAP falhou: ' + $out.Trim()) }
     Log ('SAP: ' + ($out.Trim() -replace '\s*\r?\n\s*', ' | '))
+    # clientes novos: os n.º das specs que ainda não estão em clientes.txt são lidos na XD03 (só consulta) e acrescentados
+    $fpa = Join-Path $Pasta 'mm_Z_PRODUTOACABADO.txt'; $fc = Join-Path $Pasta 'clientes.txt'
+    if (Test-Path -LiteralPath $fpa) { try {
+      $L = [IO.File]::ReadAllLines($fpa); $hi = -1; for ($i = 0; $i -lt [math]::Min(20, $L.Count); $i++) { if ($L[$i] -match 'de Cliente') { $hi = $i; break } }
+      if ($hi -ge 0) { $H = $L[$hi].Split("`t"); $ci = -1; for ($j = 0; $j -lt $H.Count; $j++) { if ($H[$j] -match 'de Cliente') { $ci = $j; break } }
+        $ja = @{}; if (Test-Path -LiteralPath $fc) { foreach ($l in [IO.File]::ReadAllLines($fc, [Text.Encoding]::Unicode)) { $ja[$l.Split("`t")[0].Trim()] = 1 } }
+        $novos = @{}; for ($i = $hi + 1; $i -lt $L.Count; $i++) { $v = ($L[$i].Split("`t")[$ci] + '').Trim(); if ($v -match '^\d{5,10}$' -and -not $ja.ContainsKey($v)) { $novos[$v] = 1 } }
+        if ($novos.Count) { $tl = Join-Path $Pasta 'clientes_novos.txt'; $ts = Join-Path $Pasta 'clientes_lidos.txt'
+          [IO.File]::WriteAllLines($tl, [string[]]$novos.Keys)
+          $o2 = & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_clientes.vbs') $tl $ts 2>&1 | Out-String
+          if (Test-Path -LiteralPath $ts) { $add = @([IO.File]::ReadAllLines($ts, [Text.Encoding]::Unicode) | Where-Object { $_.Split("`t").Count -ge 2 -and $_.Split("`t")[1].Trim() })
+            if ($add.Count) { [IO.File]::AppendAllLines($fc, [string[]]$add, [Text.Encoding]::Unicode) }
+            Log ("Clientes: {0} novos, {1} com nome (XD03)." -f $novos.Count, $add.Count) } else { Log ('Clientes: XD03 falhou: ' + $o2.Trim()) } } } } catch { Log ('Clientes: ' + $_.Exception.Message) } }
   }
   # ficheiros: mm_<CLASSE>.txt das classes pedidas; sem eles, o .xlsx/.txt mais recente (produto acabado)
   $fs = @($Classes.Split(',') | ForEach-Object { Get-Item -LiteralPath (Join-Path $Pasta ('mm_' + $_.Trim() + '.txt')) -ErrorAction SilentlyContinue } | Where-Object { $_ })

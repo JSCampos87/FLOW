@@ -69,10 +69,20 @@ function estado(of){
 /* ---------- importar o plano ---------- */
 function maqDe(l){ var u=String(l).toUpperCase(), lista=MAQS.concat((A.maquinas? A.maquinas('Impressão') : []).map(function(m){ return String(m.nome||'').toUpperCase() }));
   for(var i=0;i<lista.length;i++){ if(lista[i] && u.indexOf(lista[i])>=0) return lista[i] } return '' }
-function extrair(txt){ var vistos={}, r=[], maq='';
+/* além das OF, o plano traz por referência (MM) a quantidade e o «Nº Exemplares»: numa folha com vários modelos é a proporção
+   de cada um (ex.: 4 × Juliana + 8 × Caldo Verde). Fica em ex:{OF:[{mm,d,q,n}]} (pedido do João, 15/12/2026). */
+function extrair(txt){ var vistos={}, r=[], maq='', cur=null, ult=null;
   String(txt).split(/\r?\n/).forEach(function(l){ var m2=maqDe(l); if(m2) maq=m2;
-    var re=/(?:^|\D)(1[12]\d{5}|30\d{5})(?!\d)/g, m; while((m=re.exec(l))){ if(vistos[m[1]]) continue; vistos[m[1]]=1; r.push({of:m[1], maq:m2||maq}) } });
+    var re=/(?:^|\D)(1[12]\d{5}|30\d{5})(?!\d)/g, m; while((m=re.exec(l))){ if(vistos[m[1]]){ cur=r.filter(function(x){ return x.of===m[1] })[0]||cur; continue } vistos[m[1]]=1; cur={of:m[1], maq:m2||maq}; r.push(cur); ult=null }
+    var mm=l.match(/(?:^|\D)([38]000\d{6})(?!\d)/);
+    if(mm && cur){ var q=l.match(/([\d.]+)\s*UN\b/), d=l.slice(l.indexOf(mm[1])+mm[1].length).replace(/\s+[\d.]+\s*UN\b.*$/,'').trim();
+      cur.ex=cur.ex||[]; ult=cur.ex.filter(function(e){ return e.mm===mm[1] })[0]; if(!ult){ ult={mm:mm[1], d:d.slice(0,60), q:q? +q[1].replace(/\./g,'') : null, n:null}; cur.ex.push(ult) } }
+    var ne=l.match(/Exemplares\s*:?\s*(\d+)/i); if(ne && ult) ult.n=+ne[1] });
   return r }
+/* exemplares por MM do plano mais recente que traz esta OF */
+function exPlano(of){ var p=planos(); for(var i=0;i<p.length;i++){ var e=p[i].ex&&p[i].ex[of]; if(e&&e.length) return e } return null }
+function comPlano(a, of){ var pe=exPlano(of); if(!a || !pe) return a; a=Object.assign({}, a, {ex:a.ex.map(function(e){ return Object.assign({}, e) }), pe:pe});
+  a.ex.forEach(function(e){ var p=pe.filter(function(x){ return x.mm===e.mm && x.n })[0]; if(p && (!e.n || e.calc || e.cort)){ e.n=p.n; e.calc=false; e.cort=false; e.plano=true } }); return a }
 function loadPdf(){ if(window.pdfjsLib) return Promise.resolve();
   var base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
   return new Promise(function(res,rej){ var s=document.createElement('script'); s.src=base+'pdf.min.js'; s.onload=function(){ pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js'; res() }; s.onerror=rej; document.head.appendChild(s) }) }
@@ -98,9 +108,9 @@ function pedirSap(ofs){ var f=A.get(COL,'_fila')||{}, s={}; (f.ofs||[]).concat(o
 function gravarPlano(){
   var P=E.pre; if(!P || !P.ofs.length) return Promise.resolve();
   var em=new Date().toISOString(), id='plano_'+em.replace(/\D/g,'').slice(0,14), lista=P.ofs.map(function(x){ return x.of }), maq={};
-  P.ofs.forEach(function(x){ if(x.maq) maq[x.of]=x.maq });
+  var ex={}; P.ofs.forEach(function(x){ if(x.maq) maq[x.of]=x.maq; if(x.ex && x.ex.some(function(e){ return e.n })) ex[x.of]=x.ex });
   var conf=conferir(lista, planos()[0]);
-  return A.put(COL, id, {tipo:'plano', em:em, por:quem(), ficheiro:P.nome||'', ofs:lista, maq:maq, conf:conf})
+  return A.put(COL, id, {tipo:'plano', em:em, por:quem(), ficheiro:P.nome||'', ofs:lista, maq:maq, ex:ex, conf:conf})
     .then(function(){ return pedirSap(lista) }).then(function(){ E.pre=null; E.plano=null; E.f=conf.prepMantidas.length||conf.prepSairam.length? 'conf' : 'por'; A.toast('Plano importado: '+lista.length+' OF. A SAP é lida pelo leitor do FLOW.'); A.render() }) }
 
 /* ---------- ficha do MM para a prepress (pedido da Prepress, 15/12/2026): cliente, montagem, cartolina base, verniz e exceções.
@@ -131,7 +141,7 @@ function fichaMM(mm, of){ var s=specMM(mm); if(!s) return '<small class="pp-fic 
   return '<small class="pp-fic">'+L.join('')+'</small>'+(x.length? '<span class="pp-exc">'+x.map(function(t){ return '<b>⚠ '+esc(t)+'</b>' }).join('')+'</span>' : '') }
 
 /* ---------- vista ---------- */
-function pillsEx(a, of){ return a.ex.map(function(e){ return '<span class="pp-sku"><b class="num">'+(e.n? fN(e.n)+'×' : '?×')+'</b> '+esc(e.d||e.mm)+' <small class="mono muted">'+esc(e.mm)+(e.cort?' · exemplares do cortante':e.calc?' · calculado: quantidade ÷ folhas':(e.n?'':' · exemplares não indicados na SAP'))+'</small>'+fichaMM(e.mm, of)+'</span>' }).join('') }
+function pillsEx(a, of){ return a.ex.map(function(e){ return '<span class="pp-sku"><b class="num">'+(e.n? fN(e.n)+'×' : '?×')+'</b> '+esc(e.d||e.mm)+' <small class="mono muted">'+esc(e.mm)+(e.plano?' · exemplares do plano':e.cort?' · exemplares do cortante':e.calc?' · calculado: quantidade ÷ folhas':(e.n?'':' · exemplares não indicados na SAP'))+'</small>'+fichaMM(e.mm, of)+'</span>' }).join('') }
 function linhaMat(c, fmt){ return '<div class="pp-mat"><span>'+esc(c.d)+'</span>'+(fmt&&formato(c.d)? ' <span class="pill mute">'+esc(formato(c.d))+'</span>' : '')+' <b class="num">'+fN(c.q)+' '+esc(c.um)+'</b></div>' }
 /* tintas: cor, nome sem códigos (FEP25:, 91808932, JP02) e kg alinhados à direita */
 var INK=[[/cyan|ciano/i,'c'],[/magent/i,'m'],[/yellow|amarel/i,'y'],[/black|preto|negro/i,'k'],[/orange|laranja/i,'or'],[/green|verde/i,'gr'],[/violet|violeta|roxo/i,'vi'],[/\bred\b|vermelh|rubine|warm red/i,'rd'],[/\bblue\b|azul|reflex/i,'bl'],[/white|branco/i,'wh']];
@@ -163,12 +173,15 @@ function detalhe(of, s){
 function mesmaFolha(of, a, P){ if(!a || !a.maq || !a.folhas || a.ex.length!==1) return [];
   return (P.ofs||[]).filter(function(o){ if(o===of) return false; var s=sap(o); if(!s||s.erro) return false; var b=analisa(s); return b.maq===a.maq && b.folhas===a.folhas && b.ini===a.ini && b.ex.length===1 })
     .map(function(o){ return {of:o, e:analisa(sap(o)).ex[0]} }) }
-function propFolha(of, a, P){ var e=a&&a.ex.length===1? a.ex[0] : null; if(!e) return ''; var ir=mesmaFolha(of, a, P); if(!ir.length && !e.ct) return '';
+function propFolha(of, a, P){
+  if(a && a.pe && a.pe.length>1){ var tp=a.pe.reduce(function(t,x){ return t+(x.n||0) },0);
+    return '<div class="pp-prop small"><b>Na folha, segundo o plano'+(tp?' ('+fN(tp)+' exp.)':'')+':</b> '+a.pe.map(function(x){ return (x.n? fN(x.n)+'×' : '?×')+' '+esc(x.d||x.mm)+' <span class="mono muted">'+esc(x.mm)+(x.q?' · '+fN(x.q)+' uds':'')+'</span>' }).join(' + ')+'</div>' }
+  var e=a&&a.ex.length===1? a.ex[0] : null; if(!e) return ''; var ir=mesmaFolha(of, a, P); if(!ir.length && !e.ct) return '';
   var tot=ir.reduce(function(t,x){ return t+(x.e.n||0) }, e.n||0);
   return '<div class="pp-prop small"><b>Mesma folha'+(e.ct? ' · cortante de '+fN(e.ct)+' exp.' : '')+':</b> '+[{of:of,e:e}].concat(ir).map(function(x){ return fN(x.e.n||0)+'× '+esc(x.e.d||x.e.mm)+' <span class="mono muted">(OF '+esc(x.of)+')</span>' }).join(' + ')+
     (e.ct && tot<e.ct? ' <span class="pill warn">faltam '+fN(e.ct-tot)+' exp. de outra OF fora deste plano</span>' : '')+(e.ct && tot>e.ct? ' <span class="pill bad">soma '+fN(tot)+' > cortante</span>' : '')+'</div>' }
 function linha(of, i, P){
-  var s=sap(of), e=estado(of), d=ofDoc(of), a=s&&!s.erro? analisa(s) : null, aberto=!!E.abre[of];
+  var s=sap(of), e=estado(of), d=ofDoc(of), a=s&&!s.erro? comPlano(analisa(s), of) : null, aberto=!!E.abre[of];
   var pode=!!a, chk=d&&d.prep;
   var r='<tr class="pp-r'+(e.k==='ok'?' feito':'')+'" data-of="'+esc(of)+'">'+
     '<td class="pp-ck"><label class="pp-lbl"><input type="checkbox" data-ck="'+esc(of)+'"'+(chk?' checked':'')+(pode?'':' disabled')+'><span>Já preparado</span></label>'+(chk? '<small class="muted">'+esc(d.prep.por||'')+' · '+esc(A.fdate((d.prep.em||'').slice(0,10)))+'</small>' : '')+'</td>'+

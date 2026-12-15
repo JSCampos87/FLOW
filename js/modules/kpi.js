@@ -769,8 +769,50 @@ function registos(id){ var x=linhaPV(id); if(!x) return; var L=S._kpPV.F.filter(
       {l:'Máquina',v:function(f){ return esc(K.maqInfo(f.maq).nome) }},{l:'Operador',v:function(f){ return '<span class="small">'+esc(nomeOp(f.op, f.opNum)||'–')+'</span>' }},
       {l:'OF',v:function(f){ return '<span class="mono small">'+esc(f.of)+'</span><div class="small muted">'+esc(nomeCli(f.cli))+'</div>' }},{l:'Cortante',v:function(f){ return '<span class="small">'+esc(f.cort||'–')+'</span>' }},
       {l:'Horas trab.',n:1,v:function(f){ return fmt(f.ht,2) }},{l:'Setup',n:1,v:function(f){ return fmt(f.setup,2) }},{l:'Paragens',n:1,v:function(f){ return fmt(f.avaria+f.falta+f.probTroc+f.parNProd+f.parProd+f.manut,2) }},
-      {l:'Qtd saída',n:1,v:function(f){ return fmt(f.qOut,0) }},{l:'',v:function(f){ return f.nCorr? '<span class="pill info">corrigido</span>' : '' }}],{max:600})+
-    '<div class="foot"><button class="btn primary" id="krX">Fechar</button></div>', function(){ $('krX').onclick=A.closeModal }) }
+      {l:'Qtd saída',n:1,v:function(f){ return fmt(f.qOut,0) }},{l:'',v:function(f, i){ if(!f.nCorr) return ''; var L=corrDe(f), ct=L.some(function(c){ return c.contestacao && c.contestacao.estado==='aberta' });
+        return '<button type="button" class="pill info kp-corr" data-kcorr="'+L.length+'|'+esc(f.maq+'|'+f.dia+'|'+f.turno+'|'+(f.of||''))+'" title="'+esc(corrTxt([f]))+'\nClique para ver e contestar.">corrigido</button>'+(ct?' <span class="pill warn">contestada</span>':'') }}],{max:600})+
+    '<div class="foot"><button class="btn primary" id="krX">Fechar</button></div>', function(){ $('krX').onclick=A.closeModal;
+      var m=$('modal'); if(m){ var tw=m.querySelector('.tw'); if(tw) tw.classList.add('kp-regtw') }
+      document.querySelectorAll('[data-kcorr]').forEach(function(b){ b.onclick=function(){ var p=b.dataset.kcorr.split('|'); corrDetalhe({maq:p[1], dia:p[2], turno:p[3], of:p[4]}, function(){ registos(id) }) } }) }) }
+/* correções (kpi_corr) que tocam um registo da tabela-mãe: mesma máquina, dia e turno (e a OF, se a correção a tiver) */
+function corrDe(f){ return A.list('kpi_corr').filter(function(c){ return c.estado!=='anulada' && c.maq===f.maq && c.dia===f.dia && String(c.turno)===String(f.turno) && (!c.of || !f.of || String(c.of)===String(f.of)) })
+  .sort(function(a,b){ return (a.em||'')<(b.em||'')?-1:1 }) }
+var CAMPO_NOME={fim:'Hora de fim', motivo:'Motivo da paragem', op:'Operador', anular:'Registo repetido anulado', refeicao:'Refeição', qOutOF:'Quantidade das paletes a 0', qDiv:'Quantidade ÷ poses'};
+/* ver o que a FLOW corrigiu e contestar (pedido do João, 15/12/2026): quem discorda regista a contestação (ex.: «esta hora não é para
+   fechar, é de outro operador»); quem pode corrigir anula a correção ou passa o registo a outro operador */
+function corrDetalhe(f, voltar){ var L=corrDe(f), pode=podeEditar();
+  var v=function(c, o){ var x=o? (c.originalTxt!=null? c.originalTxt : c.original) : (c.valorTxt!=null? c.valorTxt : c.valor); return x==null||x===''? '–' : String(x) };
+  A.showModal('<h2>Correções · '+esc(K.maqInfo(f.maq).nome)+' · '+esc(fdt(f.dia))+' · '+esc(TN[f.turno]||f.turno)+(f.of?' · OF '+esc(f.of):'')+'</h2>'+
+    (L.length? L.map(function(c, i){ var ct=c.contestacao;
+      return '<div class="kp-cd"><div><b>'+esc(CAMPO_NOME[c.campo]||c.campo||'')+'</b>'+(c.op?' <span class="small muted">· '+esc(c.op)+'</span>':'')+'</div>'+
+        '<div class="kp-cdv"><span class="mono">'+esc(v(c,1))+'</span> → <b class="mono">'+esc(v(c))+'</b></div>'+
+        '<div class="small muted">'+esc([c.regra? 'Regra '+c.regra : '', c.porNome, c.em? fdt(c.em.slice(0,10))+' '+c.em.slice(11,16) : ''].filter(Boolean).join(' · '))+(c.nota?'<br>Nota: '+esc(c.nota):'')+'</div>'+
+        (ct? '<div class="kp-ct'+(ct.estado==='aberta'?'':' ok')+'"><b>Contestação '+(ct.estado==='aberta'?'em aberto':'resolvida')+':</b> '+esc(ct.tipo||'')+(ct.op?' → '+esc(ct.op):'')+(ct.nota?' · '+esc(ct.nota):'')+
+          '<div class="small muted">'+esc((ct.porNome||'')+' · '+(ct.em? fdt(ct.em.slice(0,10)) : ''))+(ct.resposta?'<br>Resposta: '+esc(ct.resposta)+' ('+esc(ct.resPor||'')+')':'')+'</div></div>' : '')+
+        '<div class="acts">'+(ct&&ct.estado==='aberta'? '' : '<button class="btn sm" data-cct="'+i+'">Contestar</button>')+
+          (pode? '<button class="btn sm ghost" data-cop="'+i+'">Passar a outro operador</button><button class="btn sm ghost" data-can="'+i+'">Anular correção</button>'+(ct&&ct.estado==='aberta'?'<button class="btn sm primary" data-cres="'+i+'">Marcar resolvida</button>':'') : '')+'</div></div>' }).join('')
+      : '<p class="muted">Não encontrei a correção (pode ter sido anulada).</p>')+
+    '<div class="foot">'+(voltar?'<button class="btn" id="kcV">Voltar</button>':'')+'<button class="btn primary" id="kcX">Fechar</button></div>', function(){
+    $('kcX').onclick=A.closeModal; if($('kcV')) $('kcV').onclick=voltar;
+    var guardaCt=function(c, ct){ return A.put('kpi_corr', c.id, Object.assign({}, A.clean(c), {contestacao:ct})) };
+    document.querySelectorAll('[data-cct]').forEach(function(b){ b.onclick=function(){ var c=L[+b.dataset.cct];
+      A.openForm({title:'Contestar a correção', intro:esc((CAMPO_NOME[c.campo]||c.campo)+': '+v(c,1)+' → '+v(c)), values:{},
+        fields:[{k:'tipo',l:'O que está errado',t:'select',req:1,o:['A hora não é para fechar','O registo é de outro operador','O valor corrigido está errado','Outro'].map(function(x){ return [x,x] })},
+          {k:'op',l:'Operador certo (se for de outro operador)',list:'dlOpCt'},{k:'nota',l:'Explicação',t:'textarea',rows:3,full:1,req:1},
+          {k:'_dl',t:'html',html:'<datalist id="dlOpCt">'+A.operadores().map(function(x){ return '<option value="'+esc(x.nome)+'">' }).join('')+'</datalist>'}],
+        ok:'Registar contestação', done:'Contestação registada: quem corrige vai vê-la aqui.',
+        submit:function(x){ return guardaCt(c, {estado:'aberta', tipo:x.tipo, op:x.op? A.canon('operador', x.op) : '', nota:x.nota||'', em:A.nowIso(), por:S.uid||'', porNome:S.names[S.uid]||''}) },
+        }) } });
+    document.querySelectorAll('[data-cres]').forEach(function(b){ b.onclick=function(){ var c=L[+b.dataset.cres];
+      A.openForm({title:'Resolver a contestação', values:{}, fields:[{k:'r',l:'Resposta',t:'textarea',rows:3,full:1,req:1}], ok:'Marcar resolvida',
+        submit:function(x){ return guardaCt(c, Object.assign({}, c.contestacao, {estado:'resolvida', resposta:x.r, resEm:A.nowIso(), resPor:S.names[S.uid]||''})) }, done:'Contestação resolvida.'}) } });
+    document.querySelectorAll('[data-can]').forEach(function(b){ b.onclick=async function(){ if(b.dataset.ok!=='1'){ b.dataset.ok='1'; b.textContent='Confirmar anular'; return } var c=L[+b.dataset.can];
+      var ct=c.contestacao? Object.assign({}, c.contestacao, c.contestacao.estado==='aberta'? {estado:'resolvida', resposta:'Correção anulada', resEm:A.nowIso(), resPor:S.names[S.uid]||''} : {}) : undefined;
+      var o=Object.assign({}, A.clean(c), {estado:'anulada', anuladaEm:A.nowIso(), anuladaPor:S.names[S.uid]||''}); if(ct) o.contestacao=ct;
+      await A.put('kpi_corr', c.id, o); await recalcular(c.wk); A.closeModal(); A.toast('Correção anulada. Indicadores atualizados.'); A.render() } });
+    document.querySelectorAll('[data-cop]').forEach(function(b){ b.onclick=function(){ var c=L[+b.dataset.cop], ct=c.contestacao||{};
+      A.closeModal(); corrigir({k:c.k, campo:'op', maq:c.maq, dia:c.dia, turno:c.turno, regra:'contestacao', regraNome:'Passar a outro operador', motivo:ct.nota||'Registo de outro operador.', acao:'Escolha o operador certo deste registo.', sugestao:ct.op||'', valor:c.op||'', hora:''}) } });
+  }) }
 
 /* =====================================================================
    4) PDF HABITUAL DE PRODUÇÃO (igual a "Wss_aaaa Indicadores de Produção.pdf")

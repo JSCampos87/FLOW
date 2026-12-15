@@ -227,7 +227,7 @@ function listaBind(r){
   if($('seNovo')) $('seNovo').onclick=function(){ fornForm() };
   if($('seCfg')) $('seCfg').onclick=cfgForm;
   if($('seImp')) $('seImp').onclick=importar;
-  if($('seRev')) $('seRev').onclick=function(){ var d=A.list(CD).filter(function(x){ return x.estado==='revisao' })[0]; if(d) rever(d.id) };
+  if($('seRev')) $('seRev').onclick=function(){ RV.f=''; location.hash='#segrev-todos' };
   A.bindRows(r, function(id){ location.hash='#segforn-'+id });
   alertasAuto() }
 
@@ -276,23 +276,64 @@ function historico(f, tid){ var t=tipoDe(tid), L=docsDe(f.id, tid).sort(function
     '<div class="foot"><button class="btn primary" id="shX">Fechar</button></div>', function(b){ $('shX').onclick=A.closeModal; b.querySelectorAll('[data-hpdf]').forEach(function(x){ x.onclick=function(){ abrirPdf(x.dataset.hpdf) } });
       b.querySelectorAll('[data-hrev]').forEach(function(x){ x.onclick=function(){ rever(x.dataset.hrev) } }) }) }
 
-/* ---------- revisão: corrigir ou confirmar os dados lidos (fica quem e quando) ---------- */
-function rever(id){ var d=A.get(CD, id); if(!d) return; var f=forn(d.forn)||{}, t=tipoDe(d.tipo);
-  A.openForm({title:'Rever documento', intro:'<b>'+esc(f.nome||'')+'</b> · '+esc(d.ficheiro)+'<br>'+(d.motivos&&d.motivos.length? '<span class="se-mot">'+d.motivos.map(function(m){ return '⚠ '+esc(m) }).join('<br>')+'</span>' : 'Sem dúvidas na leitura.')+
-      (d.excerto? '<div class="se-exc"><span class="small muted">Página '+(d.pagina||'?')+' · leitura '+esc(d.leitura==='claude'?'pelo Claude':d.leitura==='texto'?'do texto':'nenhuma')+'</span><br>«'+esc(d.excerto)+'»</div>' : '')+
-      '<button type="button" class="btn sm ghost" id="srPdf">Abrir o PDF</button>',
-    values:{forn:d.forn, tipo:d.tipo, validade:d.validade||'', emissao:d.emissao||'', sem:d.validadeFonte==='sem', trab:d.trabalhador||'', nota:''},
-    fields:[{k:'forn', l:'Fornecedor', t:'select', req:1, full:1, o:forns().map(function(x){ return [x.id, x.nome] }), help:d.fornecedorDoc? 'No documento: '+d.fornecedorDoc : ''},
-      {k:'tipo', l:'Tipo de documento', t:'select', req:1, full:1, o:tipos().map(function(x){ return [x.id, x.n] })},
-      {k:'emissao', l:'Data de emissão', t:'date'}, {k:'validade', l:'Data de validade', t:'date', help:t&&t.modo==='meses'? 'Renovação a cada '+t.meses+' meses: deixe vazio para contar a partir da emissão.' : ''},
-      {k:'sem', l:'Este documento não caduca', t:'check', full:1}, {k:'trab', l:'Trabalhador (se o documento é de uma pessoa)'}, {k:'nota', l:'Nota', t:'textarea', rows:2}],
-    ok:'Confirmar e validar', del:gestor()? async function(){ await A.put(CD, d.id, Object.assign({}, A.clean(d), {estado:'rejeitado', revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:'Rejeitado'}})) } : null,
-    after:function(box){ $('srPdf').onclick=function(){ abrirPdf(d.id) }; var del=$('fdel'); if(del) del.textContent='Rejeitar' },
-    validate:function(v){ var tt=tipoDe(v.tipo); if(!v.sem && !v.validade && !(tt && tt.modo==='meses' && v.emissao)) return 'Indique a data de validade (ou marque que não caduca).' },
-    submit:async function(v){ var tt=tipoDe(v.tipo), val=v.sem? '' : (v.validade || somaMeses(v.emissao, tt.meses||12));
-      var fv=forn(v.forn)||{}; await A.put(CD, d.id, Object.assign({}, A.clean(d), {forn:v.forn, fornNome:fv.nome||'', tipo:v.tipo, tipoNome:tt? tt.n : '', emissao:v.emissao||'', validade:val, validadeFonte:v.sem? 'sem' : v.validade? 'manual' : 'calculada', trabalhador:v.trab||'',
-        estado:'validado', auto:false, revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:v.nota||'', antes:{forn:d.forn, tipo:d.tipo, validade:d.validade||'', emissao:d.emissao||''}}}));
-      await substituir(d.id) }, done:'Documento validado.'}) }
+/* ---------- revisão: o PDF aberto ao lado do formulário (pedido do João, 15/12/2026) ----------
+   Fila = documentos «em revisão» (por fornecedor e ficheiro). Fornecedor: escolher da lista ou escrever um novo (cria-se ao validar).
+   Validar grava quem e quando (revisto{porNome, em, antes}) e passa ao seguinte; Rejeitar serve para o que não é documento de fornecedor. */
+function rever(id){ location.hash='#segrev-'+id }
+var RV={f:'', url:null, urlId:''};
+function filaRev(){ return A.list(CD).filter(function(d){ return d.estado==='revisao' && (!RV.f || d.forn===RV.f) })
+  .sort(function(a,b){ return String(a.fornNome||'').localeCompare(String(b.fornNome||'')) || String(a.ficheiro).localeCompare(String(b.ficheiro)) }) }
+function revHtml(){ var id=A.routeArg(), L=filaRev(), d=A.get(CD, id);
+  if(!d || d.estado!=='revisao') d=L[0]||null;
+  var top=A.head({c:C, mod:MOD+' · Documentação externa', title:'Rever documentos', p:L.length+' por rever'+(RV.f? ' neste fornecedor' : '')+'. Veja o PDF e complete o que o FLOW não conseguiu ler.',
+    acts:'<a class="btn ghost" href="#seg-externos">← Lista</a>'})+
+    '<div class="filters"><select id="srF"><option value="">Todos os fornecedores</option>'+forns().filter(function(f){ return A.list(CD).some(function(x){ return x.forn===f.id && x.estado==='revisao' }) }).map(function(f){ return '<option value="'+esc(f.id)+'"'+(RV.f===f.id?' selected':'')+'>'+esc(f.nome)+'</option>' }).join('')+'</select></div>';
+  if(!d) return top+'<div class="panel">Nada por rever.</div>';
+  var i=L.map(function(x){ return x.id }).indexOf(d.id), f=forn(d.forn)||{}, t=tipoDe(d.tipo), v=d.validadeFonte==='sem';
+  return top+'<div class="sr-lay"><div class="sr-pdf"><iframe id="srIf" title="PDF do documento"></iframe><div class="small muted" id="srSt">A abrir o PDF…</div></div>'+
+    '<div class="sr-form panel"><div class="small muted">'+(i+1)+' de '+L.length+' · '+esc(d.caminho||d.ficheiro)+'</div>'+
+    (d.motivos&&d.motivos.length? '<div class="se-mot">'+d.motivos.map(function(m){ return '⚠ '+esc(m) }).join('<br>')+'</div>' : '')+
+    (d.excerto? '<div class="se-exc"><span class="small muted">Página '+(d.pagina||'?')+'</span><br>«'+esc(d.excerto)+'»</div>' : '')+
+    '<div class="form"><label class="fld full">Fornecedor *<input id="srFo" list="srDl" value="'+esc(/^A identificar/.test(f.nome||'')? (d.fornecedorDoc||'') : (f.nome||''))+'" placeholder="Escolher ou escrever um novo" autocomplete="off">'+
+      '<datalist id="srDl">'+forns().filter(function(x){ return !/^A identificar/.test(x.nome) }).map(function(x){ return '<option value="'+esc(x.nome)+'">' }).join('')+'</datalist>'+
+      '<small>'+(d.fornecedorDoc? 'No documento: '+esc(d.fornecedorDoc) : 'Se não existir, é criado ao validar.')+'</small></label>'+
+    '<label class="fld full">Tipo de documento *<select id="srT"><option value="">— escolher —</option>'+tipos().map(function(x){ return '<option value="'+x.id+'"'+(d.tipo===x.id?' selected':'')+'>'+esc(x.id.slice(1)+' · '+x.n)+'</option>' }).join('')+'</select></label>'+
+    '<label class="fld">Data de emissão<input type="date" id="srE" value="'+esc(d.emissao||'')+'"></label>'+
+    '<label class="fld">Data de validade<input type="date" id="srV" value="'+esc(v? '' : d.validade||'')+'"'+(v?' disabled':'')+'><small id="srVh"></small></label>'+
+    '<label class="fld check full"><input type="checkbox" id="srS"'+(v?' checked':'')+'>Este documento não caduca</label>'+
+    '<label class="fld full">Trabalhador (se o documento é de uma pessoa)<input id="srW" value="'+esc(d.trabalhador||'')+'"></label>'+
+    '<label class="fld full">Nota<input id="srN"></label></div>'+
+    '<div class="foot"><span class="err" id="srErr"></span><button class="btn danger" id="srRej" title="Não é um documento de fornecedor (ex.: modelo interno) ou está errado">Rejeitar</button>'+
+      '<button class="btn" id="srSk">Saltar</button><button class="btn primary" id="srOk">Validar e seguinte</button></div></div></div>' }
+function revBind(r){ var id=A.routeArg(), L=filaRev(), d=A.get(CD, id); if(!d || d.estado!=='revisao') d=L[0]; if($('srF')) $('srF').onchange=function(){ RV.f=this.value; var n=filaRev()[0]; location.hash='#segrev-'+(n? n.id : 'fim') };
+  if(!d) return;
+  var prox=function(){ var M=filaRev().filter(function(x){ return x.id!==d.id }), j=L.map(function(x){ return x.id }).indexOf(d.id), n=null;
+    for(var k=j+1;k<L.length;k++){ if(M.some(function(x){ return x.id===L[k].id })){ n=L[k]; break } } n=n||M[0]; location.hash='#segrev-'+(n? n.id : 'fim'); if(!n) A.render() };
+  /* PDF ao lado */
+  if(RV.urlId===d.id && RV.url){ $('srIf').src=RV.url; $('srSt').textContent='' }
+  else lerPdf(d.id).then(function(b){ if(!$('srIf')) return; if(RV.url) URL.revokeObjectURL(RV.url); RV.url=b? blobUrl(b) : null; RV.urlId=d.id;
+    if(RV.url){ $('srIf').src=RV.url; $('srSt').innerHTML='<a href="'+RV.url+'" target="_blank" rel="noopener">Abrir noutro separador</a>' } else $('srSt').textContent='PDF não encontrado.' })
+    .catch(function(e){ if($('srSt')) $('srSt').textContent='Não foi possível abrir o PDF ('+(e&&e.message||e)+').' });
+  var dica=function(){ var tt=tipoDe($('srT').value), h=$('srVh'); if(!h) return; h.textContent=tt? (tt.modo==='meses'? 'Renovação a cada '+tt.meses+' meses: vazio = conta a partir da emissão.' : tt.modo==='sem'? 'Este tipo não caduca.' : tt.meses? 'Se o documento não diz, costuma valer '+tt.meses+' meses.' : '') : '' };
+  $('srT').onchange=dica; dica();
+  $('srS').onchange=function(){ $('srV').disabled=this.checked };
+  $('srSk').onclick=prox;
+  $('srRej').onclick=async function(){ if(this.dataset.ok!=='1'){ this.dataset.ok='1'; this.textContent='Confirmar rejeição'; return }
+    await A.put(CD, d.id, Object.assign({}, A.clean(d), {estado:'rejeitado', revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:$('srN').value||'Rejeitado'}})); prox() };
+  var go=async function(){ var err=$('srErr'), nome=$('srFo').value.trim(), tid=$('srT').value, tt=tipoDe(tid), sem=$('srS').checked, em=$('srE').value, va=$('srV').value;
+    if(!nome){ err.textContent='Indique o fornecedor.'; return } if(!tt){ err.textContent='Escolha o tipo de documento.'; return }
+    if(!sem && !va && !(tt.modo==='meses' && em)) { err.textContent='Indique a validade (ou marque que não caduca).'; return }
+    if(va && em && va<em){ err.textContent='A validade é anterior à emissão.'; return }
+    $('srOk').disabled=true;
+    try{ var fo=forns().filter(function(x){ return normNome(x.nome)===normNome(nome) })[0], fid;
+      if(fo) fid=fo.id; else { fid=await A.add(CF, {nome:nome, nif:'', aplica:{t6:false, t9:false, altura:false}, origem:'revisao'}) }
+      var val=sem? '' : (va || somaMeses(em, tt.meses||12));
+      await A.put(CD, d.id, Object.assign({}, A.clean(d), {forn:fid, fornNome:nome, tipo:tid, tipoNome:tt.n, emissao:em||'', validade:val, validadeFonte:sem? 'sem' : va? 'manual' : 'calculada', trabalhador:$('srW').value.trim(),
+        estado:'validado', auto:false, revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:$('srN').value||'', antes:{forn:d.forn, tipo:d.tipo, validade:d.validade||'', emissao:d.emissao||''}}}));
+      await substituir(d.id); A.toast('Validado: '+tt.n+' · '+nome); prox() }
+    catch(e){ err.textContent=e&&e.message||'Não foi possível guardar.'; $('srOk').disabled=false } };
+  $('srOk').onclick=go;
+  r.querySelectorAll('.sr-form input').forEach(function(x){ x.addEventListener('keydown', function(e){ if(e.key==='Enter' && x.id!=='srFo'){ e.preventDefault(); go() } }) }) }
 
 /* ---------- configuração (tipos, alertas, leitura) ---------- */
 function cfgForm(){ var c=cfg();
@@ -536,6 +577,7 @@ async function autPdf(id){ var x=A.get(CA, id); if(!x) return; var w=window.open
 A.register('seg-externos', {html:listaHtml, bind:listaBind});
 A.registerPrefix('segforn-', {html:function(){ return fichaHtml(A.routeArg()) }, bind:fichaBind});
 A.register('seg-aut', {html:autListaHtml, bind:autListaBind});
+A.registerPrefix('segrev-', {html:revHtml, bind:revBind});
 A.registerPrefix('segaut-', {html:function(){ var a=A.routeArg(); if(a==='nova'){ var r=AF&&AF.id==='nova'&&AF.rasc? Object.assign({}, AF.rasc, {tipos:AF.tipos, med:AF.med}) : null; var h=autFormHtml(null); if(r) setTimeout(function(){ repor(r) },0); return h }
   var d=A.get(CA, a); return d? autFormHtml(d) : A.head({c:C, mod:MOD, title:'Autorização não encontrada'})+'<p><a href="#seg-aut">Voltar</a></p>' }, bind:autFormBind});
 function repor(r){ [['saE','forn'],['saT','trabalho'],['saD','data'],['saAte','ate'],['saH1','hIni'],['saH2','hFim'],['saL','local'],['saOut','outros'],['saI','instrucoes'],['saR','respAut'],['saX','executante']].forEach(function(p){ var e=$(p[0]); if(e && r[p[1]]!=null) e.value=r[p[1]] });

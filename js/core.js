@@ -197,7 +197,7 @@ var SECTORS=[
   {id:'qualidade',nome:'Qualidade',c:'var(--c-qual)',desc:'Incidências internas, reclamações de clientes e de fornecedores, controlo de matérias-primas.',tools:['incidencias','fornecedores','laboratorio','auditorias']},
   {id:'manutencao',nome:'Manutenção',c:'var(--c-man)',desc:'Pedidos de intervenção, preventivas e histórico de equipamentos.',tools:[]},
   {id:'oficina',nome:'Oficina Técnica',curto:'Oficina',c:'var(--c-ofi)',desc:'Preparação do plano de produção (chapas, cartolina, tintas e exemplares por SKU) e apoio técnico.',tools:['prepress']},
-  {id:'seguranca',nome:'Segurança',c:'var(--c-seg)',desc:'Comunicados de risco, acidentes de trabalho, PDCA de segurança, documentação das empresas externas e autorizações especiais de trabalho.',tools:['riscos','acidentes','pdca','seg-externos','seg-aut'],pref:['segforn-','segaut-']},
+  {id:'seguranca',nome:'Segurança',c:'var(--c-seg)',desc:'Comunicados de risco, acidentes de trabalho, PDCA de segurança, documentação das empresas externas e autorizações especiais de trabalho.',tools:['riscos','acidentes','pdca','seg-externos','seg-aut'],pref:['segforn-','segaut-','segrev-']},
   {id:'projetos',nome:'Projetos',c:'var(--c-proj)',desc:'Os PDCA de projeto num só sítio: plano, ações, Gantt, documentos e a pasta de cada projeto.',tools:['projetos'],pref:['projeto-']},
   /* Gestão de produção (João, 14/12/2026): registo de horas, horas extra, escala de fim de semana; a seguir férias e horários das máquinas.
      Setor aberto a todos (aberto:true): cada ferramenta decide o acesso (App.TOOLOK) */

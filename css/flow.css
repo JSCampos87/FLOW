@@ -1052,3 +1052,8 @@ tr.si-g td{background:var(--surface-2)}
 .sa-sig canvas{width:100%;max-width:600px;height:auto;aspect-ratio:10/3;border:1px dashed var(--line);border-radius:8px;background:var(--surface);touch-action:none;display:block;margin:4px 0}
 @media (max-width:640px){ .sa-secs{grid-template-columns:1fr} .se-acts{white-space:normal} }
 .box:has(#siOut){width:min(1200px,100%)}   /* importação da documentação externa: tabela larga */
+/* revisão de documentos externos: PDF à esquerda, formulário à direita */
+.sr-lay{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:12px;align-items:start}
+.sr-pdf iframe{width:100%;height:calc(100vh - 230px);min-height:420px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.sr-form{position:sticky;top:var(--kp-top,64px);display:grid;gap:10px}
+@media (max-width:900px){ .sr-lay{grid-template-columns:1fr} .sr-pdf iframe{height:60vh} .sr-form{position:static} }

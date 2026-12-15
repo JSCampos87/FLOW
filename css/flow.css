@@ -8,6 +8,7 @@
   --st-good:#0ca30c; --st-warn:#fab219; --st-crit:#d03b3b;
   --c-imp:#e0612d; --c-cv:#b07800; --c-emb:#4f7a0f; --c-col:#d4608e; --c-man:#2a6fb8; --c-log:#0e8a9a; --c-ofi:#6a4fa0; --c-qual:#176b3a; --c-ind:#1d4f8f; --c-gp:#0f766e; --c-seg:#9a3412; --c-proj:#a21caf; --c-cfg:#5a6771;
   --f-display:"Barlow Condensed","Arial Narrow",sans-serif; --f-body:"Barlow","Segoe UI",system-ui,sans-serif; --f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  --ink-c:#00a0e3; --ink-m:#e5007e; --ink-y:#ffe500; --ink-k:#1d1d1b; --ink-or:#f7941d; --ink-gr:#00a651; --ink-vi:#6f3c97; --ink-rd:#e3242b; --ink-bl:#2e3192; --ink-wh:#fff;
   --kraft:#c8b18c; --kraft-2:#a8916c; --kraft-3:#dcc8a4; --rack:#8d979c; --rack-2:#b9c1c4;
   --r:12px; --shadow:0 1px 2px rgba(20,33,43,.05),0 6px 18px -8px rgba(20,33,43,.12);
   --pl:max(16px,env(safe-area-inset-left,0px)); --pr:max(16px,env(safe-area-inset-right,0px));
@@ -942,6 +943,15 @@ p .es-p{display:inline-flex}
 .pp-sku small{display:block}
 .pp-mat{display:block;line-height:1.35;margin-bottom:4px}
 .pp-mat .pill{margin-left:2px}
+.pp-ink{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:5px 8px;align-items:center;min-width:230px}
+.pp-ink .sw{width:12px;height:12px;border-radius:50%;background:var(--ink,var(--mute-soft));box-shadow:inset 0 0 0 1px rgba(20,33,43,.18)}
+.pp-ink .sw.pt{background:repeating-linear-gradient(45deg,var(--mute-soft) 0 2px,var(--faint) 2px 4px)}
+.pp-ink .sw.vz{border-radius:3px;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--faint)}
+.pp-ink .nm{line-height:1.25;overflow-wrap:anywhere}
+.pp-ink .nm small{font:500 11px var(--f-mono);color:var(--faint);margin-left:4px}
+.pp-ink .q{font:600 13px var(--f-mono);text-align:right;white-space:nowrap}
+.pp-ink .q small{font-weight:400;color:var(--muted)}
+.pp-ink .sep{grid-column:1/-1;border-top:1px dashed var(--line);margin:1px 0}
 .pp-dr>td{background:var(--surface-2)}
 .pp-det h4{font:600 14px var(--f-body);margin:12px 0 6px}
 .pp-det .acts{margin-top:10px}

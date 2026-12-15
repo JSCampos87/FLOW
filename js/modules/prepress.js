@@ -102,6 +102,22 @@ function gravarPlano(){
 /* ---------- vista ---------- */
 function pillsEx(a){ return a.ex.map(function(e){ return '<span class="pp-sku"><b class="num">'+(e.n? fN(e.n)+'×' : '?×')+'</b> '+esc(e.d||e.mm)+' <small class="mono muted">'+esc(e.mm)+(e.cort?' · exemplares do cortante':(e.n?'':' · exemplares não indicados na SAP'))+'</small></span>' }).join('') }
 function linhaMat(c, fmt){ return '<div class="pp-mat"><span>'+esc(c.d)+'</span>'+(fmt&&formato(c.d)? ' <span class="pill mute">'+esc(formato(c.d))+'</span>' : '')+' <b class="num">'+fN(c.q)+' '+esc(c.um)+'</b></div>' }
+/* tintas: cor, nome sem códigos (FEP25:, 91808932, JP02) e kg alinhados à direita */
+var INK=[[/cyan|ciano/i,'c'],[/magent/i,'m'],[/yellow|amarel/i,'y'],[/black|preto|negro/i,'k'],[/orange|laranja/i,'or'],[/green|verde/i,'gr'],[/violet|violeta|roxo/i,'vi'],[/\bred\b|vermelh|rubine|warm red/i,'rd'],[/\bblue\b|azul|reflex/i,'bl'],[/white|branco/i,'wh']];
+function tintaNome(d){
+  var cod=(String(d).match(/^\s*([A-Z]{2,4}\d{1,3})\s*[:\s]/)||[])[1]||'';
+  var n=String(d).replace(/^\s*[A-Z]{2,4}\d{1,3}\s*[:\s]\s*/,'').replace(/\b(JP\d{2}|\d{6,})\b/g,'').replace(/\s*:\s*$/,'').replace(/\s{2,}/g,' ').trim();
+  return {n:n||String(d), cod:cod} }
+function linhaTinta(c, vz){
+  var t=tintaNome(c.d), k=null; if(!vz) INK.some(function(x){ if(x[0].test(t.n)){ k=x[1]; return true } });
+  var pt=!vz && !k && /\bpt\.?\s*\d|pantone/i.test(t.n);
+  return '<span class="sw'+(vz?' vz':(pt?' pt':''))+'"'+(k? ' style="--ink:var(--ink-'+k+')"' : '')+'></span>'+
+    '<span class="nm">'+esc(t.n)+(t.cod? '<small>'+esc(t.cod)+'</small>' : '')+'</span>'+
+    '<span class="q">'+fN(c.q)+' <small>'+esc(String(c.um||'').toLowerCase())+'</small></span>' }
+function celTintas(a){
+  if(!a.tintas.length && !a.verniz.length) return '<span class="muted">–</span>';
+  return '<div class="pp-ink">'+a.tintas.map(function(c){ return linhaTinta(c) }).join('')+
+    (a.tintas.length && a.verniz.length? '<span class="sep"></span>' : '')+a.verniz.map(function(c){ return linhaTinta(c, true) }).join('')+'</div>' }
 function celMat(l, fmt){ return l.length? l.map(function(c){ return linhaMat(c, fmt) }).join('') : '<span class="muted">–</span>' }
 function detalhe(of, s){
   var ops={}; (s.ops||[]).forEach(function(o){ ops[o.op]=o });
@@ -122,7 +138,7 @@ function linha(of, i, P){
     '<td class="num">'+(a? esc(a.folhas) : '')+'</td>'+
     '<td>'+(a? celMat(a.cart, true) : '')+'</td>'+
     '<td>'+(a? celMat(a.chapas, true) : '')+'</td>'+
-    '<td>'+(a? celMat(a.tintas.concat(a.verniz), false) : '')+'</td>'+
+    '<td>'+(a? celTintas(a) : '')+'</td>'+
     '<td><span class="pill '+e.c+'">'+esc(e.l)+'</span>'+(a? '<br><button class="btn sm ghost" data-abre="'+esc(of)+'" aria-expanded="'+aberto+'">'+(aberto?'Fechar':'Tudo da SAP')+'</button>' : '')+'</td></tr>';
   if(aberto && s && !s.erro) r+='<tr class="pp-dr"><td colspan="8">'+detalhe(of, s)+'</td></tr>';
   return r }

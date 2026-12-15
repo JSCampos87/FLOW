@@ -7,7 +7,7 @@
 '     E  <material> <descricao> <exemplares>   Nº exemplares por produto (separador "Nº Exemplares/Produto")
 '     O  <op> <posto> <descricao> <qtd> <um> <inicio>
 '     C  <item> <material> <descricao> <qtd> <um> <op> <deposito>
-'     R  <ordem> <ordem mae> <material> <qtd> <um> <eu>   rede de ordens (ordem coletiva: mae = folhas, uma filha por modelo)
+'     R  <ordem> <ordem mae> <material> <qtd> <um> <eu>   rede de ordens (ordem agrupada: mae = folhas, uma filha por modelo)
 '     ERR <mensagem>
 ' Abre uma sessão nova da SAP já iniciada e fecha-a no fim: o ecrã do utilizador não é tocado.
 Option Explicit
@@ -156,7 +156,7 @@ Sub LerOF(of)
   Rede of
 End Sub
 
-' Ir para > Rede de ordens: na ordem coletiva a OF mae tem as folhas e cada OF filha um modelo (exemplares = qtd filha / folhas)
+' Ir para > Rede de ordens: na ordem agrupada a OF mae tem as folhas e cada OF filha um modelo (exemplares = qtd filha / folhas)
 Function SemZeros(x)
   SemZeros = x
   If IsNumeric(x) And x <> "" Then SemZeros = CStr(CDbl(x))

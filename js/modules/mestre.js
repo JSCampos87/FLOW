@@ -26,7 +26,10 @@ function maps(){
 function canon(tipo, v){
   if(v==null||v==='') return v; var c=maps(), n=norm(v);
   /* operador do SAP "Nome Completo (00000673)": manda o n.º */
-  if(tipo==='operador'){ var m=String(v).match(/\((\d+)\)\s*$/); if(m){ if(c.opNum[numN(m[1])]) return c.opNum[numN(m[1])].nome; n=norm(String(v).replace(/\s*\(\d+\)\s*$/,'')) } }
+  if(tipo==='operador'){ var m=String(v).match(/\((\d+)\)\s*$/); if(m){ if(c.opNum[numN(m[1])]) return c.opNum[numN(m[1])].nome; n=norm(String(v).replace(/\s*\(\d+\)\s*$/,'')) }
+    /* alias para um nome que não existe nos dados mestre (ex.: «Pedro Correia» → «Pedro Correira», criado antes de o nome ser
+       corrigido) não manda: tirava as FII ao operador (Ricardo Silva, 15/12/2026). Aliases para operadores que existem continuam a juntar fichas. */
+    var al=c.alias.operador[n]; if(al && !c.opPorNome[norm(al)] && (c.operador[n] || c.opPorNome[n])) return c.operador[n] || c.opPorNome[n].nome }
   return c.alias[tipo][n] || (c[tipo]&&c[tipo][n]) || v;
 }
 function known(tipo, v){ var c=maps(), n=norm(v); return !!(c.alias[tipo][n] || (c[tipo]&&c[tipo][n])) }

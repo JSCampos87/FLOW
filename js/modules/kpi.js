@@ -786,23 +786,29 @@ function corrDetalhe(f, voltar){ var L=corrDe(f), pode=podeEditar();
     (L.length? L.map(function(c, i){ var ct=c.contestacao;
       return '<div class="kp-cd"><div><b>'+esc(CAMPO_NOME[c.campo]||c.campo||'')+'</b>'+(c.op?' <span class="small muted">· '+esc(c.op)+'</span>':'')+'</div>'+
         '<div class="kp-cdv"><span class="mono">'+esc(v(c,1))+'</span> → <b class="mono">'+esc(v(c))+'</b></div>'+
+        '<div class="small" id="kcH'+i+'"></div>'+
         '<div class="small muted">'+esc([c.regra? 'Regra '+c.regra : '', c.porNome, c.em? fdt(c.em.slice(0,10))+' '+c.em.slice(11,16) : ''].filter(Boolean).join(' · '))+(c.nota?'<br>Nota: '+esc(c.nota):'')+'</div>'+
         (ct? '<div class="kp-ct'+(ct.estado==='aberta'?'':' ok')+'"><b>Contestação '+(ct.estado==='aberta'?'em aberto':'resolvida')+':</b> '+esc(ct.tipo||'')+(ct.op?' → '+esc(ct.op):'')+(ct.nota?' · '+esc(ct.nota):'')+
           '<div class="small muted">'+esc((ct.porNome||'')+' · '+(ct.em? fdt(ct.em.slice(0,10)) : ''))+(ct.resposta?'<br>Resposta: '+esc(ct.resposta)+' ('+esc(ct.resPor||'')+')':'')+'</div></div>' : '')+
         '<div class="acts">'+(ct&&ct.estado==='aberta'? '' : '<button class="btn sm" data-cct="'+i+'">Contestar</button>')+
-          (pode? '<button class="btn sm ghost" data-cop="'+i+'">Passar a outro operador</button><button class="btn sm ghost" data-can="'+i+'">Anular correção</button>'+(ct&&ct.estado==='aberta'?'<button class="btn sm primary" data-cres="'+i+'">Marcar resolvida</button>':'') : '')+'</div></div>' }).join('')
+          '<span id="kcS'+i+'"></span>'+(pode? '<button class="btn sm ghost" data-cop="'+i+'">Passar a outro operador</button><button class="btn sm ghost" data-can="'+i+'">Anular correção</button>'+(ct&&ct.estado==='aberta'?'<button class="btn sm primary" data-cres="'+i+'">Marcar resolvida</button>':'') : '')+'</div></div>' }).join('')
       : '<p class="muted">Não encontrei a correção (pode ter sido anulada).</p>')+
+    '<div id="kcCtx" class="small muted">A carregar os registos do SAP deste turno…</div>'+
     '<div class="foot">'+(voltar?'<button class="btn" id="kcV">Voltar</button>':'')+'<button class="btn primary" id="kcX">Fechar</button></div>', function(){
     $('kcX').onclick=A.closeModal; if($('kcV')) $('kcV').onclick=voltar;
     var guardaCt=function(c, ct){ return A.put('kpi_corr', c.id, Object.assign({}, A.clean(c), {contestacao:ct})) };
-    document.querySelectorAll('[data-cct]').forEach(function(b){ b.onclick=function(){ var c=L[+b.dataset.cct];
-      A.openForm({title:'Contestar a correção', intro:esc((CAMPO_NOME[c.campo]||c.campo)+': '+v(c,1)+' → '+v(c)), values:{},
+    var contestar=function(c, pre){
+      A.openForm({title:'Contestar a correção', intro:esc((CAMPO_NOME[c.campo]||c.campo)+': '+v(c,1)+' → '+v(c)), values:pre||{},
         fields:[{k:'tipo',l:'O que está errado',t:'select',req:1,o:['A hora não é para fechar','O registo é de outro operador','O valor corrigido está errado','Outro'].map(function(x){ return [x,x] })},
           {k:'op',l:'Operador certo (se for de outro operador)',list:'dlOpCt'},{k:'nota',l:'Explicação',t:'textarea',rows:3,full:1,req:1},
           {k:'_dl',t:'html',html:'<datalist id="dlOpCt">'+A.operadores().map(function(x){ return '<option value="'+esc(x.nome)+'">' }).join('')+'</datalist>'}],
         ok:'Registar contestação', done:'Contestação registada: quem corrige vai vê-la aqui.',
         submit:function(x){ return guardaCt(c, {estado:'aberta', tipo:x.tipo, op:x.op? A.canon('operador', x.op) : '', nota:x.nota||'', em:A.nowIso(), por:S.uid||'', porNome:S.names[S.uid]||''}) },
-        }) } });
+        }) };
+    var passar=function(c, op){ var ct=c.contestacao||{};
+      A.closeModal(); corrigir({k:c.k, ks:c.ks||null, campo:'op', maq:c.maq, dia:c.dia, turno:c.turno, regra:'contestacao', regraNome:'Passar a outro operador', motivo:ct.nota||'Registo de outro operador.', acao:'Escolha o operador certo deste registo.', sugestao:op||ct.op||'', valor:c.op||'', hora:''}) };
+    document.querySelectorAll('[data-cct]').forEach(function(b){ b.onclick=function(){ contestar(L[+b.dataset.cct]) } });
+    corrContexto(f, L, function(c, op){ if(pode) passar(c, op); else contestar(c, {tipo:'O registo é de outro operador', op:op}) });
     document.querySelectorAll('[data-cres]').forEach(function(b){ b.onclick=function(){ var c=L[+b.dataset.cres];
       A.openForm({title:'Resolver a contestação', values:{}, fields:[{k:'r',l:'Resposta',t:'textarea',rows:3,full:1,req:1}], ok:'Marcar resolvida',
         submit:function(x){ return guardaCt(c, Object.assign({}, c.contestacao, {estado:'resolvida', resposta:x.r, resEm:A.nowIso(), resPor:S.names[S.uid]||''})) }, done:'Contestação resolvida.'}) } });
@@ -810,9 +816,42 @@ function corrDetalhe(f, voltar){ var L=corrDe(f), pode=podeEditar();
       var ct=c.contestacao? Object.assign({}, c.contestacao, c.contestacao.estado==='aberta'? {estado:'resolvida', resposta:'Correção anulada', resEm:A.nowIso(), resPor:S.names[S.uid]||''} : {}) : undefined;
       var o=Object.assign({}, A.clean(c), {estado:'anulada', anuladaEm:A.nowIso(), anuladaPor:S.names[S.uid]||''}); if(ct) o.contestacao=ct;
       await A.put('kpi_corr', c.id, o); await recalcular(c.wk); A.closeModal(); A.toast('Correção anulada. Indicadores atualizados.'); A.render() } });
-    document.querySelectorAll('[data-cop]').forEach(function(b){ b.onclick=function(){ var c=L[+b.dataset.cop], ct=c.contestacao||{};
-      A.closeModal(); corrigir({k:c.k, campo:'op', maq:c.maq, dia:c.dia, turno:c.turno, regra:'contestacao', regraNome:'Passar a outro operador', motivo:ct.nota||'Registo de outro operador.', acao:'Escolha o operador certo deste registo.', sugestao:ct.op||'', valor:c.op||'', hora:''}) } });
+    document.querySelectorAll('[data-cop]').forEach(function(b){ b.onclick=function(){ passar(L[+b.dataset.cop]) } });
   }) }
+/* contexto da correção (pedido do João, 15/12/2026): a hora dos registos corrigidos, os registos do SAP desse turno tal como vieram
+   (antes da correção) e operadores prováveis: quem registou nesse turno, quem estava antes e depois na máquina e o Registo de horas */
+async function corrContexto(f, L, escolher){
+  var box=$('kcCtx'); if(!box) return;
+  var wk=(L[0]&&L[0].wk) || K.semanaDaChave((L[0]||{}).k||'') || wkDe(f.dia), evs;
+  try{ evs=await eventosSemana(wk) }catch(e){ evs=[] }
+  if(!$('kcCtx')) return;
+  var T=K.limitesTurno(f.dia, f.turno), M=evs.filter(function(e){ return e.maq===f.maq }).sort(function(a,b){ return a.s-b.s });
+  var dentro=M.filter(function(e){ return e.s>=T.ini && e.s<T.fim }), antes=M.filter(function(e){ return e.s<T.ini }).pop(), depois=M.filter(function(e){ return e.s>=T.fim })[0];
+  var sel={}, novoOp={}; L.forEach(function(c){ (c.ks&&c.ks.length? c.ks : [c.k]).forEach(function(k){ sel[k]=1; if(c.campo==='op') novoOp[k]=c.valorTxt||c.valor }) });
+  var hora=function(e){ return fdt(K.ymd(e.s))+' '+K.hm(e.s) };
+  /* hora de cada correção */
+  L.forEach(function(c, i){ var el=$('kcH'+i); if(!el) return; var ks=c.ks&&c.ks.length? c.ks : [c.k], hs=M.filter(function(e){ return ks.indexOf(e.k)>=0 });
+    el.innerHTML=hs.length? '<b>Hora:</b> <span class="mono">'+hs.map(function(e){ return esc(K.hm(e.s)) }).join(', ')+'</span>'+(hs.length>1? ' <span class="muted">('+hs.length+' registos)</span>' : '') : '' });
+  /* operadores prováveis */
+  var cand=[], vistos={}, junta=function(op, porque){ if(!op) return; var n=A.canon? A.canon('operador', op) : op; if(vistos[n]){ vistos[n].p.push(porque); return } vistos[n]={op:n, p:[porque]}; cand.push(vistos[n]) };
+  var conta={}; dentro.forEach(function(e){ if(e.op && !sel[e.k]) conta[e.op]=(conta[e.op]||0)+1 });
+  Object.keys(conta).sort(function(a,b){ return conta[b]-conta[a] }).forEach(function(op){ junta(op, conta[op]+' registo'+(conta[op]>1?'s':'')+' neste turno') });
+  var rh=regDe(f.maq, f.dia, f.turno); ((rh&&rh.ops)||[]).forEach(function(op){ junta(typeof op==='string'? op : (op&&op.nome), 'no Registo de horas') });
+  if(antes&&antes.op) junta(antes.op, 'estava antes ('+hora(antes)+')');
+  if(depois&&depois.op) junta(depois.op, 'veio depois ('+hora(depois)+')');
+  var cOp=L.map(function(c, i){ return c.campo==='op'? i : -1 }).filter(function(i){ return i>=0 });
+  cOp.forEach(function(i){ var el=$('kcS'+i), c=L[i]; if(!el) return;
+    var lista=cand.filter(function(x){ return x.op!==(c.valorTxt||c.valor) });
+    el.innerHTML=lista.slice(0,4).map(function(x, j){ return '<button class="btn sm ghost" data-csug="'+i+'|'+j+'" title="'+esc(x.p.join(' · '))+'">É de '+esc(nomeOp(x.op)||x.op)+'</button>' }).join('');
+    el.querySelectorAll('[data-csug]').forEach(function(b){ b.onclick=function(){ var p=b.dataset.csug.split('|'); escolher(L[+p[0]], lista[+p[1]].op) } }) });
+  var linha=function(e, fora){ var op=nomeOp(e.op, e.opNum)||'<i>(vazio)</i>';
+    if(novoOp[e.k]) op=(e.op? esc(nomeOp(e.op, e.opNum)) : '<i>(vazio)</i>')+' → <b>'+esc(nomeOp(novoOp[e.k])||novoOp[e.k])+'</b>'; else if(e.op) op=esc(op);
+    return '<tr'+(sel[e.k]?' class="kv-sel"':'')+(fora?' style="opacity:.6"':'')+'><td class="mono small">'+hora(e)+'</td><td>'+esc(e.evNome||'')+'</td><td class="small">'+esc(e.motNome||'')+'</td><td class="small">'+op+'</td><td class="mono small">'+esc(e.of||'')+'</td><td class="n">'+fmt(e.qOut,0)+'</td></tr>' };
+  box.className='';
+  box.innerHTML=(cand.length? '<div class="small" style="margin:8px 0"><b>Quem pode ser:</b> '+cand.map(function(x){ return esc(nomeOp(x.op)||x.op)+' <span class="muted">('+esc(x.p.join(', '))+')</span>' }).join(' · ')+'</div>' : '')+
+    '<div class="small" style="margin:8px 0 4px"><b>Registos do SAP neste turno</b> <span class="muted">· como vieram; a amarelo os corrigidos, a cinzento o anterior e o seguinte</span></div>'+
+    (dentro.length||antes||depois? '<div class="tw kp-regtw" style="max-height:40vh"><table class="t"><thead><tr><th>Hora</th><th>Evento</th><th>Motivo</th><th>Operador</th><th>OF</th><th class="n">Qtd saída</th></tr></thead><tbody>'+
+      (antes? linha(antes, 1) : '')+dentro.map(function(e){ return linha(e) }).join('')+(depois? linha(depois, 1) : '')+'</tbody></table></div>' : '<p class="muted">Sem registos do SAP desta máquina neste turno.</p>') }
 
 /* =====================================================================
    4) PDF HABITUAL DE PRODUÇÃO (igual a "Wss_aaaa Indicadores de Produção.pdf")

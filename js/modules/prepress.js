@@ -36,7 +36,7 @@ function formato(d){ var m=String(d||'').match(/(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d
 function soma(lista){ var g={}, o=[]; lista.forEach(function(c){ var k=c.mm; if(!g[k]){ g[k]={mm:c.mm, d:c.d, um:c.um, op:c.op, q:0, linhas:[]}; o.push(g[k]) } g[k].q+=nSap(c.qtd)||0; g[k].linhas.push(c) }); return o }
 function exCortante(mm){ try{ var s=window.Embalamento && Embalamento.specs? Embalamento.specs()[String(mm)] : null; return s && s.exemplares? s.exemplares : null }catch(e){ return null } }
 
-/* rede de ordens do SAP -> {mae, folhas, filhos:[{of,mm,q,n}], eu, tot} (null se a OF não é de uma ordem coletiva) */
+/* rede de ordens do SAP -> {mae, folhas, filhos:[{of,mm,q,n}], eu, tot} (null se a OF não é de uma ordem agrupada) */
 function qRede(x){ x=String(x||'').trim(); return /,/.test(x)? nSap(x) : parseFloat(x) }
 function redeDe(s){ var R=s.rede||[]; if(R.length<2) return null; var m=R.filter(function(r){ return !r.pai })[0]; if(!m) return null;
   var fl=qRede(m.q); if(!(fl>0)) return null;
@@ -56,13 +56,13 @@ function analisa(s){
   if(!ex.length && s.material) ex=[{mm:s.material, d:s.descricao, n:null}];
   /* «mudou no SAP» só olha para o que vem do SAP: exemplares calculados pelo FLOW não contam */
   var hx=function(){ return JSON.stringify([chapas.map(function(c){ return c.mm+':'+c.q }), cart.map(function(c){ return c.mm }).sort(), tintas.map(function(c){ return c.mm }).sort(), verniz.map(function(c){ return c.mm }).sort(), ex.map(function(e){ return e.mm+':'+(e.n||'') })]) }, h=hx();
-  /* SAP sem exemplares (ordem coletiva: cada modelo é uma OF à parte): exemplares desta OF = quantidade da OF ÷ folhas de impressão
+  /* SAP sem exemplares (ordem agrupada: cada modelo é uma OF à parte): exemplares desta OF = quantidade da OF ÷ folhas de impressão
      (ex.: 9 600 uds ÷ 800 FL = 12). O cortante dá o total da folha; se for maior, o resto são outros modelos (pedido do João, 15/12/2026). */
   if(ex.length===1 && !ex[0].n){ var fl=imp[0]&&imp[0].um==='FL'? nSap(imp[0].qtd) : 0, qq=s.um==='UN'? nSap(s.qtd) : 0, nc=fl&&qq? qq/fl : 0;
     if(nc>=1 && Math.abs(nc-Math.round(nc))<0.05){ ex[0].n=Math.round(nc); ex[0].calc=true }
     var ct=exCortante(ex[0].mm); if(ct){ if(!ex[0].n){ ex[0].n=ct; ex[0].cort=true } else if(ct>ex[0].n) ex[0].ct=ct } }
   var hAnt=hx(), rede=redeDe(s);
-  /* ordem coletiva (Ir para › Rede de ordens): a OF mãe tem as folhas, cada OF filha um modelo; exemplares = quantidade da filha ÷ folhas da mãe
+  /* ordem agrupada (Ir para › Rede de ordens): a OF mãe tem as folhas, cada OF filha um modelo; exemplares = quantidade da filha ÷ folhas da mãe
      (ex.: 84 000 ÷ 41 998 = 2). Vale mais do que a conta com as folhas da própria OF (pedido do João, 15/12/2026). */
   if(rede && rede.eu && rede.eu.n && ex.length===1){ ex[0].n=rede.eu.n; ex[0].rede=true; ex[0].calc=false; ex[0].cort=false }
   return {maq:imp[0]? imp[0].posto : '', imp:imp, folhas:imp[0]? imp[0].qtd+' '+imp[0].um : '', ini:imp[0]? imp[0].ini : (s.inicio||''), chapas:chapas, cart:cart, tintas:tintas, verniz:verniz, ex:ex,
@@ -153,7 +153,7 @@ function fichaMM(mm, of){ var s=specMM(mm); if(!s) return '<small class="pp-fic 
   return '<small class="pp-fic">'+L.join('')+'</small>'+(x.length? '<span class="pp-exc">'+x.map(function(t){ return '<b>⚠ '+esc(t)+'</b>' }).join('')+'</span>' : '') }
 
 /* ---------- vista ---------- */
-function pillsEx(a, of){ return a.ex.map(function(e){ return '<span class="pp-sku"><b class="num">'+(e.n? fN(e.n)+'×' : '?×')+'</b> '+esc(e.d||e.mm)+' <small class="mono muted">'+esc(e.mm)+(e.rede?' · ordem coletiva: quantidade ÷ folhas da OF mãe':e.plano?' · exemplares do plano':e.cort?' · exemplares do cortante':e.calc?' · calculado: quantidade ÷ folhas':(e.n?'':' · exemplares não indicados no SAP'))+'</small>'+fichaMM(e.mm, of)+'</span>' }).join('') }
+function pillsEx(a, of){ return a.ex.map(function(e){ return '<span class="pp-sku"><b class="num">'+(e.n? fN(e.n)+'×' : '?×')+'</b> '+esc(e.d||e.mm)+' <small class="mono muted">'+esc(e.mm)+(e.rede?' · ordem agrupada: quantidade ÷ folhas da OF mãe':e.plano?' · exemplares do plano':e.cort?' · exemplares do cortante':e.calc?' · calculado: quantidade ÷ folhas':(e.n?'':' · exemplares não indicados no SAP'))+'</small>'+fichaMM(e.mm, of)+'</span>' }).join('') }
 function linhaMat(c, fmt){ return '<div class="pp-mat"><span>'+esc(c.d)+'</span>'+(fmt&&formato(c.d)? ' <span class="pill mute">'+esc(formato(c.d))+'</span>' : '')+' <b class="num">'+fN(c.q)+' '+esc(c.um)+'</b></div>' }
 /* tintas: cor, nome sem códigos (FEP25:, 91808932, JP02) e kg alinhados à direita */
 var INK=[[/cyan|ciano/i,'c'],[/magent/i,'m'],[/yellow|amarel/i,'y'],[/black|preto|negro/i,'k'],[/orange|laranja/i,'or'],[/green|verde/i,'gr'],[/violet|violeta|roxo/i,'vi'],[/\bred\b|vermelh|rubine|warm red/i,'rd'],[/\bblue\b|azul|reflex/i,'bl'],[/white|branco/i,'wh']];
@@ -181,14 +181,14 @@ function detalhe(of, s){
         '<table class="t pp-comp"><thead><tr><th>Item</th><th>Material</th><th>Descrição</th><th class="n">Quantidade</th><th>UM</th><th>Depósito</th></tr></thead><tbody>'+
         grupos[op].map(function(c){ return '<tr'+(/^SAI/i.test(c.mm)? ' class="muted"' : '')+'><td class="mono">'+esc(c.it)+'</td><td class="mono">'+esc(c.mm)+'</td><td>'+esc(c.d)+'</td><td class="n num">'+esc(c.qtd)+'</td><td>'+esc(c.um)+'</td><td class="mono">'+esc(c.dep||'')+'</td></tr>' }).join('')+'</tbody></table>' }).join('')+
     '<div class="acts"><button class="btn sm ghost" data-reler="'+esc(of)+'">Ler esta OF de novo do SAP</button></div></div>' }
-/* outras OF do plano impressas na mesma folha (ordem coletiva): mesma máquina, mesmas folhas e mesmo início de impressão */
+/* outras OF do plano impressas na mesma folha (ordem agrupada): mesma máquina, mesmas folhas e mesmo início de impressão */
 function mesmaFolha(of, a, P){ if(!a || !a.maq || !a.folhas || a.ex.length!==1) return [];
   return (P.ofs||[]).filter(function(o){ if(o===of) return false; var s=sap(o); if(!s||s.erro) return false; var b=analisa(s); return b.maq===a.maq && b.folhas===a.folhas && b.ini===a.ini && b.ex.length===1 })
     .map(function(o){ return {of:o, e:analisa(sap(o)).ex[0]} }) }
 function nomeMM(mm, of){ var x=specMM(mm), so=of? sap(of) : null; return (x&&x.descricao) || (so&&so.descricao) || mm }
 function propFolha(of, a, P){
   if(a && a.rede){ var R=a.rede, ct=R.eu? exCortante(R.eu.mm) : null;
-    return '<div class="pp-prop small"><b>Ordem coletiva <span class="mono">'+esc(R.mae)+'</span> · '+fN(R.folhas)+' folhas · '+fN(R.tot)+' exp. na folha:</b> '+
+    return '<div class="pp-prop small"><b>Ordem agrupada <span class="mono">'+esc(R.mae)+'</span> · '+fN(R.folhas)+' folhas · '+fN(R.tot)+' exp. na folha:</b> '+
       R.filhos.map(function(x){ var t=(x.n? fN(x.n)+'×' : '?×')+' '+esc(nomeMM(x.mm, x.of))+' <span class="mono muted">(OF '+esc(x.of)+')</span>'; return x.eu? '<b>'+t+'</b>' : t }).join(' + ')+
       (ct && ct!==R.tot? ' <span class="pill warn">cortante de '+fN(ct)+' exp.</span>' : '')+'</div>' }
   if(a && a.pe && a.pe.length>1){ var tp=a.pe.reduce(function(t,x){ return t+(x.n||0) },0);

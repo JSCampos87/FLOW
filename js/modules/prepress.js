@@ -80,7 +80,9 @@ function analisa(s){
 
 function estado(of){
   var d=ofDoc(of), s=sap(of), naFila=fila().indexOf(of)>=0;
-  if(!s) return {k:'sap', l:naFila? 'À espera do SAP' : 'Sem dados do SAP', c:'mute'};
+  /* marcada como preparada conta como preparada, mesmo antes de o SAP ser lido (16/12/2026: apareciam «à espera do SAP» e «por preparar») */
+  if(!s) return d && d.prep? {k:'ok', l:'Já preparado · '+(naFila? 'à espera do SAP' : 'sem dados do SAP'), c:'ok'} : {k:'sap', l:naFila? 'À espera do SAP' : 'Sem dados do SAP', c:'mute'};
+  if(s.erro && d && d.prep) return {k:'ok', l:'Já preparado · erro no SAP', c:'ok'};
   if(s.erro) return {k:'erro', l:'Erro no SAP', c:'bad'};
   var a=analisa(s);
   if(d && d.prep){ if(d.prep.h && d.prep.h!==a.h && d.prep.h!==a.hAnt) return {k:'ver', l:'A verificar: mudou no SAP', c:'warn'}; return {k:'ok', l:'Já preparado', c:'ok'} }

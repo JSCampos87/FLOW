@@ -93,7 +93,7 @@ function grelha(d, ed, sexta){ var T=turnos(d);
   var corpo=modelo().map(function(g){ return '<tr class="es-g" style="--c:var('+esc(g.c||'--c-gp')+')"><th colspan="'+(T.length+1)+'">'+esc(g.s)+'</th></tr>'+g.l.map(function(l){
     return '<tr style="--c:var('+esc(g.c||'--c-gp')+')">'+
       '<th class="es-l">'+esc(l)+'</th>'+T.map(function(t){ var k=l+'|'+t.k, P=celula(d, k);
-        return '<td data-k="'+esc(k)+'">'+P.map(function(p, i){ return '<span class="es-p'+(p.f?' f':p.v?' v':'')+'"'+(ed? (p.f? ' data-falta title="Pessoa em falta: escreva o nome por baixo para preencher"' : ' data-v="'+i+'" title="Clique: pôr / tirar a verde"') : '')+'>'+esc(p.n)+
+        return '<td data-k="'+esc(k)+'"'+(ed && E.sel===k? ' class="sel"' : '')+'>'+P.map(function(p, i){ return '<span class="es-p'+(p.f?' f':p.v?' v':'')+'"'+(ed? (p.f? ' data-falta title="Pessoa em falta: escreva o nome por baixo para preencher"' : ' data-v="'+i+'" draggable="true" title="Clique: pôr / tirar a verde · arraste para outra célula"') : '')+'>'+esc(p.n)+
           (ed?'<button type="button" data-x="'+i+'" aria-label="Tirar">×</button>':'')+'</span>' }).join('')+
           (ed?'<input class="es-in" autocomplete="off" placeholder="+ nome ou ?" aria-label="Acrescentar pessoa em '+esc(l)+' '+t.h+'">':'')+'</td>' }).join('')+'</tr>' }).join('') }).join('');
   var obs='<tr><th class="es-l">Observações</th>'+T.map(function(t){ var v=((d&&d.obs)||{})[t.k]||'';
@@ -119,6 +119,7 @@ A.register('escala',{
         '<span class="small muted">'+(d&&d._padrao? '<b>Escala padrão</b> (ainda sem alterações nesta semana) · ' : '')+(d? pessoasTotal(d)+' pessoas' : 'Ainda sem escala')+(nf? ' · <b class="warn-t">'+nf+' em falta</b>' : '')+(ult? ' · enviada a '+esc(A.fdate(ult.em.slice(0,10)))+' '+esc(ult.em.slice(11,16))+' por '+esc(ult.por||'') : '')+
         (d&&ult&&d.alteradoEm>ult.em? ' · <b class="warn-t">alterada depois do envio</b>' : '')+'</span></div>'+
       '<datalist id="esNomes">'+nomes().map(function(n){ return '<option value="'+esc(n)+'">' }).join('')+'</datalist>'+
+      (ed? '<div class="es-pal panel" id="esPal">'+palHtml(d)+'</div>' : '')+
       grelha(d, ed, sexta)+
       (c.legenda? '<p class="small muted"><span class="es-p v">Verde</span> '+esc(c.legenda)+'</p>' : '');
   },
@@ -132,21 +133,33 @@ A.register('escala',{
     q('esSem').onchange=function(){ if(/^\d{4}-W\d{2}$/.test(this.value)){ E.sem=this.value; re() } };
     q('esPdf').onclick=function(){ pdf(sem).then(function(x){ x.doc.save(x.nome) }).catch(function(e){ A.toast('PDF: '+(e&&e.message||e)) }) };
     if(!pode()) return;
-    if(E.foco){ var fi=r.querySelector('td[data-k="'+E.foco.replace(/"/g,'\\"')+'"] .es-in'); if(fi) fi.focus() }
     q('esPiq').onchange=function(){ var v=this.value.trim(); gravar(sem, function(o){ o.piquete=v }).catch(erro) };
     q('esTel').onchange=function(){ var v=this.value.trim(); gravar(sem, function(o){ o.tel=v }).catch(erro) };
     r.querySelectorAll('.es-in').forEach(function(inp){ var k=inp.closest('td').dataset.k;
-      var juntar=function(){ var V=inp.value.split(/[,;\n]+/).map(function(x){ return x.trim().replace(/\s+/g,' ') }).filter(Boolean); if(!V.length) return; inp.value=''; E.foco=k;
-        gravar(sem, function(o){ o.c=Object.assign({}, o.c); var L=(o.c[k]||[]).slice();
-          V.forEach(function(v){ if(eFalta(v)){ L.push(falta(v)); return } if(L.some(function(p){ return p.n===v && !p.f })) return;
-            /* o nome ocupa o primeiro lugar em falta da célula (deixa de estar a laranja) */
-            var i=L.findIndex(function(p){ return p.f }); if(i>=0) L[i]={n:v, v:0}; else L.push({n:v, v:0}) }); o.c[k]=L }).catch(erro) };
+      var juntar=function(){ var V=inp.value.split(/[,;\n]+/).map(function(x){ return x.trim().replace(/\s+/g,' ') }).filter(Boolean); if(!V.length) return; inp.value=''; E.foco=k; E.txt=null; juntarEm(sem, k, V, erro) };
       autoc(inp, juntar);
-      /* depois de gravar o ecrã é redesenhado: o cursor volta à mesma célula para escrever logo a pessoa seguinte */
-      inp.onfocus=function(){ E.foco=k };
-      inp.onblur=function(){ setTimeout(function(){ var a=document.activeElement; if(!a || !a.classList || !a.classList.contains('es-in')) E.foco=null }, 0) };
-      var kd=inp.onkeydown; inp.onkeydown=function(e){ if(kd && kd(e)===false) return; if(e.key==='Enter'){ e.preventDefault(); juntar() } };
-      inp.onchange=juntar });
+      /* depois de gravar o ecrã é redesenhado: o cursor volta à mesma célula (com o que estava escrito) para escrever logo a pessoa seguinte */
+      inp.onfocus=function(){ E.foco=k; if(E.sel!==k){ E.sel=k; marcaSel(r) } };
+      inp.addEventListener('input', function(){ E.txt={k:k, v:inp.value} });
+      /* sair da célula (Tab, clique) só grava se o texto for exatamente um nome conhecido; meio nome nunca entra sozinho (João, 16/12/2026) */
+      inp.onblur=function(){ var v=inp.value.trim(), ex=v && !eFalta(v) && nomes().filter(function(n){ return nrm(n)===nrm(v) })[0];
+        if(ex){ inp.value=ex; juntar() }
+        setTimeout(function(){ var a=document.activeElement; if(!a || !a.classList || !a.classList.contains('es-in')){ E.foco=null; E.txt=null } }, 0) };
+      var kd=inp.onkeydown; inp.onkeydown=function(e){ if(kd && kd(e)===false) return; if(e.key==='Enter'){ e.preventDefault(); juntar() } } });
+    if(E.foco){ var fi=r.querySelector('td[data-k="'+E.foco.replace(/"/g,'\\"')+'"] .es-in');
+      if(fi){ fi.focus(); if(E.txt && E.txt.k===E.foco && E.txt.v && !fi.value){ fi.value=E.txt.v; fi.setSelectionRange(fi.value.length, fi.value.length); fi.dispatchEvent(new Event('input')) } } }
+    /* célula escolhida (clique no espaço livre), largar nomes arrastados, barra das pessoas habituais */
+    r.querySelectorAll('.es-t td[data-k]').forEach(function(td){ var k=td.dataset.k;
+      td.addEventListener('click', function(e){ if(e.target.closest('button,.es-p,input')) return; var i=td.querySelector('.es-in'); if(i) i.focus() });
+      td.addEventListener('dragover', function(e){ e.preventDefault(); td.classList.add('drop') });
+      td.addEventListener('dragleave', function(){ td.classList.remove('drop') });
+      td.addEventListener('drop', function(e){ e.preventDefault(); td.classList.remove('drop'); var x=null; try{ x=JSON.parse(e.dataTransfer.getData('text/x-escala')||'null') }catch(_){}
+        if(!x || !x.n) return; E.sel=k; if(x.de){ if(x.de!==k) moverPara(sem, x.de, x.i, k, erro) } else juntarEm(sem, k, [x.n], erro) }) });
+    r.querySelectorAll('.es-p[data-v]').forEach(function(s){ s.addEventListener('dragstart', function(e){ var k=s.closest('td').dataset.k, i=+s.dataset.v, p=celula(vista(sem), k)[i]; if(!p) return;
+      e.dataTransfer.setData('text/x-escala', JSON.stringify({n:p.n, de:k, i:i})); e.dataTransfer.effectAllowed='move' }) });
+    var pal=q('esPal'); if(pal){
+      pal.onclick=function(e){ var b=e.target.closest('[data-n]'); if(!b || b.disabled) return; if(!E.sel){ A.toast('Clique primeiro numa célula da grelha.'); return } E.foco=E.sel; juntarEm(sem, E.sel, [b.dataset.n], erro) };
+      pal.addEventListener('dragstart', function(e){ var b=e.target.closest('[data-n]'); if(b){ e.dataTransfer.setData('text/x-escala', JSON.stringify({n:b.dataset.n})); e.dataTransfer.effectAllowed='copy' } }) }
     r.querySelectorAll('.es-p[data-v]').forEach(function(s){ var k=s.closest('td').dataset.k, i=+s.dataset.v;
       s.onclick=function(e){ if(e.target.closest('[data-x]')) return;
         gravar(sem, function(o){ o.c=Object.assign({}, o.c); var L=(o.c[k]||[]).map(function(p){ return Object.assign({}, p) }); if(L[i]) L[i].v=L[i].v? 0 : 1; o.c[k]=L }).catch(erro) } });
@@ -169,6 +182,38 @@ A.register('escala',{
       guardarPadrao(Object.assign({semana:sem}, d)).then(function(){ A.toast('Escala padrão gravada: as semanas sem escala começam assim.') }).catch(erro) };
   }
 });
+
+/* ---------- pessoas habituais (João, 16/12/2026): barra por cima da grelha para clicar ou arrastar, em vez de escrever ----------
+   Com uma célula escolhida: as pessoas mais escaladas nessa máquina (mais peso no mesmo turno), de todas as escalas gravadas e da padrão.
+   Quem já está noutra máquina nesse turno fica a cinzento (não pode estar em dois sítios). Sem célula: as pessoas mais escaladas. */
+function habituais(){ var F={}, conta=function(c){ Object.keys(c||{}).forEach(function(k){ var p=k.split('|'), l=p[0], t=p[1];
+    (c[k]||[]).forEach(function(o){ if(!o.n || o.f) return; var a=F[l]=F[l]||{}, x=a[o.n]=a[o.n]||{n:0, t:{}}; x.n++; x.t[t]=(x.t[t]||0)+1 }) }) };
+  A.list('escala').forEach(function(x){ if(x.id!=='_config') conta(x.c) }); var P=padraoEsc(); if(P) conta(P.c); return F }
+function chip(n, oc){ var num=A.opNumDe && A.opNumDe(n);
+  return '<button type="button" class="es-ch'+(oc?' oc':'')+'" data-n="'+esc(n)+'"'+(oc? ' disabled title="'+esc(oc)+'"' : ' draggable="true" title="Clique: pôr na célula escolhida · ou arraste"')+'>'+esc(n)+(num? '<small>'+esc(num)+'</small>' : '')+'</button>' }
+function palHtml(d){ var F=habituais(), k=E.sel;
+  if(k){ var p=k.split('|'), l=p[0], t=p[1], noTurno={}, tt=turnos(d).filter(function(x){ return x.k===t })[0]||{};
+    Object.keys((d&&d.c)||{}).forEach(function(c){ if(c.split('|')[1]!==t) return; d.c[c].forEach(function(o){ if(!o.f) noTurno[o.n]=c.split('|')[0] }) });
+    var L=Object.keys(F[l]||{}).map(function(n){ var o=F[l][n]; return {n:n, s:o.n+2*(o.t[t]||0)} }).sort(function(a,b){ return b.s-a.s || a.n.localeCompare(b.n,'pt') }).slice(0,16);
+    return '<div class="es-palh"><b>'+esc(l)+'</b> · '+esc(DIAS[tt.d]||'')+' '+esc(hTxt(tt.h||''))+' <span class="small muted">Pessoas habituais nesta máquina: clique para pôr na célula escolhida, ou arraste para outra.</span></div>'+
+      (L.length? '<div class="es-chips">'+L.map(function(x){ var oc=noTurno[x.n]; return chip(x.n, oc? (oc===l? 'Já está nesta célula' : 'Já está em '+oc+' neste turno') : '') }).join('')+'</div>'
+        : '<div class="small muted">Ainda sem histórico nesta máquina: escreva o nome na célula.</div>') }
+  var tot={}; Object.keys(F).forEach(function(l){ Object.keys(F[l]).forEach(function(n){ tot[n]=(tot[n]||0)+F[l][n].n }) });
+  var G=Object.keys(tot).sort(function(a,b){ return tot[b]-tot[a] || a.localeCompare(b,'pt') }).slice(0,20);
+  return '<div class="es-palh"><span class="small muted">Clique numa célula para ver as pessoas habituais dessa máquina. Pode arrastar um nome daqui para a grelha, ou de uma célula para outra.</span></div>'+
+    (G.length? '<div class="es-chips">'+G.map(function(n){ return chip(n, '') }).join('')+'</div>' : '') }
+/* acrescentar nomes a uma célula: "?" = lugar em falta; um nome ocupa o primeiro lugar em falta */
+function juntarEm(sem, k, V, erro){ return gravar(sem, function(o){ o.c=Object.assign({}, o.c); var L=(o.c[k]||[]).slice();
+  V.forEach(function(v){ if(eFalta(v)){ L.push(falta(v)); return } if(L.some(function(p){ return p.n===v && !p.f })) return;
+    var i=L.findIndex(function(p){ return p.f }); if(i>=0) L[i]={n:v, v:0}; else L.push({n:v, v:0}) }); o.c[k]=L }).catch(erro) }
+/* arrastar uma pessoa de uma célula para outra (mantém o verde) */
+function moverPara(sem, de, i, para, erro){ return gravar(sem, function(o){ o.c=Object.assign({}, o.c); var L1=(o.c[de]||[]).slice(), p=L1[i]; if(!p) return;
+  L1.splice(i,1); if(L1.length) o.c[de]=L1; else delete o.c[de];
+  var L2=(o.c[para]||[]).slice(); if(!L2.some(function(x){ return x.n===p.n && !x.f })){ var j=L2.findIndex(function(x){ return x.f }); if(j>=0) L2[j]=p; else L2.push(p) } o.c[para]=L2 }).catch(erro) }
+function marcaSel(r){ r.querySelectorAll('.es-t td.sel').forEach(function(t){ t.classList.remove('sel') });
+  if(E.sel){ var td=r.querySelector('td[data-k="'+E.sel.replace(/"/g,'\\"')+'"]'); if(td) td.classList.add('sel') }
+  var pal=r.querySelector('#esPal'); if(pal) pal.innerHTML=palHtml(vista(E.sem)) }
+
 
 /* ---------- pesquisa de colaboradores: lista por baixo da célula, por qualquer parte do nome ---------- */
 function procura(q){ var t=nrm(q).trim().split(' ').filter(Boolean); if(!t.length) return [];

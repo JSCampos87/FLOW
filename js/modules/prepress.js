@@ -210,7 +210,8 @@ function propFolha(of, a, P){
     (e.ct && tot<e.ct? ' <span class="pill warn">faltam '+fN(e.ct-tot)+' exp. de outra OF fora deste plano</span>' : '')+(e.ct && tot>e.ct? ' <span class="pill bad">soma '+fN(tot)+' > cortante</span>' : '')+'</div>' }
 function linha(of, i, P){
   var s=sap(of), e=estado(of), d=ofDoc(of), a=s&&!s.erro? comPlano(analisa(s), of) : null, aberto=!!E.abre[of];
-  var pode=!!a, chk=d&&d.prep;
+  /* pode marcar mesmo sem dados do SAP (Albino, 16/12/2026: OF preparadas ficavam presas «à espera do SAP»); sem SAP o visto fica sem impressão digital e não passa a «A verificar» */
+  var pode=true, chk=d&&d.prep;
   var r='<tr class="pp-r'+(e.k==='ok'?' feito':'')+'" data-of="'+esc(of)+'">'+
     '<td class="pp-ck"><label class="pp-lbl"><input type="checkbox" data-ck="'+esc(of)+'"'+(chk?' checked':'')+(pode?'':' disabled')+'><span>Já preparado</span></label>'+(chk? '<small class="muted">'+esc(d.prep.por||'')+' · '+esc(A.fdate((d.prep.em||'').slice(0,10)))+'</small>' : '')+'</td>'+
     '<td><b class="mono">'+esc(of)+'</b><br><small class="muted">#'+(i+1)+(a&&a.ini? ' · '+esc(a.ini) : '')+'</small></td>'+

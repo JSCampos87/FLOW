@@ -19,6 +19,10 @@ function nomeOp(v, num){ return A.opNome? A.opNome(v, num) : v||'' }
 function milhar(v){ return v==null||!isFinite(v)? '' : String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g,' ') }
 function pct(v){ return v==null? '' : fmt(v*100,1)+'%' }
 function cfgOp(){ return A.cfg('kpiop')||{} }
+/* supervisores que registam no SAP mas não entram no PDF, no ecrã nem nas TVs (João, 16/12/2026). Editável em "Responsáveis e exclusões" (config/kpiop.excluir) */
+var EXCL_DEF=["Helter Borges","Rui Carvalho","Vitor Moreira","David Malheiro","Nelson Rodrigues"];
+function excluidos(){ var c=cfgOp(), L=Array.isArray(c.excluir)? c.excluir : EXCL_DEF, o={};
+  L.forEach(function(n){ if(!n) return; o[A.norm(n)]=1; var k=A.canon? A.canon("operador", n) : n; if(k) o[A.norm(k)]=1 }); return o }
 function respDe(m){ var c=cfgOp(); return (c.resp||{})[m] || c.respDef || '' }
 function nomeMaq(id){ var m=K.maqInfo(id); return m.nome }
 function descMaq(id){ var m=K.maqInfo(id); return m.nome+' · '+m.setor }
@@ -36,7 +40,7 @@ function calcular(F){
   var ws=todas.filter(function(w){ return w<=sem }).slice(-O.n), ws5=todas.filter(function(w){ return w<=sem }).slice(-REC);
   var ate=function(f){ return f.anoSem<ano || (f.anoSem===ano && f.sem<=sem) };
   var fimSem=F.filter(function(f){ return f.anoSem===ano && f.sem===sem }).reduce(function(m,f){ return f.diaCal>m? f.diaCal : m },''), mes=+fimSem.slice(5,7)||1;
-  var G={}; F.forEach(function(f){ var op=nomeOp(f.op, f.opNum); if(!op || !(f.ht>0 || f.qOut>0)) return; var k=f.maq+'|'+op; (G[k]=G[k]||{maq:f.maq, op:op, L:[]}).L.push(f) });
+  var G={}, EX=excluidos(); F.forEach(function(f){ var op=nomeOp(f.op, f.opNum); if(!op || EX[A.norm(op)] || EX[A.norm(A.canon? A.canon("operador", f.op)||"" : f.op||"")] || !(f.ht>0 || f.qOut>0)) return; var k=f.maq+'|'+op; (G[k]=G[k]||{maq:f.maq, op:op, L:[]}).L.push(f) });
   var maqs={}, pares=[];
   Object.keys(G).forEach(function(k){ var g=G[k], ac=soma(g.L.filter(function(f){ return f.ano===ano && ate(f) })); if(!(ac.ht>0)) return;
     var obj=+ob[g.maq]||0, p={maq:g.maq, op:g.op, obj:obj, ac:ac, w:{},
@@ -115,7 +119,7 @@ function html(){
   var anos=(KP()&&KP().anosDisp())||[];
   if(!O.ano) O.ano=anos.length? anos[anos.length-1] : new Date().getFullYear();
   var head=A.head({c:C, mod:'Indicadores · Produção', title:'Uptime por operador', p:'O uptime de cada operador em cada máquina, semana a semana e no acumulado do ano, com o pódio para as TVs. Os mesmos dados e correções do painel de produção.',
-    acts:'<button class="btn" id="koFotos" title="Escolha as fotografias da pasta Fotos Operadores (Ctrl+A): o nome do ficheiro liga-se ao operador">Fotografias da pasta</button><button class="btn" id="koResp">Responsáveis</button><button class="btn primary" id="koPdf">PDF</button>'});
+    acts:'<button class="btn" id="koFotos" title="Escolha as fotografias da pasta Fotos Operadores (Ctrl+A): o nome do ficheiro liga-se ao operador">Fotografias da pasta</button><button class="btn" id="koResp">Responsáveis e exclusões</button><button class="btn primary" id="koPdf">PDF</button>'});
   if(!anos.length) return head+'<div class="panel empty">Ainda sem semanas importadas do SAP. Use “Importar SAP e validar”.</div>';
   var F=factos(); if(!F){ carregar(); return head+'<div class="panel empty">A carregar os indicadores de '+O.ano+'…</div>' }
   var ws=semanasDe(F); if(!ws.length) return head+'<div class="panel empty">Sem dados em '+O.ano+'.</div>';
@@ -146,10 +150,10 @@ function bind(r){
 A.register('kpi-op',{html:html, bind:bind});
 
 function respForm(){ var c=cfgOp(), R=S._kop, ms=R? R.maqs.map(function(m){ return m.id }) : K.MAQ.map(function(m){ return m.id });
-  A.openForm({title:'Responsáveis por máquina', intro:'Aparecem no rodapé de cada página do PDF ("Responsável: …"). Em branco fica o responsável geral.',
-    values:Object.assign({respDef:c.respDef||''}, c.resp||{}),
-    fields:[{k:'respDef',l:'Responsável geral',full:1}].concat(ms.map(function(m){ return {k:m, l:nomeMaq(m)} })),
-    submit:function(v){ var resp={}; ms.forEach(function(m){ if(v[m]) resp[m]=v[m] }); return A.put('config','kpiop', Object.assign({}, A.clean(c), {respDef:v.respDef, resp:resp})) } }) }
+  A.openForm({title:'Responsáveis e exclusões', intro:'Os responsáveis aparecem no rodapé de cada página do PDF ("Responsável: …"). Em branco fica o responsável geral. As pessoas excluídas (supervisores) não entram no PDF, no ecrã nem nas TVs.',
+    values:Object.assign({respDef:c.respDef||'', excluir:(Array.isArray(c.excluir)? c.excluir : EXCL_DEF).join('\n')}, c.resp||{}),
+    fields:[{k:'excluir',l:'Não mostrar (um nome por linha)',t:'textarea',full:1},{k:'respDef',l:'Responsável geral',full:1}].concat(ms.map(function(m){ return {k:m, l:nomeMaq(m)} })),
+    submit:function(v){ var resp={}; ms.forEach(function(m){ if(v[m]) resp[m]=v[m] }); return A.put('config','kpiop', Object.assign({}, A.clean(c), {respDef:v.respDef, resp:resp, excluir:String(v.excluir||'').split(/[\n;,]+/).map(function(x){ return x.trim() }).filter(Boolean)})) } }) }
 
 /* ---------- PDF ---------- */
 var LIB='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';

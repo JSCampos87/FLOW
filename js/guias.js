@@ -160,6 +160,7 @@ var G={
   'kpi-op':{s:'Uptime de cada operador, para afixar nas máquinas e passar nas TVs',
     p:[['cal','Semana','Escolha a semana: a tabela mostra essa e as anteriores, mais o acumulado do ano.'],
        ['person','Operadores','Cada operador que trabalhou na máquina, com o uptime (UpT) e a velocidade (V). Os mesmos dados e correções do painel.'],
+       ['person','Supervisores','Quem está em “Responsáveis e exclusões” › Não mostrar (por defeito Helter Borges, Rui Carvalho, Vitor Moreira, David Malheiro e Nelson Rodrigues) não entra no ecrã, no PDF nem nas TVs.'],
        ['camera','Fotografias','“Fotografias da pasta”: escolha todas as fotos da pasta Fotos Operadores (Ctrl+A). O nome do ficheiro liga-se ao operador e passa a ser o nome curto. Uma a uma: clique no círculo.'],
        ['printer','PDF','Uma página por máquina para afixar e, no fim, o pódio e os operadores em destaque para as TVs.']],
     x:[[OK,'No objetivo ou acima'],[BAD,'Abaixo do objetivo']],

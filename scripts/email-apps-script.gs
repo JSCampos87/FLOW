@@ -10,6 +10,8 @@
    Versão 4: análise de causas (5 porquês + Ishikawa) sugerida pelo Claude — chave ANTHROPIC_API_KEY nas Propriedades do script (ver fim do ficheiro).
    Versão 5: Segurança — ler comunicados de risco em papel pela fotografia, sugerir medidas para acidentes e enviar para hinojosa.es.
    Versão 6: Documentação externa — ler o PDF de um documento de fornecedor (também digitalizações): tipo, empresa, validade e emissão.
+   Versão 7: Segurança — importar relatórios de acidentes antigos (PDF, fotografia ou texto de Word) para o formato do FLOW, com espinha de peixe
+   e medidas; as sugestões de medidas passam a trazer também a espinha de peixe e as avaliações (danos, potencial, repetição).
    Atualização: colar esta versão (mantendo o seu TOKEN), Guardar › Implementar › Gerir implementações ›
    editar (lápis) › Versão: Nova versão › Implementar. O URL /exec mantém-se.
    Proteções: só envia para os domínios da lista DOMINIOS, exige o TOKEN e tem um limite diário. */
@@ -38,6 +40,8 @@ function doPost(e) {
     if (d.acao === 'acoes') return out(acoesAcidente(d.caso || {}));
     /* versão 6: documentação externa — ler um PDF de fornecedor */
     if (d.acao === 'docext') return out(lerDocumento(d));
+    /* versão 7: importar um relatório de acidente antigo */
+    if (d.acao === 'acidimp') return out(lerAcidente(d));
     const to = lista(d.to), cc = lista(d.cc);
     if (!to.length) return out({ ok: false, err: 'sem destinatários' });
     const fora = to.concat(cc).filter(a => !DOMINIOS.some(x => a.toLowerCase().endsWith('@' + x)));
@@ -70,7 +74,7 @@ function doPost(e) {
     return out({ ok: false, err: String(err) });
   }
 }
-function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 6, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'analise', 'ler', 'acoes', 'docext'], analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
+function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 7, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'analise', 'ler', 'acoes', 'docext', 'acidimp'], analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
 function lista(v) { return (Array.isArray(v) ? v : String(v || '').split(/[,;]\s*/)).map(s => String(s).trim()).filter(Boolean); }
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 /* versão 4/5: correr UMA vez no editor (Executar › autorizar) para dar a permissão de ligação externa (UrlFetchApp) usada pelo Claude */
@@ -172,9 +176,22 @@ function lerFormulario(d) {
   const r = chamarClaude(sistema, conteudo, schema, 6000);
   return r.ok ? { ok: true, campos: r.dados } : r;
 }
+/* espinha de peixe (6M) de um acidente: categorias com as chaves usadas no FLOW (js/modules/seguranca.js) */
+const M6K = ['maoobra', 'metodo', 'maquina', 'material', 'ambiente', 'medicao'];
+const SCHEMA_ESP = {
+  type: 'object', additionalProperties: false, required: ['efeito'].concat(M6K).concat(['raizCategoria', 'raiz']),
+  properties: Object.assign({ efeito: { type: 'string' } }, M6K.reduce((o, k) => { o[k] = LISTA; return o; }, {}),
+    { raizCategoria: { type: 'string', enum: M6K.concat(['']) }, raiz: { type: 'string' } })
+};
+const AVAL = {
+  danos: { type: 'string', enum: ['Leve', 'Grave', 'Muito grave', 'Mortal', ''] },
+  potencial: { type: 'string', enum: ['Leve', 'Grave', 'Muito grave', ''] },
+  repeticao: { type: 'string', enum: ['Baixa', 'Média', 'Alta', ''] }
+};
 const SCHEMA_ACOES = {
-  type: 'object', additionalProperties: false, required: ['causas', 'medidas'],
+  type: 'object', additionalProperties: false, required: ['causas', 'medidas', 'espinha', 'danos', 'potencial', 'repeticao'],
   properties: {
+    espinha: SCHEMA_ESP, danos: AVAL.danos, potencial: AVAL.potencial, repeticao: AVAL.repeticao,
     causas: { type: 'array', items: { type: 'string' } },
     medidas: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['descricao', 'tipo', 'prazoDias'], properties: { descricao: { type: 'string' }, tipo: { type: 'string', enum: ['Eliminação', 'Proteção coletiva', 'Organizativa', 'Formação', 'EPI'] }, prazoDias: { type: 'integer' } } } }
   }
@@ -182,7 +199,9 @@ const SCHEMA_ACOES = {
 function acoesAcidente(caso) {
   const sistema = 'És técnico de segurança no trabalho numa fábrica de embalagens de cartão em Portugal (impressão offset, corte e vinco, colagem, embalamento, logística com empilhadores). ' +
     'Recebes os dados de um acidente de trabalho. Propõe: causas (2 a 5, factos e condições, não culpas) e medidas corretoras (2 a 5), pela hierarquia de prevenção: eliminar o perigo, proteção coletiva, medidas organizativas, formação, EPI. ' +
-    'Cada medida concreta e verificável, com prazo realista em dias. Português de Portugal, frases curtas, sem nomes de pessoas. O que a ficha não diz escreve-o como hipótese a confirmar ("verificar se…").';
+    'Cada medida concreta e verificável, com prazo realista em dias. Português de Portugal, frases curtas, sem nomes de pessoas. O que a ficha não diz escreve-o como hipótese a confirmar ("verificar se…"). ' +
+    'Preenche também a espinha de peixe (6M: maoobra, metodo, maquina, material, ambiente, medicao; 0 a 3 causas curtas por categoria, até 70 caracteres; efeito numa frase; raizCategoria e raiz = a causa raiz, igual a uma das causas da categoria) ' +
+    'e a avaliação: danos (pela lesão), potencial lesivo (o que podia ter acontecido) e possibilidade de repetição; "" quando não há dados.';
   const r = chamarClaude(sistema, JSON.stringify(caso || {}).slice(0, 20000), SCHEMA_ACOES, 6000);
   return r.ok ? { ok: true, sugestao: r.dados } : r;
 }
@@ -241,3 +260,48 @@ function lerDocumento(d) {
   return r.ok ? { ok: true, doc: r.dados } : r;
 }
 
+/* ---------- versão 7: importar relatórios de acidentes antigos ----------
+   acidimp: {acao:'acidimp', ficheiro, pdf:<base64> | imagem:{mime, b64} | texto}
+   Lê o relatório (parte interno, investigação, email, folha de cálculo exportada…) e devolve cada acidente no formato do FLOW.
+   Espinha de peixe, causas e medidas: as do documento (doDocumento=true) ou, se não as tiver, propostas (doDocumento=false). */
+const ASSIST = ['Sem assistência', 'Primeiros socorros na empresa', 'Centro de saúde', 'Hospital'];
+const SCHEMA_ACID = {
+  type: 'object', additionalProperties: false, required: ['acidentes'],
+  properties: { acidentes: { type: 'array', items: {
+    type: 'object', additionalProperties: false,
+    required: ['data', 'hora', 'nome', 'empresa', 'posto', 'chefia', 'assistencia', 'baixa', 'diasBaixa', 'regresso', 'testemunhas', 'descricao', 'corpo', 'lesao', 'peca',
+      'danos', 'potencial', 'repeticao', 'causas', 'causasDoDocumento', 'espinha', 'espinhaDoDocumento', 'medidas', 'investigacaoFeita', 'duvidas'],
+    properties: {
+      data: { type: 'string' }, hora: { type: 'string' }, nome: { type: 'string' }, empresa: { type: 'string' }, posto: { type: 'string' }, chefia: { type: 'string' },
+      assistencia: { type: 'string', enum: ASSIST.concat(['']) }, baixa: { type: 'string', enum: ['Sem baixa', 'Com baixa', ''] }, diasBaixa: { type: 'integer' },
+      regresso: { type: 'string' }, testemunhas: { type: 'string' }, descricao: { type: 'string' }, corpo: { type: 'string' }, lesao: { type: 'string' }, peca: { type: 'string' },
+      danos: AVAL.danos, potencial: AVAL.potencial, repeticao: AVAL.repeticao,
+      causas: LISTA, causasDoDocumento: { type: 'boolean' }, espinha: SCHEMA_ESP, espinhaDoDocumento: { type: 'boolean' },
+      medidas: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['descricao', 'tipo', 'prazoDias', 'doDocumento'], properties: {
+        descricao: { type: 'string' }, tipo: { type: 'string', enum: ['Eliminação', 'Proteção coletiva', 'Organizativa', 'Formação', 'EPI'] }, prazoDias: { type: 'integer' }, doDocumento: { type: 'boolean' } } } },
+      investigacaoFeita: { type: 'boolean' }, duvidas: LISTA
+    } } } }
+};
+function lerAcidente(d) {
+  const nome = String(d.ficheiro || '').slice(0, 200);
+  let bloco = null;
+  if (d.pdf) { if (String(d.pdf).length > 30e6) return { ok: false, err: 'PDF demasiado grande' }; bloco = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: String(d.pdf) } }; }
+  else if (d.imagem && d.imagem.b64) { if (String(d.imagem.b64).length > 6e6) return { ok: false, err: 'imagem demasiado grande' }; bloco = { type: 'image', source: { type: 'base64', media_type: String(d.imagem.mime || 'image/jpeg'), data: String(d.imagem.b64) } }; }
+  else if (d.texto) bloco = { type: 'text', text: 'Conteúdo do documento:\n' + String(d.texto).slice(0, 150000) };
+  else return { ok: false, err: 'falta o documento' };
+  const sistema = 'És técnico de segurança no trabalho numa fábrica de embalagens de cartão em Portugal (impressão offset, corte e vinco, colagem, embalamento, logística com empilhadores). ' +
+    'Recebes um relatório antigo de acidente de trabalho (parte interno do grupo em espanhol ou português, relatório de investigação, email, digitalização ou lista) e passas cada acidente para o formato normalizado da fábrica. ' +
+    'Um elemento em "acidentes" por acidente (normalmente um). Regras:\n' +
+    '- Só factos do documento; o que não está escrito fica "" (ou 0 em diasBaixa). Datas em AAAA-MM-DD; hora como 17h30.\n' +
+    '- descricao: a forma como ocorreu, só factos, em português de Portugal (traduz se vier em espanhol).\n' +
+    '- assistencia: Sem assistência / Primeiros socorros na empresa / Centro de saúde / Hospital; baixa: Com baixa ou Sem baixa.\n' +
+    '- corpo e lesao: só o que o documento diz, sem diagnósticos novos.\n' +
+    '- causas, espinha e medidas: se o documento as tem, transcreve-as (causasDoDocumento / espinhaDoDocumento / doDocumento = true). Se não tem, propõe-nas (false): ' +
+    'causas como factos e condições, não culpas; espinha 6M com 0 a 3 causas curtas por categoria e a causa raiz (raizCategoria + raiz igual a uma das causas); ' +
+    '2 a 5 medidas pela hierarquia de prevenção (eliminar, proteção coletiva, organizativas, formação, EPI), com prazo realista em dias.\n' +
+    '- danos, potencial lesivo e repetição: os do documento ou a tua avaliação pelos factos; "" sem dados.\n' +
+    '- investigacaoFeita: true se o documento inclui uma investigação (causas e medidas definidas).\n' +
+    '- duvidas: frases curtas com o que não é legível ou não é claro.';
+  const r = chamarClaude(sistema, [bloco, { type: 'text', text: 'Ficheiro: ' + nome }], SCHEMA_ACID, 12000);
+  return r.ok ? { ok: true, acidentes: (r.dados && r.dados.acidentes) || [] } : r;
+}

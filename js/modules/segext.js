@@ -40,7 +40,7 @@ var OB_NOME={sim:'Obrigatório', nao:'Não obrigatório', aplicavel:'Se aplicáv
 var MODO_NOME={data:'Validade escrita no documento', meses:'Renovação periódica (meses)', sem:'Sem validade'};
 
 function cfg(){ var c=A.cfg('segext')||{};
-  return {tipos:Array.isArray(c.tipos)&&c.tipos.length? c.tipos : TIPOS_DEF, janela:c.janela!=null? +c.janela : 60, diaMes:Math.min(28, Math.max(1, +c.diaMes||1)),
+  return {tipos:Array.isArray(c.tipos)&&c.tipos.length? c.tipos : TIPOS_DEF, janela:c.janela!=null? +c.janela : 60, epiPara:Array.isArray(c.epiPara)? c.epiPara : ['ana.cardoso@graphicsleader.pt'], diaMes:Math.min(28, Math.max(1, +c.diaMes||1)),
     dest:Array.isArray(c.dest)? c.dest : ['','',''], claude:c.claude||'duvidosos', minConf:c.minConf!=null? +c.minConf : 0.8, exigeForn:!!c.exigeForn} }
 function tipos(){ return cfg().tipos }
 function tipoDe(id){ return tipos().filter(function(t){ return t.id===id })[0] || null }
@@ -60,7 +60,9 @@ function forns(){ return A.list(CF).slice().sort(function(a,b){ return String(a.
 function forn(id){ return A.get(CF, id) }
 function docsDe(fid, tid){ return A.list(CD).filter(function(d){ return d.forn===fid && (!tid || d.tipo===tid) }) }
 function emVigor(fid, tid){ return docsDe(fid, tid).filter(function(d){ return d.estado==='validado' }) }
-function aplica(f, t){ if(t.ob==='sim') return true; if(t.ob==='nao') return false; var a=f&&f.aplica||{}; return t.ob==='altura'? !!a.altura : !!a[t.id] }
+/* exigido a este fornecedor: os obrigatórios sempre; «se aplicável» e «altura» só se alguém o marcou na ficha (aplicaManual).
+   A importação marcava a declaração de responsabilidade em todos: deixou de contar (João, 16/12/2026). */
+function aplica(f, t){ if(t.ob==='sim') return true; if(t.ob==='nao') return false; var a=f&&f.aplica||{}; if(!(f&&f.aplicaManual)) return false; return t.ob==='altura'? !!a.altura : !!a[t.id] }
 function maxAviso(){ return cfg().janela }
 /* validade de um documento em vigor (null = não caduca) */
 function valDe(d){ return d.validadeFonte==='sem'? null : (d.validade||null) }
@@ -72,7 +74,7 @@ function estadoTipo(f, t){
   return {k:v==null? 'ok' : dd<0? 'expirado' : dd<=maxAviso()? 'expira' : 'ok', vig:vig, rev:rev, val:v, dias:dd} }
 var EST={falta:['bad','Em falta'], revisao:['warn','A aguardar revisão'], expirado:['bad','Expirado'], expira:['warn','A expirar'], ok:['ok','Válido']};
 function estadoForn(f){ var r={falta:0, revisao:0, expirado:0, expira:0, ok:0, prox:null, n:0};
-  tipos().forEach(function(t){ if(!aplica(f, t)) return; r.n++; var e=estadoTipo(f, t); r[e.k]++; if(e.val && (r.prox==null || e.val<r.prox)) r.prox=e.val });
+  tipos().forEach(function(t){ var ap=aplica(f, t), e=estadoTipo(f, t); /* opcional: só conta se tiver documento (nunca «em falta») */ if(!ap && (e.k==='falta' || (!e.vig.length && !e.rev.length))) return; r.n++; r[e.k]++; if(e.val && (r.prox==null || e.val<r.prox)) r.prox=e.val });
   r.okGlobal=!r.falta && !r.revisao && !r.expirado; return r }
 function pillForn(r){ if(r.okGlobal) return '<span class="pill ok">OK — Validada</span>'+(r.expira? ' <span class="pill warn">'+r.expira+' a expirar</span>' : '');
   return [r.falta? '<span class="pill bad">'+r.falta+' em falta</span>' : '', r.expirado? '<span class="pill bad">'+r.expirado+' expirado'+(r.expirado>1?'s':'')+'</span>' : '',
@@ -195,9 +197,26 @@ async function carregar(fid, tid, file, o){ o=o||{}; var f=forn(fid), t=tipoDe(t
     substitui:o.substitui||'', porNome:eu(), partes:0};
   dizer('A guardar…');
   var id=await A.add(CD, doc); var n=await gravarPdf(id, b64);
-  await A.put(CD, id, Object.assign({}, A.clean(A.get(CD,id)||doc), {partes:n}));
-  if(doc.estado==='validado') await substituir(id);
+  var fin=Object.assign({}, A.clean(A.get(CD,id)||doc), {partes:n}); await A.put(CD, id, fin);
+  if(doc.estado==='validado'){ await substituir(id); enviarEpi(id, fin) }
   return {id:id, doc:doc} }
+/* declaração de entrega de EPI (t4) validada: segue logo por email, com o PDF, para quem gere os EPI (config epiPara; João, 16/12/2026).
+   Não segue para o arquivo importado do SharePoint (nem para documentos tirados de um PDF importado). Fica marcado em epiEnviado.
+   full = o documento tal como acabou de ser gravado (a cópia local pode ainda não estar atualizada). */
+async function enviarEpi(id, full){ var d=full;
+  try{ if(!d || d.tipo!=='t4' || d.estado!=='validado' || d.epiEnviado) return;
+    var raiz=d.pdfDe? A.get(CD, d.pdfDe) : null; if(d.origem==='importacao' || (raiz && raiz.origem==='importacao')) return;
+    var para=(cfg().epiPara||[]).filter(Boolean); if(!para.length || !(A.mail && A.mail.ok())) return;
+    var b=await lerPdf(d.pdfDe||id); if(!b) return;
+    var f=forn(d.forn)||{nome:d.fornNome||''}, v=valDe(d);
+    var assunto='[FLOW] Declaração de entrega de EPI · '+f.nome+(d.trabalhador? ' · '+d.trabalhador : '');
+    var msg='Foi validada uma declaração de entrega de EPI.\n\nFornecedor: '+f.nome+(d.trabalhador? '\nTrabalhador: '+d.trabalhador : '')+(d.emissao? '\nEmissão: '+fdate(d.emissao) : '')+(v? '\nValidade: '+fdate(v) : '')+
+      '\n\nFicha do fornecedor: '+SITE+'#segforn-'+d.forn;
+    var anexos=b.length<26e6? [{name:String(d.ficheiro||'EPI.pdf').replace(/[^\w.\- ]+/g,'_'), mime:'application/pdf', b64:b}] : [];
+    await A.mail.send(para, '', assunto, msg+(anexos.length? '\n\nO PDF segue em anexo.' : '\n\nO PDF é demasiado grande para anexar: abra a ficha do fornecedor.'), anexos);
+    await A.put(CD, id, Object.assign({}, A.clean(d), {epiEnviado:{para:para.join(', '), em:A.nowIso()}}));
+    A.toast('Declaração de EPI enviada a '+para.join(', ')+'.') }
+  catch(e){ console.error('FLOW: EPI', e); A.toast('Não foi possível enviar a declaração de EPI: '+(e&&e.message||e)) } }
 /* uma versão validada que substitui outra: a anterior passa a "substituído" */
 async function substituir(id){ var d=A.get(CD, id); if(!d || !d.substitui) return; var v=A.get(CD, d.substitui);
   if(v && v.estado!=='substituido') await A.put(CD, v.id, Object.assign({}, A.clean(v), {estado:'substituido', substituidoPor:id, substituidoEm:A.nowIso()})) }
@@ -261,13 +280,13 @@ function fichaBind(r){ var id=A.routeArg(), f=forn(id); if(!f) return;
       catch(e){ res.push(fl.name+': '+(e&&e.message||'erro')) } }
     if(prog) prog.textContent=''; A.toast(res.join(' · ')); A.render() } }) }
 function fornForm(f){ var novo=!f; f=f||{};
-  A.openForm({title:novo? 'Novo fornecedor' : 'Editar fornecedor', values:{nome:f.nome, nif:f.nif, contacto:f.contacto, email:f.email, a6:(f.aplica||{}).t6, a9:(f.aplica||{}).t9, alt:(f.aplica||{}).altura, notas:f.notas},
+  A.openForm({title:novo? 'Novo fornecedor' : 'Editar fornecedor', values:{nome:f.nome, nif:f.nif, contacto:f.contacto, email:f.email, a6:f.aplicaManual&&(f.aplica||{}).t6, a9:f.aplicaManual&&(f.aplica||{}).t9, alt:(f.aplica||{}).altura, notas:f.notas},
     intro:novo? 'Depois de guardar, a ficha mostra os documentos exigidos, cada um com o seu carregamento de PDF. Pode guardar já e carregar mais tarde.' : '',
     fields:[{k:'nome', l:'Nome da empresa', req:1, full:1}, {k:'nif', l:'NIF'}, {k:'contacto', l:'Contacto (pessoa e telefone)'}, {k:'email', l:'Email do fornecedor', full:1},
       {k:'a6', l:'Precisa de alvará de construção (obras)', t:'check', full:1}, {k:'a9', l:'Precisa de declaração de responsabilidade sobre a obra', t:'check', full:1},
       {k:'alt', l:'Faz trabalhos em altura', t:'check', full:1}, {k:'notas', l:'Notas', t:'textarea', rows:2}],
     validate:function(v){ var n=normNome(v.nome), o=forns().filter(function(x){ return x.id!==f.id && normNome(x.nome)===n })[0]; if(o) return 'Já existe o fornecedor «'+o.nome+'».'; if(v.nif && String(v.nif).replace(/\D/g,'').length!==9) return 'O NIF tem 9 algarismos.' },
-    submit:async function(v){ var o=Object.assign({}, A.clean(f), {nome:v.nome.trim(), nif:String(v.nif||'').replace(/\D/g,''), contacto:v.contacto||'', email:v.email||'', notas:v.notas||'', aplica:{t6:!!v.a6, t9:!!v.a9, altura:!!v.alt}});
+    submit:async function(v){ var o=Object.assign({}, A.clean(f), {nome:v.nome.trim(), nif:String(v.nif||'').replace(/\D/g,''), contacto:v.contacto||'', email:v.email||'', notas:v.notas||'', aplica:{t6:!!v.a6, t9:!!v.a9, altura:!!v.alt}, aplicaManual:true});
       if(novo){ var id=await A.add(CF, o); setTimeout(function(){ location.hash='#segforn-'+id },60) } else await A.put(CF, f.id, o) }, done:'Fornecedor guardado.'}) }
 function historico(f, tid){ var t=tipoDe(tid), L=docsDe(f.id, tid).sort(function(a,b){ return (b.criadoEm||'')<(a.criadoEm||'')? -1 : 1 });
   A.showModal('<h2>'+esc(t? t.n : tid)+'</h2><p class="muted" style="margin:-6px 0 0">'+esc(f.nome)+' · todas as versões, da mais recente para a mais antiga.</p>'+
@@ -359,14 +378,15 @@ function revBind(r){ var id=A.routeArg(), L=filaRev(), d=A.get(CD, id); if(!d ||
     try{ var fo=forns().filter(function(x){ return normNome(x.nome)===normNome(nome) })[0], fid;
       if(fo) fid=fo.id; else { fid=await A.add(CF, {nome:nome, nif:'', aplica:{t6:false, t9:false, altura:false}, origem:'revisao'}) }
       var val=sem? '' : (va || somaMeses(em, tt.meses||12));
-      await A.put(CD, d.id, Object.assign({}, A.clean(d), {forn:fid, fornNome:nome, tipo:tid, tipoNome:tt.n, emissao:em||'', validade:val, validadeFonte:sem? 'sem' : va? 'manual' : 'calculada', trabalhador:$('srW').value.trim(), pagina:+$('srP').value||d.pagina||0,
-        estado:'validado', auto:false, revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:$('srN').value||'', antes:{forn:d.forn, tipo:d.tipo, validade:d.validade||'', emissao:d.emissao||''}}}));
+      var novoD=Object.assign({}, A.clean(d), {forn:fid, fornNome:nome, tipo:tid, tipoNome:tt.n, emissao:em||'', validade:val, validadeFonte:sem? 'sem' : va? 'manual' : 'calculada', trabalhador:$('srW').value.trim(), pagina:+$('srP').value||d.pagina||0,
+        estado:'validado', auto:false, revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:$('srN').value||'', antes:{forn:d.forn, tipo:d.tipo, validade:d.validade||'', emissao:d.emissao||''}}});
+      await A.put(CD, d.id, novoD); enviarEpi(d.id, novoD);
       await substituir(d.id);
       for(var xj=0; xj<RV.extra.length; xj++){ var Y=RV.extra[xj], ty=tipoDe(Y.tipo), vy=Y.sem? '' : (Y.validade || somaMeses(Y.emissao, ty.meses||12));
-        await A.add(CD, {forn:fid, fornNome:nome, tipo:Y.tipo, tipoNome:ty.n, ficheiro:d.ficheiro, tam:d.tam||0, hash:'', paginas:d.paginas||0, estado:'validado',
+        var ny={forn:fid, fornNome:nome, tipo:Y.tipo, tipoNome:ty.n, ficheiro:d.ficheiro, tam:d.tam||0, hash:'', paginas:d.paginas||0, estado:'validado',
           validade:vy, validadeFonte:Y.sem? 'sem' : Y.validade? 'manual' : 'calculada', emissao:Y.emissao||'', pagina:+Y.pagina||0, excerto:'', leitura:'manual', conf:0,
           tipoSugerido:'', fornConfere:'', trabalhador:String(Y.trabalhador||'').trim(), fornecedorDoc:d.fornecedorDoc||'', motivos:[], auto:false, origem:'revisao', caminho:d.caminho||'',
-          substitui:'', porNome:eu(), partes:d.partes||0, pdfDe:pdfId(d), revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:'Outro documento no mesmo PDF'}}) }
+          substitui:'', porNome:eu(), partes:d.partes||0, pdfDe:pdfId(d), revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:'Outro documento no mesmo PDF'}}; enviarEpi(await A.add(CD, ny), ny) }
       var nd=1+RV.extra.length; RV.extra=[]; A.toast(nd>1? 'Validados '+nd+' documentos deste PDF · '+nome : 'Validado: '+tt.n+' · '+nome); prox() }
     catch(e){ err.textContent=e&&e.message||'Não foi possível guardar.'; $('srOk').disabled=false } };
   $('srOk').onclick=go;
@@ -376,6 +396,7 @@ function revBind(r){ var id=A.routeArg(), L=filaRev(), d=A.get(CD, id); if(!d ||
 function cfgForm(){ var c=cfg();
   A.showModal('<h2>Documentação externa · configuração</h2>'+
     '<div class="form"><label class="fld full">Recebem o resumo mensal (um email por linha; domínios autorizados no Apps Script)<textarea id="scDest" rows="3" placeholder="pessoa@graphicsleader.pt">'+esc((c.dest||[]).filter(Boolean).join('\n'))+'</textarea></label>'+
+    '<label class="fld full">Declarações de entrega de EPI: enviar o PDF a (um email por linha)<textarea id="scEpi" rows="2">'+esc((c.epiPara||[]).filter(Boolean).join('\n'))+'</textarea><small>Segue sozinho quando a declaração fica validada (não para o arquivo importado do SharePoint).</small></label>'+
     '<label class="fld">Incluir o que expira nos próximos (dias)<input id="scJan" inputmode="numeric" value="'+c.janela+'"><small>Também é o prazo a partir do qual a lista mostra «a expirar».</small></label>'+
     '<label class="fld">Enviar a partir do dia do mês<input id="scDia" inputmode="numeric" value="'+c.diaMes+'"><small>Um email por mês.</small></label>'+
     '<label class="fld">Leitura pelo Claude<select id="scCl">'+[['duvidosos','Só digitalizados e casos duvidosos'],['todos','Todos os PDF'],['nunca','Nunca (só texto; o resto vai para revisão)']].map(function(x){ return '<option value="'+x[0]+'"'+(c.claude===x[0]?' selected':'')+'>'+x[1]+'</option>' }).join('')+'</select><small>O PDF é enviado ao Claude pelo Apps Script (versão 6). Tem dados pessoais (ex.: fichas de aptidão).</small></label>'+
@@ -392,11 +413,12 @@ function cfgForm(){ var c=cfg();
     $('scAl').onclick=async function(){ this.disabled=true; try{ var r=await enviarResumo(true); A.toast(r) }catch(e){ A.toast('Alertas: '+(e&&e.message||e)) } this.disabled=false };
     $('scOk').onclick=async function(){
       var dest=$('scDest').value.split(/[\s,;]+/).map(function(x){ return x.trim() }).filter(Boolean), mau=dest.filter(function(x){ return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x) });
+      var epi=$('scEpi').value.split(/[\s,;]+/).map(function(x){ return x.trim() }).filter(Boolean); mau=mau.concat(epi.filter(function(x){ return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x) }));
       if(mau.length){ $('scE').textContent='Endereço inválido: '+mau.join(', '); return }
       var jan=Math.max(1, Math.min(365, +$('scJan').value||60)), dm=Math.max(1, Math.min(28, +$('scDia').value||1));
       var tp=c.tipos.map(function(t, i){ return Object.assign({}, t, {n:$('scN'+i).value.trim()||t.n, ob:$('scO'+i).value, modo:$('scM'+i).value, meses:+$('scMe'+i).value||0, kw:$('scK'+i).value.split('|').map(function(x){ return x.trim() }).filter(Boolean)}) });
       var antes=A.cfg('segext')||{};
-      try{ await A.put('config','segext', Object.assign({}, A.clean(antes), {dest:dest, janela:jan, diaMes:dm, claude:$('scCl').value, minConf:Math.max(0,Math.min(100,+$('scMin').value||80))/100, exigeForn:$('scForn').checked, tipos:tp}));
+      try{ await A.put('config','segext', Object.assign({}, A.clean(antes), {dest:dest, epiPara:epi, janela:jan, diaMes:dm, claude:$('scCl').value, minConf:Math.max(0,Math.min(100,+$('scMin').value||80))/100, exigeForn:$('scForn').checked, tipos:tp}));
         A.closeModal(); A.toast('Configuração guardada.') }catch(e){ $('scE').textContent=e&&e.message||'Não foi possível guardar.' } } }) }
 
 /* ---------- resumo mensal por email (João, 16/12/2026: uma vez por mês, para quem gere a documentação; substitui os alertas por antecedência) ----------
@@ -474,7 +496,7 @@ async function correrImport(){ var L=IMP.linhas.filter(function(l){ return l.sel
       if(!nome){ /* sem pasta de fornecedor: pelo conteúdo (Claude), senão fica num fornecedor "A identificar" */
         nome='A identificar (importação)' }
       var f=forns().filter(function(x){ return normNome(x.nome)===normNome(nome) })[0];
-      if(!f){ var id=await A.add(CF, {nome:nome, nif:'', aplica:{t6:false, t9:true, altura:false}, origem:'importacao'}); await new Promise(function(res){ setTimeout(res,300) }); f=forn(id)||{id:id, nome:nome}; r.forn++ }
+      if(!f){ var id=await A.add(CF, {nome:nome, nif:'', aplica:{t6:false, t9:false, altura:false}, origem:'importacao'}); await new Promise(function(res){ setTimeout(res,300) }); f=forn(id)||{id:id, nome:nome}; r.forn++ }
       var tid=l.tipo||tipoDoNome(l.f.name)||'';
       var x=await carregar(f.id, tid, l.f, {origem:'importacao', caminho:l.p, progresso:function(t){ st.textContent=(i+1)+'/'+L.length+' · '+l.f.name+' · '+t }});
       if(x.dup) r.dup++; else if(x.doc.estado==='validado') r.ok++; else r.rev++ }

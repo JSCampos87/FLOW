@@ -6,7 +6,12 @@ COLS.forEach(function(c){ S.data[c] = [] });
 
 var $ = function(id){ return document.getElementById(id) };
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]}) }
-function num(v){ if(v===''||v==null) return null; var n=parseFloat(String(v).replace(',','.')); return isFinite(n)?n:null }
+/* número escrito à portuguesa: espaços de milhares (também os do toLocaleString), «15.820» = milhares, vírgula decimal. Antes «15 820» lia-se 15 (João, 16/12/2026) */
+function num(v){ if(v===''||v==null) return null; if(typeof v==='number') return isFinite(v)?v:null;
+  var t=String(v).trim().replace(/[\s\u00a0\u202f]+/g,'');
+  if(t.indexOf(',')>=0 && t.indexOf('.')>=0) t=t.replace(/\./g,'');
+  else if(/^[-+]?\d{1,3}(\.\d{3})+$/.test(t)) t=t.replace(/\./g,'');
+  var n=parseFloat(t.replace(',','.')); return isFinite(n)?n:null }
 function fmt(n,d){ if(n==null||!isFinite(n)) return '–'; return Number(n).toLocaleString('pt-PT',{minimumFractionDigits:d||0,maximumFractionDigits:d==null?2:d}) }
 function today(){ var d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10) }
 function nowIso(){ return new Date().toISOString() }

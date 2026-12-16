@@ -370,7 +370,7 @@ A.registerPrefix('risco-',{html:riscosHtml, bind:function(r){ riscosBind(r); var
 /* ======================= ACIDENTES ======================= */
 function acidentes(){ return A.list('seg_acidentes') }
 function prazoInv(a){ return a.prazoInv || (a.data? somaDias(a.data,5) : '') }
-function estadoInv(a){ if(a.invEm) return 'Feita'; var p=prazoInv(a); return p && p<A.today()? 'Atrasada' : 'Por fazer' }
+function estadoInv(a){ if(a.invEm) return 'Feita'; if(a.importado) return 'Por rever'; var p=prazoInv(a); return p && p<A.today()? 'Atrasada' : 'Por fazer' }
 function acidForm(a){
   var edit=!!(a&&a.id), x=Object.assign({data:A.today(), mando:eu(), fotos:'Não', baixa:'Sem baixa', assistencia:'Primeiros socorros na empresa'}, a||{});
   A.openForm({title:edit?'Acidente '+x.numero:'Reportar acidente', intro:edit?'':'Só os factos. O FLOW gera o parte interno do grupo (ES / PT / EN / FR) e conta 5 dias para a investigação.',
@@ -447,7 +447,7 @@ function invForm(a){
       tf('iv_factos','Forma como se produziu (descrição dos factos)',i.factos,5)+tf('iv_causas','Causas',i.causas,3)+
       espHtml(i.espinha, a)+
       tf('iv_realizado','Realizado por',i.realizado)+tf('iv_revisto1','Revisto · chefe de produção',i.revisto1)+tf('iv_revisto2','Revisto · coordenador de segurança',i.revisto2)+'</div>'+
-    '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Medidas corretoras <button type="button" class="btn sm" id="ivSug">Sugerir medidas</button><button type="button" class="btn sm ghost" id="ivAdd">+ Medida</button></h3>'+
+    '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Medidas corretoras <button type="button" class="btn sm" id="ivSug">Sugerir causas e medidas</button><button type="button" class="btn sm ghost" id="ivAdd">+ Medida</button></h3>'+
     '<p class="small muted" id="ivSt" style="margin:0 0 4px">Cada medida com responsável entra no PDCA e a pessoa é avisada no sino.</p><div id="ivM">'+(i.medidas||[]).map(linhaM).join('')+'</div>'+
     '<label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="ivMail" checked> Avisar os responsáveis por email</label>'+
     '<div class="foot"><button class="btn" id="ivX">Cancelar</button>'+(so?'':'<button class="btn primary" id="ivOk">Guardar investigação</button>')+'</div>',
@@ -457,7 +457,7 @@ function invForm(a){
     var desenhar=function(l){ $('ivM').innerHTML=l.map(linhaM).join(''); box.querySelectorAll('[data-mdel]').forEach(function(b){ b.onclick=function(){ var l2=ms(); l2.splice(+b.dataset.mdel,1); desenhar(l2) } }) };
     desenhar(i.medidas||[]);
     $('ivX').onclick=A.closeModal; $('ivAdd').onclick=function(){ desenhar(ms().concat([{prazo:somaDias(A.today(),30)}])) };
-    bindEsp(box);
+    var redesEsp=bindEsp(box);
     var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); o.espinha=lerEsp(); return o };
     $('ivSug').onclick=async function(){ var b=this; b.disabled=true; $('ivSt').textContent='A preparar sugestões…'; var cur=ler(), s=null, aviso='';
       var caso={posto:a.posto, descricao:a.descricao, factos:cur.factos, lesao:cur.lesao, parteCorpo:cur.corpo, assistencia:a.assistencia, baixa:a.baixa,
@@ -465,8 +465,13 @@ function invForm(a){
       if(A.mail&&A.mail.ok&&A.mail.ok()){ try{ s=await A.mail.acoes(caso) }catch(e){ aviso='Claude indisponível ('+(e&&e.message||e)+'): sugestões pelas palavras do relato. ' } } else aviso='Apps Script por configurar: sugestões pelas palavras do relato. ';
       if(!s) s=sugerirLocal(Object.assign({},a,{inv:cur}));
       if(s.causas && s.causas.length && !$('iv_causas').value.trim()) $('iv_causas').value=s.causas.map(function(c){ return '- '+c }).join('\n');
+      /* espinha de peixe e avaliações sugeridas (Apps Script versão 7): só preenchem o que está vazio */
+      var es=espDe(s.espinha); if(es && Seg.espVazia(lerEsp())){ var bx=box.querySelector('.sg-esp'); if(bx) bx.open=true; if(es.efeito) $('es_efeito').value=es.efeito;
+        Seg.M6.forEach(function(k){ var ta=box.querySelector('[data-m6="'+k+'"]'); if(ta) ta.value=(es.c[k]||[]).join('\n') }); if(redesEsp){ redesEsp(); if(es.raiz){ $('es_raiz').value=es.raiz; redesEsp() } } }
+      [['danos',s.danos],['potencial',s.potencial],['repeticao',s.repeticao]].forEach(function(p){ var el=$('iv_'+p[0]); if(el && !el.value && p[1]) el.value=p[1] });
       desenhar(cur.medidas.concat((s.medidas||[]).map(function(m){ return {descricao:m.descricao+(m.tipo?' ('+m.tipo+')':''), prazo:somaDias(A.today(), Math.max(3, Math.min(120, m.prazoDias||30)))} })));
       $('ivSt').textContent=aviso+'Sugestões acrescentadas: reveja, escolha o responsável de cada uma e guarde.'; b.disabled=false };
+    if(!a.inv && !so && A.mail && A.mail.ok && A.mail.ok()) setTimeout(function(){ if($('ivSug')) $('ivSug').click() }, 100);
     if($('ivOk')) $('ivOk').onclick=async function(){ var b=this, inv=ler(); b.disabled=true;
       try{
         var orig=a.baixa==='Com baixa'?'Acidente com baixa':'Acidente sem baixa', avisar=[];
@@ -534,7 +539,7 @@ function indicadores(){
 }
 function acidHtml(){
   var head=A.head({c:C,mod:MOD,title:'Acidentes de trabalho',p:'Reportar o acidente (parte interno do grupo, 4 horas), investigar em 5 dias com medidas sugeridas, seguir as medidas no PDCA e acompanhar os indicadores.',
-    acts:veAcidentes()? (gestor()?'<button class="btn" id="segCfg">Configurar</button>':'')+(supervisor()?'<button class="btn primary" id="atNew">+ Reportar acidente</button>':'') : ''});
+    acts:veAcidentes()? (gestor()?'<button class="btn" id="segCfg">Configurar</button>':'')+(gestor()?'<button class="btn" id="atImp" title="Relatórios antigos em PDF, fotografia ou Word: passam para o formato do FLOW">Importar antigos</button>':'')+(supervisor()?'<button class="btn primary" id="atNew">+ Reportar acidente</button>':'') : ''});
   if(!veAcidentes()) return head+'<div class="panel empty">Os acidentes têm dados de saúde: só os supervisores e a equipa de Segurança os veem. Para reportar um acidente, fale com o seu supervisor.</div>';
   var t=A.tab('seg_a','reg'), L=acidentes(), ano=A.today().slice(0,4), x=L.filter(function(a){ return String(a.data).slice(0,4)===ano }), cb=x.filter(function(a){ return a.baixa==='Com baixa' });
   var ult=L.filter(function(a){ return a.baixa==='Com baixa' }).map(function(a){ return a.data }).sort().pop(), dias=ult? A.days(ult) : null;
@@ -546,11 +551,74 @@ function acidHtml(){
     (t==='ind'? indicadores() : A.table(L.slice().sort(A.by('data',-1)),[{l:'N.º',v:function(a){ return '<b class="mono">'+esc(a.numero)+'</b>' }},{l:'Data',v:function(a){ return '<span class="mono small">'+fdate(a.data)+' '+esc(a.hora||'')+'</span>' }},
       {l:'Acidentado',v:function(a){ return esc((a.empresa?a.empresa+' – ':'')+a.nome) }},{l:'Posto',v:function(a){ return esc(a.posto||'–') }},
       {l:'Baixa',v:function(a){ return a.baixa==='Com baixa'?'<span class="pill bad">Com baixa'+(a.diasBaixa?' · '+a.diasBaixa+' d':'')+'</span>':'<span class="pill mute">Sem baixa</span>' }},
-      {l:'Notificação',v:function(a){ return a.notificadoEm?'<span class="pill ok">Enviada</span>':'<span class="pill warn">Por enviar</span>' }},
+      {l:'Notificação',v:function(a){ return a.importado && !a.notificadoEm? '<span class="pill mute">Histórico</span>' : a.notificadoEm?'<span class="pill ok">Enviada</span>':'<span class="pill warn">Por enviar</span>' }},
       {l:'Investigação',v:function(a){ var e=estadoInv(a); return e==='Feita'?'<span class="pill ok">Feita</span>':'<span class="pill '+(e==='Atrasada'?'bad':'warn')+'">'+e+' · '+fdate(prazoInv(a))+'</span>' }},
       {l:'Medidas',n:1,v:function(a){ var s=Seg.acoesDe(a.id); return s.length? s.filter(function(m){ return m.estado==='Realizado' }).length+' de '+s.length : '–' }}],{click:1,empty:'Ainda sem acidentes registados.'}));
 }
-function acidBind(r){ A.bindRows(r, acidDetalhe); if($('atNew')) $('atNew').onclick=function(){ acidForm(null) }; if($('segCfg')) $('segCfg').onclick=cfgForm }
+/* ---------- importar acidentes antigos (João, 16/12/2026) ----------
+   PDF, fotografia ou Word (.docx: só o texto) → o Claude (Apps Script versão 7, ação acidimp) passa cada acidente para o formato do FLOW,
+   com a investigação pré-preenchida: espinha de peixe, causas e medidas (as do documento ou sugeridas) e avaliações. Pré-visualização antes de gravar.
+   Os importados não ficam com a notificação «por enviar» (Histórico) e a investigação fica «Por rever»: guardá-la põe as medidas no PDCA.
+   O mesmo ficheiro não entra duas vezes (importado.hash); a mesma data e pessoa é assinalada como possível duplicado. */
+var MAMMOTH='https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
+function loadJs(u){ return new Promise(function(res,rej){ var sc=document.createElement('script'); sc.src=u; sc.onload=res; sc.onerror=function(){ rej(new Error('não foi possível carregar '+u)) }; document.head.appendChild(sc) }) }
+function b64De(buf){ var b=new Uint8Array(buf), t='', k=0x8000; for(var i=0;i<b.length;i+=k) t+=String.fromCharCode.apply(null, b.subarray(i,i+k)); return btoa(t) }
+async function hashBuf(buf){ var h=await crypto.subtle.digest('SHA-256', buf); return Array.from(new Uint8Array(h)).map(function(x){ return ('0'+x.toString(16)).slice(-2) }).join('') }
+/* espinha devolvida pelo Claude ({efeito, maoobra:[…], …, raizCategoria, raiz}) → formato do FLOW ({efeito, c:{…}, raiz:'<cat>_<n>'}) */
+function espDe(e){ if(!e) return null; var c={}; Seg.M6.forEach(function(k){ var l=(e[k]||[]).map(function(x){ return String(x).trim() }).filter(Boolean); if(l.length) c[k]=l });
+  var raiz=''; if(e.raizCategoria && c[e.raizCategoria]){ var j=c[e.raizCategoria].indexOf(e.raiz); raiz=e.raizCategoria+'_'+(j>=0? j : 0) }
+  var o={efeito:String(e.efeito||''), c:c, raiz:raiz}; return Seg.espVazia(o)? null : o }
+function dataOk(d){ return /^\d{4}-\d{2}-\d{2}$/.test(d||'')? d : '' }
+function acidDe(x, fich, hash){ var data=dataOk(x.data);
+  return {data:data, hora:x.hora||'', nome:x.nome||'', empresa:x.empresa||'', posto:x.posto||'', mando:x.chefia||'', assistencia:ASSIST.indexOf(x.assistencia)>=0? x.assistencia : '',
+    baixa:x.baixa||'Sem baixa', diasBaixa:+x.diasBaixa||0, regresso:dataOk(x.regresso), fotos:'', testemunhas:x.testemunhas||'', descricao:x.descricao||'',
+    prazoInv:data? somaDias(data,5) : '', enviarA:cfg().enviarA,
+    importado:{ficheiro:fich, hash:hash, em:A.nowIso(), por:eu(), duvidas:x.duvidas||[], investigacaoFeita:!!x.investigacaoFeita, causasDoc:!!x.causasDoDocumento, espinhaDoc:!!x.espinhaDoDocumento},
+    inv:{corpo:x.corpo||'', lesao:x.lesao||'', peca:x.peca||'', danos:x.danos||'', potencial:x.potencial||'', repeticao:x.repeticao||'', factos:x.descricao||'',
+      causas:(x.causas||[]).map(function(c){ return '- '+c }).join('\n'), espinha:espDe(x.espinha),
+      medidas:(x.medidas||[]).map(function(m){ return {descricao:m.descricao+(m.tipo? ' ('+m.tipo+')' : '')+(m.doDocumento? '' : ' · sugerida'), responsavel:'', prazo:'', verificacao:''} }), realizado:''}} }
+function importarAcid(){
+  if(!(A.mail && A.mail.ok && A.mail.ok())){ A.toast('Configure primeiro o Apps Script (Configuração › Email): é ele que lê os relatórios.'); return }
+  var P=[];
+  A.showModal('<h2>Importar acidentes antigos</h2><p class="muted" style="margin:-6px 0 0">Escolha os relatórios (PDF, fotografias ou Word .docx). O Claude passa cada acidente para o formato do FLOW, com a investigação já pré-preenchida: espinha de peixe, causas e medidas (as do documento ou sugeridas). Revê aqui antes de gravar.</p>'+
+    '<p class="small muted">Os relatórios têm dados de saúde: seguem para o Claude pelo Apps Script só para esta leitura. Um .doc antigo: guarde-o primeiro como PDF.</p>'+
+    '<label class="btn">Escolher ficheiros<input type="file" id="aiF" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.docx,.txt,application/pdf,image/*"></label>'+
+    '<div id="aiSt" class="small muted" style="margin:8px 0"></div><div id="aiL"></div>'+
+    '<div class="foot"><button class="btn" id="aiX">Fechar</button><button class="btn primary" id="aiOk" disabled>Importar selecionados</button></div>', function(){
+    var st=function(t){ $('aiSt').innerHTML=t };
+    var lista=function(){ $('aiL').innerHTML=P.length? '<div class="tw"><table class="t"><thead><tr><th></th><th>Ficheiro</th><th>Data</th><th>Acidentado</th><th>Posto</th><th>Baixa</th><th>Descrição</th><th>Investigação</th></tr></thead><tbody>'+
+      P.map(function(p, i){ var r=p.rec; return '<tr><td><input type="checkbox" data-ai="'+i+'"'+(p.sel?' checked':'')+(r? '' : ' disabled')+'></td><td class="small">'+esc(p.fich)+
+        (p.dup? '<div style="color:var(--warn)">'+esc(p.dup)+'</div>' : '')+(p.erro? '<div style="color:var(--bad)">'+esc(p.erro)+'</div>' : '')+'</td>'+
+        (r? '<td class="mono small">'+(r.data? fdate(r.data) : '<span style="color:var(--bad)">sem data</span>')+'</td><td>'+esc(r.nome||'–')+'</td><td>'+esc(r.posto||'–')+'</td><td class="small">'+esc(r.baixa)+(r.diasBaixa? ' · '+r.diasBaixa+' d' : '')+'</td>'+
+          '<td class="small">'+esc(String(r.descricao||'').slice(0,140))+'</td><td class="small">'+(r.importado.investigacaoFeita? 'No documento' : 'Sugerida')+
+          (r.importado.duvidas.length? '<div class="muted">⚠ '+esc(r.importado.duvidas.slice(0,2).join(' · '))+'</div>' : '')+'</td>' : '<td colspan="6"></td>')+'</tr>' }).join('')+'</tbody></table></div>' : '';
+      $('aiL').querySelectorAll('[data-ai]').forEach(function(c){ c.onchange=function(){ P[+c.dataset.ai].sel=c.checked; $('aiOk').disabled=!P.some(function(p){ return p.sel && p.rec }) } });
+      $('aiOk').disabled=!P.some(function(p){ return p.sel && p.rec }) };
+    $('aiX').onclick=A.closeModal;
+    $('aiF').onchange=async function(){ var fl=[].slice.call(this.files||[]); this.value='';
+      for(var i=0;i<fl.length;i++){ var f=fl[i]; st('A ler '+(i+1)+' de '+fl.length+': '+esc(f.name)+'…');
+        try{ var buf=await f.arrayBuffer(), h=await hashBuf(buf), ja=acidentes().filter(function(a){ return a.importado && a.importado.hash===h })[0];
+          if(ja){ P.push({fich:f.name, erro:'Já importado ('+ja.numero+').'}); lista(); continue }
+          var nm=f.name.toLowerCase(), pedido={acao:'acidimp', ficheiro:f.name};
+          if(/\.pdf$/.test(nm) || f.type==='application/pdf') pedido.pdf=b64De(buf);
+          else if(/^image\//.test(f.type)) pedido.imagem={mime:f.type, b64:b64De(buf)};
+          else if(/\.docx$/.test(nm)){ if(!window.mammoth) await loadJs(MAMMOTH); pedido.texto=(await window.mammoth.extractRawText({arrayBuffer:buf})).value }
+          else if(/\.txt$/.test(nm)) pedido.texto=new TextDecoder().decode(buf);
+          else { P.push({fich:f.name, erro:'Formato não suportado: guarde-o como PDF.'}); lista(); continue }
+          var L=await A.mail.pedir(pedido, 'acidentes');
+          if(!L || !L.length){ P.push({fich:f.name, erro:'Não encontrei nenhum acidente neste documento.'}); lista(); continue }
+          L.forEach(function(x, k){ var r=acidDe(x, f.name, h), igual=r.data && acidentes().filter(function(a){ return a.data===r.data && A.norm(a.nome||'')===A.norm(r.nome||'') })[0];
+            P.push({fich:f.name+(L.length>1? ' ('+(k+1)+')' : ''), rec:r, sel:!igual && !!r.data, dup:igual? 'Já existe '+igual.numero+' com a mesma data e pessoa.' : ''}) }) }
+        catch(e){ P.push({fich:f.name, erro:String(e&&e.message||e)}) }
+        lista() }
+      st(P.filter(function(p){ return p.rec }).length+' acidente(s) lido(s). Reveja e importe os selecionados.') };
+    $('aiOk').onclick=async function(){ var b=this; b.disabled=true; var usados={}, n=0;
+      try{ for(var i=0;i<P.length;i++){ var p=P[i]; if(!p.sel || !p.rec) continue; var ano=String(p.rec.data||A.today()).slice(0,4);
+          if(usados[ano]==null){ var re=new RegExp('^AT-'+ano+'-(\\d+)$'), mx=0; acidentes().forEach(function(a){ var m=re.exec(a.numero||''); if(m) mx=Math.max(mx,+m[1]) }); usados[ano]=mx }
+          usados[ano]++; await A.add('seg_acidentes', Object.assign({numero:'AT-'+ano+'-'+('00'+usados[ano]).slice(-3)}, p.rec)); p.sel=false; n++ }
+        A.closeModal(); A.toast(n+' acidente(s) importado(s). Abra cada um em «Investigação» para rever e guardar (as medidas passam ao PDCA).') }
+      catch(e){ A.toast(err(e)); b.disabled=false } } }) }
+function acidBind(r){ A.bindRows(r, acidDetalhe); if($('atNew')) $('atNew').onclick=function(){ acidForm(null) }; if($('atImp')) $('atImp').onclick=importarAcid; if($('segCfg')) $('segCfg').onclick=cfgForm }
 A.register('acidentes',{html:acidHtml, bind:acidBind});
 A.registerPrefix('acidente-',{html:acidHtml, bind:function(r){ acidBind(r); var id=A.routeArg(); if(S._aAberto!==id && A.get('seg_acidentes',id)){ S._aAberto=id; setTimeout(function(){ acidDetalhe(id) },50) } }});
 

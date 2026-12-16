@@ -13,13 +13,22 @@
    4. Plano novo = conferência com o anterior: OF novas, que saíram (e as que saíram já preparadas) e as que se mantêm já preparadas. */
 (function(){
 var A=App, S=A.S, esc=A.esc, C='var(--c-ofi)', MOD='Oficina Técnica', COL='prep';
-var E={f:'por', maq:'', q:'', plano:null, pre:null, abre:{}};
+var E={f:'por', maq:'', q:'', plano:null, pre:null, abre:{}, pm:''};
 var MAQS=['XL105','R908','RL908','CD2','CD102'];
 
 function quem(){ return S.names[S.uid]||S.email||'' }
 function docs(){ return A.list(COL) }
 function planos(){ return docs().filter(function(d){ return d.tipo==='plano' }).sort(function(a,b){ return (b.em||'')<(a.em||'')? -1 : 1 }) }
-function planoAtual(){ var p=planos(); return (E.plano && p.filter(function(x){ return x.id===E.plano })[0]) || p[0] || null }
+/* um plano por máquina (João, 16/12/2026): botões R908, XL105 e CD2 com a data do último plano e as diferenças a verificar.
+   A conferência faz-se com o plano anterior da MESMA máquina (antes comparava com o último plano, fosse de que máquina fosse). */
+var MAQS=['R908','XL105','CD2'];
+function maqDe(ofsMaq, nome){ var c={}; Object.keys(ofsMaq||{}).forEach(function(k){ var m=ofsMaq[k]; if(m) c[m]=(c[m]||0)+1 });
+  var m=Object.keys(c).sort(function(a,b){ return c[b]-c[a] })[0]; if(m) return m;
+  var f=String(nome||'').toUpperCase().replace(/\s+/g,''); return MAQS.filter(function(x){ return f.indexOf(x)>=0 })[0]||'' }
+function maqPlano(p){ return (p && (p.maquina || maqDe(p.maq, p.ficheiro))) || '' }
+function planosDe(m){ return planos().filter(function(p){ return maqPlano(p)===m }) }
+function pmAtual(){ if(E.pm) return E.pm; var p=planos()[0]; return E.pm=(maqPlano(p)||MAQS[0]) }
+function planoAtual(){ var L=planosDe(pmAtual()); return (E.plano && L.filter(function(x){ return x.id===E.plano })[0]) || L[0] || null }
 function ofDoc(of){ return A.get(COL, 'of_'+of) }
 function fila(){ return (A.get(COL,'_fila')||{}).ofs||[] }
 function leitor(){ return A.get(COL,'_leitor')||{} }
@@ -121,9 +130,9 @@ function gravarPlano(){
   var P=E.pre; if(!P || !P.ofs.length) return Promise.resolve();
   var em=new Date().toISOString(), id='plano_'+em.replace(/\D/g,'').slice(0,14), lista=P.ofs.map(function(x){ return x.of }), maq={};
   var ex={}; P.ofs.forEach(function(x){ if(x.maq) maq[x.of]=x.maq; if(x.ex && x.ex.some(function(e){ return e.n })) ex[x.of]=x.ex });
-  var conf=conferir(lista, planos()[0]);
-  return A.put(COL, id, {tipo:'plano', em:em, por:quem(), ficheiro:P.nome||'', ofs:lista, maq:maq, ex:ex, conf:conf})
-    .then(function(){ return pedirSap(lista) }).then(function(){ E.pre=null; E.plano=null; E.f=conf.prepMantidas.length||conf.prepSairam.length? 'conf' : 'por'; A.toast('Plano importado: '+lista.length+' OF. O SAP é lido pelo leitor do FLOW.'); A.render() }) }
+  var pm=maqDe(maq, P.nome), conf=conferir(lista, planosDe(pm)[0]);
+  return A.put(COL, id, {tipo:'plano', em:em, por:quem(), ficheiro:P.nome||'', maquina:pm, ofs:lista, maq:maq, ex:ex, conf:conf})
+    .then(function(){ return pedirSap(lista) }).then(function(){ E.pre=null; E.plano=null; if(pm) E.pm=pm; E.f=conf.prepMantidas.length||conf.prepSairam.length? 'conf' : 'por'; A.toast('Plano importado: '+lista.length+' OF. O SAP é lido pelo leitor do FLOW.'); A.render() }) }
 
 /* ---------- ficha do MM para a prepress (pedido da Prepress, 15/12/2026): cliente, montagem, cartolina base, verniz e exceções.
    Vem das specs do SAP (produto acabado Z_PRODUTOACABADO + cortante em Z_MAT_APOIO_PROD), via Embalamento.specs(). ---------- */
@@ -238,20 +247,27 @@ function leitorHtml(){
   return '<p class="small '+(aviso?'warn-t':'muted')+'">'+txt+(f.length? ' · <b>'+f.length+' OF à espera</b>' : '')+
     (aviso? '. O PC com a tarefa "FLOW - prepress SAP" tem de estar ligado, com a SAP aberta.' : '')+'</p>' }
 function preHtml(){
-  var P=E.pre, c=conferir(P.ofs.map(function(x){ return x.of }), planos()[0]);
-  return '<div class="panel pp-pre"><b>'+esc(P.nome||'Plano')+': '+P.ofs.length+' OF encontradas</b>'+
+  var P=E.pre, pm=maqDe(P.ofs.reduce(function(o,x){ if(x.maq) o[x.of]=x.maq; return o },{}), P.nome), ant=planosDe(pm)[0], c=conferir(P.ofs.map(function(x){ return x.of }), ant);
+  return '<div class="panel pp-pre"><b>'+esc(P.nome||'Plano')+': '+P.ofs.length+' OF encontradas'+(pm? ' · '+esc(pm) : '')+'</b>'+
     (P.ofs.length? '<p class="small muted">Pela ordem do plano: '+P.ofs.slice(0,40).map(function(x){ return '<span class="mono">'+esc(x.of)+'</span>'+(x.maq? ' <small>'+esc(x.maq)+'</small>' : '') }).join(', ')+(P.ofs.length>40? '…' : '')+'</p>' : '<p>Não encontrei números de OF (12xxxxx). Confirme o ficheiro.</p>')+
-    (planos().length? painelConf(c, 'Conferência com o plano anterior') : '')+
+    (ant? painelConf(c, 'Conferência com o plano anterior da '+esc(pm)+' ('+esc(A.fdate((ant.em||'').slice(0,10)))+' '+esc((ant.em||'').slice(11,16))+')') : '<p class="small muted">Primeiro plano'+(pm? ' da '+esc(pm) : '')+': sem conferência.</p>')+
     '<div class="acts"><button class="btn ghost" id="ppCancela">Cancelar</button>'+(P.ofs.length? '<button class="btn primary" id="ppGrava">Importar este plano</button>' : '')+'</div></div>' }
 
 A.register('prepress',{
   html:function(){
-    var P=planoAtual(), ps=planos();
+    var P=planoAtual(), ps=planosDe(pmAtual());
     var acts='<label class="btn'+(P?'':' primary')+'"><input type="file" id="ppFile" accept=".pdf,.xlsx,.xlsm,.xls,.csv,.txt" hidden>Importar plano de produção</label>'+
       '<button class="btn ghost" id="ppCola">Colar o plano</button>'+(P? '<button class="btn ghost" id="ppReler">Ler o plano de novo do SAP</button>' : '');
     var h=A.head({c:C, mod:MOD, title:'Preparação do plano', p:'Importe o plano de produção: o FLOW vai à SAP buscar, por OF, as chapas, a cartolina e o formato, as tintas, as folhas e os exemplares de cada SKU por folha. Marque "Já preparado" à medida que prepara; ao importar um plano novo, o FLOW faz a conferência com o anterior.', acts:acts});
     var cola=E.cola? '<div class="panel"><textarea id="ppTxt" rows="6" placeholder="Cole aqui o plano (do SAP, do Excel ou do email): o FLOW tira os números das OF."></textarea><div class="acts"><button class="btn ghost" id="ppColaX">Cancelar</button><button class="btn" id="ppColaOk">Ler OF</button></div></div>' : '';
     if(E.pre) return h+cola+preHtml();
+    /* botões por máquina: último plano, n.º de OF e diferenças a verificar (OF que mudaram no SAP depois de preparadas) */
+    var botoes='<div class="pp-maqs">'+MAQS.map(function(m){ var u=planosDe(m)[0], nv=u? u.ofs.filter(function(of){ return estado(of).k==='ver' }).length : 0;
+      return '<button type="button" class="pp-maq'+(m===pmAtual()?' on':'')+'" data-pm="'+m+'"><b>'+m+'</b>'+
+        (u? '<span class="small">Último plano '+esc(A.fdate((u.em||'').slice(0,10)))+' '+esc((u.em||'').slice(11,16))+' · '+u.ofs.length+' OF</span>'+
+          (nv? '<span class="pill warn">'+nv+' a verificar</span>' : '<span class="pill ok">Sem diferenças</span>') : '<span class="small muted">Sem plano</span>')+'</button>' }).join('')+'</div>';
+    h+=botoes;
+    if(!P) return h+cola+'<div class="panel empty">'+(planos().length? 'Ainda sem plano da '+esc(pmAtual())+'. Importe o plano desta máquina.' : 'Ainda sem plano.')+'</div>'+leitorHtml();
     if(!P) return h+cola+'<div class="panel empty">Ainda sem plano. Importe o plano de produção (PDF do SAP, Excel ou texto): o FLOW encontra as OF e vai à SAP buscar os materiais.</div>'+leitorHtml();
     var lista=P.ofs.map(function(of, i){ return {of:of, i:i} });
     var est=lista.map(function(x){ return estado(x.of).k }), cont=function(k){ return est.filter(function(e){ return e===k }).length };
@@ -267,7 +283,7 @@ A.register('prepress',{
       A.kpis([{v:lista.length, l:'OF no plano'}, {v:cont('por')+cont('sap')+cont('erro'), l:'Por preparar', cls:''}, {v:cont('ok'), l:'Já preparadas', cls:''}, {v:cont('ver'), l:'A verificar', cls:cont('ver')?'warn':''}, {v:cont('sap'), l:'À espera do SAP', cls:cont('sap')?'warn':''}])+
       leitorHtml()+
       (E.f==='conf'? painelConf(P.conf, 'Conferência deste plano com o anterior') : '')+
-      '<div class="filters"><select id="ppPlano" aria-label="Plano">'+ps.map(function(p){ return '<option value="'+esc(p.id)+'"'+(p.id===P.id?' selected':'')+'>'+esc(A.fdate((p.em||'').slice(0,10)))+' '+esc((p.em||'').slice(11,16))+' · '+(p.ofs||[]).length+' OF'+(p.ficheiro? ' · '+esc(p.ficheiro) : '')+'</option>' }).join('')+'</select>'+
+      '<div class="filters">'+(ps.length>1? '<select id="ppPlano" aria-label="Plano desta máquina">'+ps.map(function(p){ return '<option value="'+esc(p.id)+'"'+(p.id===P.id?' selected':'')+'>'+esc(A.fdate((p.em||'').slice(0,10)))+' '+esc((p.em||'').slice(11,16))+' · '+(p.ofs||[]).length+' OF'+(p.ficheiro? ' · '+esc(p.ficheiro) : '')+(p===ps[0]? ' (último)' : '')+'</option>' }).join('')+'</select>' : '')+
         '<select id="ppF" aria-label="Estado"><option value="por"'+(E.f==='por'?' selected':'')+'>Por preparar</option><option value="ver"'+(E.f==='ver'?' selected':'')+'>A verificar</option><option value="ok"'+(E.f==='ok'?' selected':'')+'>Já preparadas</option><option value="todas"'+(E.f==='todas'?' selected':'')+'>Todas</option><option value="conf"'+(E.f==='conf'?' selected':'')+'>Conferência com o plano anterior</option></select>'+
         '<select id="ppMaq" aria-label="Máquina"><option value="">Todas as máquinas</option>'+Object.keys(maqs).sort().map(function(m){ return '<option'+(m===E.maq?' selected':'')+'>'+esc(m)+'</option>' }).join('')+'</select>'+
         '<input type="search" id="ppQ" placeholder="Procurar OF, SKU, tinta, cartolina…" value="'+esc(E.q)+'"></div>'+
@@ -287,6 +303,7 @@ A.register('prepress',{
     if(q('ppGrava')) q('ppGrava').onclick=function(){ this.disabled=true; gravarPlano().catch(erro) };
     if(q('ppReler')) q('ppReler').onclick=function(){ var P=planoAtual(); pedirSap(P.ofs).then(function(){ A.toast(P.ofs.length+' OF pedidas à SAP.') }).catch(erro) };
     if(q('ppPlano')) q('ppPlano').onchange=function(){ E.plano=this.value; re() };
+    r.querySelectorAll('[data-pm]').forEach(function(b){ b.onclick=function(){ E.pm=b.dataset.pm; E.plano=null; E.maq=''; re() } });
     if(q('ppF')) q('ppF').onchange=function(){ E.f=this.value; re() };
     if(q('ppMaq')) q('ppMaq').onchange=function(){ E.maq=this.value; re() };
     if(q('ppQ')) q('ppQ').oninput=function(){ E.q=this.value; clearTimeout(E.t); E.t=setTimeout(function(){ re(); var i=document.getElementById('ppQ'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length) } }, 300) };

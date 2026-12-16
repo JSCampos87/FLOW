@@ -270,7 +270,9 @@ function render(){
   if(aeId && $(aeId) && $(aeId)!==document.body){ var el=$(aeId); el.focus(); try{ if(selS!=null) el.setSelectionRange(selS,selS) }catch(e){} }
   window.scrollTo(0,y);
 }
-var rT; function rerender(){ clearTimeout(rT); rT=setTimeout(function(){ if($('modal').hidden || S.forceRender) render() },60) }
+/* c = coleção que mudou: um ecrã com deps:[…] só se redesenha quando muda uma das suas coleções (ex.: a escala não pisca enquanto a importação de PDFs grava documentos) */
+var rT; function rerender(c){ if(c){ var r=S.route, v=S.views[r]; if(!v) PREFIX.forEach(function(x){ if(!v && r.indexOf(x.p)===0 && r.length>x.p.length) v=x.v }); if(v && v.deps && v.deps.indexOf(c)<0) return }
+  clearTimeout(rT); rT=setTimeout(function(){ if($('modal').hidden || S.forceRender) render() },60) }
 function route(){
   var h=(location.hash||'').slice(1) || 'inicio';
   if(h!==S.route){ S.route=h; window.scrollTo(0,0); if(!$('modal').hidden){ $('modal').hidden=true; $('box').innerHTML='' } }
@@ -360,7 +362,7 @@ async function start(){
     S.db.collection(c).onSnapshot(function(snap){
       S.data[c] = snap.docs.map(function(d){ var x=d.data()||{}; x.id=d.id; return x });
       recebido(c);
-      rerender();
+      rerender(c);
     }, function(e){ console.error('FLOW: sem acesso à coleção '+c, e); if(falhas.indexOf(c)<0) falhas.push(c); recebido(c) });
   });
 }

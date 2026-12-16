@@ -104,6 +104,8 @@ function pessoasTotal(d){ var s={}; Object.keys((d&&d.c)||{}).forEach(function(k
 function faltas(d){ var n=0; Object.keys((d&&d.c)||{}).forEach(function(k){ d.c[k].forEach(function(p){ if(p.f) n++ }) }); return n }
 
 A.register('escala',{
+  /* a coleção escala é lida à parte (ligar) e redesenha sozinha; das outras só interessam os utilizadores */
+  deps:['utilizadores'],
   html:function(){
     if(!pode()) return A.head({c:C, mod:MOD, title:'Escala de fim de semana'})+'<div class="panel empty">A escala de fim de semana é preparada pela supervisão indicada pelo master. Recebe-a por email.</div>';
     ligar();
@@ -189,17 +191,18 @@ A.register('escala',{
 function habituais(){ var F={}, conta=function(c){ Object.keys(c||{}).forEach(function(k){ var p=k.split('|'), l=p[0], t=p[1];
     (c[k]||[]).forEach(function(o){ if(!o.n || o.f) return; var a=F[l]=F[l]||{}, x=a[o.n]=a[o.n]||{n:0, t:{}}; x.n++; x.t[t]=(x.t[t]||0)+1 }) }) };
   A.list('escala').forEach(function(x){ if(x.id!=='_config') conta(x.c) }); var P=padraoEsc(); if(P) conta(P.c); return F }
+function pessoa(n){ return nrm(n).trim().split(' ').length>=2 }
 function chip(n, oc){ var num=A.opNumDe && A.opNumDe(n);
   return '<button type="button" class="es-ch'+(oc?' oc':'')+'" data-n="'+esc(n)+'"'+(oc? ' disabled title="'+esc(oc)+'"' : ' draggable="true" title="Clique: pôr na célula escolhida · ou arraste"')+'>'+esc(n)+(num? '<small>'+esc(num)+'</small>' : '')+'</button>' }
 function palHtml(d){ var F=habituais(), k=E.sel;
   if(k){ var p=k.split('|'), l=p[0], t=p[1], noTurno={}, tt=turnos(d).filter(function(x){ return x.k===t })[0]||{};
     Object.keys((d&&d.c)||{}).forEach(function(c){ if(c.split('|')[1]!==t) return; d.c[c].forEach(function(o){ if(!o.f) noTurno[o.n]=c.split('|')[0] }) });
-    var L=Object.keys(F[l]||{}).map(function(n){ var o=F[l][n]; return {n:n, s:o.n+2*(o.t[t]||0)} }).sort(function(a,b){ return b.s-a.s || a.n.localeCompare(b.n,'pt') }).slice(0,16);
+    var L=Object.keys(F[l]||{}).filter(pessoa).map(function(n){ var o=F[l][n]; return {n:n, s:o.n+2*(o.t[t]||0)} }).sort(function(a,b){ return b.s-a.s || a.n.localeCompare(b.n,'pt') }).slice(0,16);
     return '<div class="es-palh"><b>'+esc(l)+'</b> · '+esc(DIAS[tt.d]||'')+' '+esc(hTxt(tt.h||''))+' <span class="small muted">Pessoas habituais nesta máquina: clique para pôr na célula escolhida, ou arraste para outra.</span></div>'+
       (L.length? '<div class="es-chips">'+L.map(function(x){ var oc=noTurno[x.n]; return chip(x.n, oc? (oc===l? 'Já está nesta célula' : 'Já está em '+oc+' neste turno') : '') }).join('')+'</div>'
         : '<div class="small muted">Ainda sem histórico nesta máquina: escreva o nome na célula.</div>') }
   var tot={}; Object.keys(F).forEach(function(l){ Object.keys(F[l]).forEach(function(n){ tot[n]=(tot[n]||0)+F[l][n].n }) });
-  var G=Object.keys(tot).sort(function(a,b){ return tot[b]-tot[a] || a.localeCompare(b,'pt') }).slice(0,20);
+  var G=Object.keys(tot).filter(pessoa).sort(function(a,b){ return tot[b]-tot[a] || a.localeCompare(b,'pt') }).slice(0,20);
   return '<div class="es-palh"><span class="small muted">Clique numa célula para ver as pessoas habituais dessa máquina. Pode arrastar um nome daqui para a grelha, ou de uma célula para outra.</span></div>'+
     (G.length? '<div class="es-chips">'+G.map(function(n){ return chip(n, '') }).join('')+'</div>' : '') }
 /* acrescentar nomes a uma célula: "?" = lugar em falta; um nome ocupa o primeiro lugar em falta */

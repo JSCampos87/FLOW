@@ -1,9 +1,9 @@
-﻿# Segurança › Documentação externa: alertas de validade por email (tarefa do Windows, uma vez por dia).
+﻿# Segurança › Documentação externa: resumo MENSAL por email (tarefa do Windows; João, 16/12/2026).
 #
-# Faz o mesmo que o FLOW faz ao abrir a lista (js/modules/segext.js › verificarAlertas):
-#   para cada documento em vigor (flow_seg_fdoc, estado "validado") com validade, quando faltam <= N dias (N = cada antecedência de
-#   flow_config/segext.aviso; por omissão 30, 15 e 0) e ainda não há registo em flow_seg_alert para <documento>_<validade>_<N>,
-#   envia um email por fornecedor (lista flow_config/segext.dest) pelo Apps Script do FLOW e grava o registo (sem duplicados).
+# Faz o mesmo que o FLOW (js/modules/segext.js › enviarResumo): uma vez por mês, a partir do dia flow_config/segext.diaMes (1 por omissão),
+#   um só email com os documentos em vigor (flow_seg_fdoc, "validado") já expirados ou a expirar nos próximos N dias (segext.janela, 60),
+#   por fornecedor e data, para flow_config/segext.dest. O mês fica marcado em flow_seg_alert/mes_<aaaa-mm>: nunca repete.
+#   A tarefa corre todos os dias; se o PC estiver desligado no dia 1, envia no primeiro dia em que estiver ligado.
 #
 # Uso
 #   .\seg_alertas.ps1              verifica e envia (é o que a tarefa faz)
@@ -72,44 +72,46 @@ function Fd([string]$d) { if ($d -match '^(\d{4})-(\d{2})-(\d{2})') { "$($Matche
 
 try {
   $cfg = Um 'config/segext'; if (-not $cfg) { $cfg = @{} }
-  $aviso = @(if ($cfg.aviso) { $cfg.aviso | ForEach-Object { [int]$_ } } else { 30, 15, 0 }) | Sort-Object
+  $janela = if ($null -ne $cfg.janela) { [int]$cfg.janela } else { 60 }
+  $diaMes = if ($cfg.diaMes) { [int]$cfg.diaMes } else { 1 }
   $dest = @($cfg.dest | Where-Object { $_ })
+  $hoje = (Get-Date).Date; $mes = $hoje.ToString('yyyy-MM'); $pt = [Globalization.CultureInfo]::GetCultureInfo('pt-PT')
+  $nomeMes = $hoje.ToString('MMMM', $pt) + ' de ' + $hoje.Year
+  if ($hoje.Day -lt $diaMes -and -not $Teste) { Log "Resumo de $mes só a partir do dia $diaMes."; return }
+  if ((Um ('seg_alert/mes_' + $mes)) -and -not $Teste) { Log "Resumo de $mes já enviado."; return }
+  if (-not $dest.Count) { Log 'Resumo mensal sem destinatários (FLOW › Documentação externa › Configuração).'; return }
   $mail = Um 'config/email'
+  if (-not $mail -or -not $mail.scriptUrl -or -not $mail.token) { Log 'Envio de emails não configurado no FLOW (Configuração › Email).'; return }
   $forn = @{}; Todos 'seg_forn' | ForEach-Object { $forn[$_.id] = $_ }
-  $feitos = @{}; Todos 'seg_alert' | ForEach-Object { $feitos[$_.id] = 1 }
-  $hoje = (Get-Date).Date
-  $pend = @()
-  foreach ($d in (Todos 'seg_fdoc')) {
+  $L = @(foreach ($d in (Todos 'seg_fdoc')) {
     if ($d.estado -ne 'validado' -or $d.validadeFonte -eq 'sem' -or -not $d.validade) { continue }
     $dias = [int](([datetime]::ParseExact($d.validade, 'yyyy-MM-dd', $null)) - $hoje).TotalDays
-    $novos = @($aviso | Where-Object { $dias -le $_ } | Where-Object { -not $feitos.ContainsKey((IdKey ($d.id + '_' + $d.validade + '_' + $_))) })
-    if ($novos.Count) { $pend += [pscustomobject]@{ d = $d; dias = $dias; ants = $novos } }
-  }
-  if (-not $pend.Count) { Log 'Sem alertas por enviar.'; return }
-  if (-not $dest.Count) { Log ("{0} alertas por enviar, mas sem destinatários (FLOW › Documentação externa › Configuração)." -f $pend.Count); return }
-  if (-not $mail -or -not $mail.scriptUrl -or -not $mail.token) { Log 'Envio de emails não configurado no FLOW (Configuração › Email).'; return }
-  $n = 0
-  foreach ($g in ($pend | Group-Object { $_.d.forn })) {
-    $f = $forn[$g.Name]; $nome = if ($f) { $f.nome } else { $g.Group[0].d.fornNome }
-    $link = 'https://pcv-ferramentas.web.app/#segforn-' + $g.Name
-    $txtD = { param($x) if ($x.dias -lt 0) { "expirou há $(-$x.dias) dias" } elseif ($x.dias -eq 0) { 'expira hoje' } else { "faltam $($x.dias) dias" } }
-    $linhas = $g.Group | ForEach-Object { '• ' + $_.d.tipoNome + $(if ($_.d.trabalhador) { ' (' + $_.d.trabalhador + ')' }) + ': validade ' + (Fd $_.d.validade) + ' — ' + (& $txtD $_) }
-    $msg = "Documentação externa · $nome`n`n" + ($linhas -join "`n") + "`n`nFicha do fornecedor: $link`n`nEste aviso é enviado uma vez por documento e antecedência."
-    $html = '<p><b>Documentação externa · ' + (Esc $nome) + '</b></p><table style="border-collapse:collapse;font:14px Arial">' +
-      (($g.Group | ForEach-Object { '<tr><td style="padding:4px 10px;border-bottom:1px solid #ddd">' + (Esc $_.d.tipoNome) + $(if ($_.d.trabalhador) { ' <i>(' + (Esc $_.d.trabalhador) + ')</i>' }) + '</td><td style="padding:4px 10px;border-bottom:1px solid #ddd"><b>' + (Fd $_.d.validade) + '</b></td><td style="padding:4px 10px;border-bottom:1px solid #ddd">' + (& $txtD $_) + '</td></tr>' }) -join '') +
-      '</table><p><a href="' + $link + '">Abrir a ficha do fornecedor no FLOW</a></p>'
-    $exp = @($g.Group | Where-Object { $_.dias -lt 0 }).Count
-    $assunto = '[FLOW] Documentação externa ' + $(if ($exp) { 'expirada' } else { 'a expirar' }) + ' · ' + $nome
-    if ($Teste) { Log "TESTE  enviaria a $($dest -join ', '): $assunto`n$msg"; continue }
-    $body = @{ token = $mail.token; to = $dest; cc = @(); subject = $assunto; message = $msg; html = $html; attachments = @() } | ConvertTo-Json -Depth 5 -Compress
-    $r = Invoke-RestMethod -Method Post -Uri $mail.scriptUrl -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
-    if (-not $r.ok) { throw ('Apps Script: ' + $r.err) }
-    $agora = (Get-Date).ToUniversalTime().ToString('o')
-    foreach ($x in $g.Group) { foreach ($a in $x.ants) {
-      Gravar 'seg_alert' (IdKey ($x.d.id + '_' + $x.d.validade + '_' + $a)) @{ doc = $x.d.id; forn = $g.Name; tipo = $x.d.tipo; validade = $x.d.validade; ant = [int]$a; dias = [int]$x.dias; para = ($dest -join ', '); em = $agora; por = 'tarefa' } } }
-    $n++; Log "Enviado: $assunto ($($g.Group.Count) documento(s))"
-  }
-  Log ("OK  {0} email(s) de alerta." -f $n)
+    if ($dias -gt $janela) { continue }
+    $fn = if ($forn[$d.forn]) { $forn[$d.forn].nome } elseif ($d.fornNome) { $d.fornNome } else { '?' }
+    [pscustomobject]@{ d = $d; dias = $dias; fn = $fn; v = $d.validade }
+  })
+  $L = @($L | Sort-Object fn, v)
+  $txtD = { param($x) if ($x.dias -lt 0) { "expirou há $(-$x.dias) dias" } elseif ($x.dias -eq 0) { 'expira hoje' } else { "faltam $($x.dias) dias" } }
+  $nExp = @($L | Where-Object { $_.dias -lt 0 }).Count
+  $link = 'https://pcv-ferramentas.web.app/#seg-externos'
+  $td = 'padding:4px 10px;border-bottom:1px solid #ddd'
+  $assunto = "[FLOW] Documentação externa · resumo de $nomeMes" + $(if ($L.Count) { " ($nExp expirado$(if ($nExp -ne 1) { 's' }), $($L.Count - $nExp) a expirar)" } else { ' (nada a expirar)' })
+  $linhas = if ($L.Count) { ($L | ForEach-Object { '• ' + $_.fn + ' — ' + $_.d.tipoNome + $(if ($_.d.trabalhador) { ' (' + $_.d.trabalhador + ')' }) + ': validade ' + (Fd $_.v) + ' — ' + (& $txtD $_) }) -join "`n" } else { 'Nenhum documento expirado ou a expirar.' }
+  $msg = "Documentação externa · resumo de $nomeMes`nDocumentos já expirados ou a expirar nos próximos $janela dias.`n`n$linhas`n`nAbrir no FLOW: $link"
+  $tab = if ($L.Count) {
+    '<table style="border-collapse:collapse;font:14px Arial"><tr><th style="' + $td + ';text-align:left">Fornecedor</th><th style="' + $td + ';text-align:left">Documento</th><th style="' + $td + ';text-align:left">Validade</th><th style="' + $td + ';text-align:left">Situação</th></tr>' +
+    (($L | ForEach-Object {
+      $cor = if ($_.dias -lt 0) { '#c62828' } else { '#b26a00' }
+      '<tr><td style="' + $td + '"><a href="https://pcv-ferramentas.web.app/#segforn-' + $_.d.forn + '">' + (Esc $_.fn) + '</a></td><td style="' + $td + '">' + (Esc $_.d.tipoNome) + $(if ($_.d.trabalhador) { ' <i>(' + (Esc $_.d.trabalhador) + ')</i>' }) + '</td><td style="' + $td + '"><b>' + (Fd $_.v) + '</b></td><td style="' + $td + ';color:' + $cor + '">' + (& $txtD $_) + '</td></tr>'
+    }) -join '') + '</table>'
+  } else { '<p>Nenhum documento expirado ou a expirar.</p>' }
+  $html = '<p><b>Documentação externa · resumo de ' + (Esc $nomeMes) + '</b><br>Documentos já expirados ou a expirar nos próximos ' + $janela + ' dias.</p>' + $tab + '<p><a href="' + $link + '">Abrir a documentação externa no FLOW</a></p>'
+  if ($Teste) { Log "TESTE  enviaria a $($dest -join ', '): $assunto`n$msg"; return }
+  $body = @{ token = $mail.token; to = $dest; cc = @(); subject = $assunto; message = $msg; html = $html; attachments = @() } | ConvertTo-Json -Depth 5 -Compress
+  $r = Invoke-RestMethod -Method Post -Uri $mail.scriptUrl -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
+  if (-not $r.ok) { throw ('Apps Script: ' + $r.err) }
+  Gravar 'seg_alert' ('mes_' + $mes) @{ tipo = 'mensal'; mes = $mes; n = [int]$L.Count; expirados = [int]$nExp; para = ($dest -join ', '); em = (Get-Date).ToUniversalTime().ToString('o'); por = 'tarefa' }
+  Log "OK  resumo de $mes enviado a $($dest -join ', ') ($($L.Count) documento(s))."
 } catch {
   Log ('ERRO  ' + $_.Exception.Message); exit 1
 }

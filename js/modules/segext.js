@@ -40,7 +40,7 @@ var OB_NOME={sim:'Obrigatório', nao:'Não obrigatório', aplicavel:'Se aplicáv
 var MODO_NOME={data:'Validade escrita no documento', meses:'Renovação periódica (meses)', sem:'Sem validade'};
 
 function cfg(){ var c=A.cfg('segext')||{};
-  return {tipos:Array.isArray(c.tipos)&&c.tipos.length? c.tipos : TIPOS_DEF, aviso:Array.isArray(c.aviso)&&c.aviso.length? c.aviso.map(Number) : [30,15,0],
+  return {tipos:Array.isArray(c.tipos)&&c.tipos.length? c.tipos : TIPOS_DEF, janela:c.janela!=null? +c.janela : 60, diaMes:Math.min(28, Math.max(1, +c.diaMes||1)),
     dest:Array.isArray(c.dest)? c.dest : ['','',''], claude:c.claude||'duvidosos', minConf:c.minConf!=null? +c.minConf : 0.8, exigeForn:!!c.exigeForn} }
 function tipos(){ return cfg().tipos }
 function tipoDe(id){ return tipos().filter(function(t){ return t.id===id })[0] || null }
@@ -61,7 +61,7 @@ function forn(id){ return A.get(CF, id) }
 function docsDe(fid, tid){ return A.list(CD).filter(function(d){ return d.forn===fid && (!tid || d.tipo===tid) }) }
 function emVigor(fid, tid){ return docsDe(fid, tid).filter(function(d){ return d.estado==='validado' }) }
 function aplica(f, t){ if(t.ob==='sim') return true; if(t.ob==='nao') return false; var a=f&&f.aplica||{}; return t.ob==='altura'? !!a.altura : !!a[t.id] }
-function maxAviso(){ return Math.max.apply(null, cfg().aviso.concat([0])) }
+function maxAviso(){ return cfg().janela }
 /* validade de um documento em vigor (null = não caduca) */
 function valDe(d){ return d.validadeFonte==='sem'? null : (d.validade||null) }
 /* estado de um tipo de documento num fornecedor: falta | revisao | expirado | expira | ok */
@@ -211,7 +211,7 @@ function listaHtml(){
       acts:(gestor()? '<button class="btn ghost" id="seCfg">Configuração</button><button class="btn ghost" id="seImp">Importar pasta</button>' : '')+(supervisor()? '<button class="btn primary" id="seNovo">+ Novo fornecedor</button>' : '')})+
     A.kpis([{v:forns().length, l:'Fornecedores'}, {v:todos.filter(function(e){ return e.okGlobal }).length, l:'OK — Validada', cls:'ok'},
       {v:todos.filter(function(e){ return e.expira }).length, l:'Com documentos a expirar', cls:'warn'}, {v:nRev, l:'Documentos por rever', cls:nRev?'warn':''}])+
-    (gestor() && !(cfg().dest||[]).filter(Boolean).length? '<div class="banner">Alertas por email sem destinatários: defina-os em «Configuração».</div>' : '')+
+    (gestor() && !(cfg().dest||[]).filter(Boolean).length? '<div class="banner">Resumo mensal por email sem destinatários: defina-os em «Configuração».</div>' : '')+
     '<div class="filters"><input type="search" id="seQ" placeholder="Procurar fornecedor ou NIF" value="'+esc(E.q)+'">'+
       '<select id="seF">'+[['','Todos'],['nok','Com pendentes'],['exp','A expirar ou expirados'],['ok','OK — Validada']].map(function(x){ return '<option value="'+x[0]+'"'+(E.f===x[0]?' selected':'')+'>'+x[1]+'</option>' }).join('')+'</select>'+
       (nRev && gestor()? '<button class="btn sm" id="seRev">Rever documentos ('+nRev+')</button>' : '')+'</div>'+
@@ -338,8 +338,9 @@ function revBind(r){ var id=A.routeArg(), L=filaRev(), d=A.get(CD, id); if(!d ||
 /* ---------- configuração (tipos, alertas, leitura) ---------- */
 function cfgForm(){ var c=cfg();
   A.showModal('<h2>Documentação externa · configuração</h2>'+
-    '<div class="form"><label class="fld full">Destinatários dos alertas (um por linha; domínios autorizados no Apps Script)<textarea id="scDest" rows="3" placeholder="pessoa@graphicsleader.pt">'+esc((c.dest||[]).filter(Boolean).join('\n'))+'</textarea></label>'+
-    '<label class="fld">Avisar com antecedência de (dias, separados por vírgula; 0 = no dia em que expira)<input id="scAv" value="'+esc(c.aviso.join(', '))+'"></label>'+
+    '<div class="form"><label class="fld full">Recebem o resumo mensal (um email por linha; domínios autorizados no Apps Script)<textarea id="scDest" rows="3" placeholder="pessoa@graphicsleader.pt">'+esc((c.dest||[]).filter(Boolean).join('\n'))+'</textarea></label>'+
+    '<label class="fld">Incluir o que expira nos próximos (dias)<input id="scJan" inputmode="numeric" value="'+c.janela+'"><small>Também é o prazo a partir do qual a lista mostra «a expirar».</small></label>'+
+    '<label class="fld">Enviar a partir do dia do mês<input id="scDia" inputmode="numeric" value="'+c.diaMes+'"><small>Um email por mês.</small></label>'+
     '<label class="fld">Leitura pelo Claude<select id="scCl">'+[['duvidosos','Só digitalizados e casos duvidosos'],['todos','Todos os PDF'],['nunca','Nunca (só texto; o resto vai para revisão)']].map(function(x){ return '<option value="'+x[0]+'"'+(c.claude===x[0]?' selected':'')+'>'+x[1]+'</option>' }).join('')+'</select><small>O PDF é enviado ao Claude pelo Apps Script (versão 6). Tem dados pessoais (ex.: fichas de aptidão).</small></label>'+
     '<label class="fld">Confiança mínima para validar sozinho (%)<input id="scMin" inputmode="numeric" value="'+Math.round(c.minConf*100)+'"></label>'+
     '<label class="fld check full"><input type="checkbox" id="scForn"'+(c.exigeForn?' checked':'')+'>Só validar sozinho se o nome ou o NIF do fornecedor estiver no documento</label></div>'+
@@ -349,46 +350,52 @@ function cfgForm(){ var c=cfg();
       '<td><select id="scM'+i+'">'+Object.keys(MODO_NOME).map(function(k){ return '<option value="'+k+'"'+(t.modo===k?' selected':'')+'>'+MODO_NOME[k]+'</option>' }).join('')+'</select></td>'+
       '<td class="n"><input id="scMe'+i+'" inputmode="numeric" value="'+esc(t.meses||'')+'" style="width:56px"></td><td><input id="scK'+i+'" value="'+esc((t.kw||[]).join(' | '))+'" style="min-width:200px"></td></tr>' }).join('')+
     '</tbody></table></div><p class="small muted">«Meses»: na renovação periódica, de quanto em quanto tempo; com validade no documento, a sugestão quando ele não a diz (ex.: certidões: 3 ou 4 meses).</p>'+
-    '<div class="foot"><span class="err" id="scE"></span><button class="btn ghost" id="scAl">Verificar alertas agora</button><button class="btn" id="scX">Cancelar</button><button class="btn primary" id="scOk">Guardar</button></div>', function(){
+    '<div class="foot"><span class="err" id="scE"></span><button class="btn ghost" id="scAl">Enviar o resumo agora</button><button class="btn" id="scX">Cancelar</button><button class="btn primary" id="scOk">Guardar</button></div>', function(){
     $('scX').onclick=A.closeModal;
-    $('scAl').onclick=async function(){ this.disabled=true; try{ var r=await verificarAlertas(true); A.toast(r) }catch(e){ A.toast('Alertas: '+(e&&e.message||e)) } this.disabled=false };
+    $('scAl').onclick=async function(){ this.disabled=true; try{ var r=await enviarResumo(true); A.toast(r) }catch(e){ A.toast('Alertas: '+(e&&e.message||e)) } this.disabled=false };
     $('scOk').onclick=async function(){
       var dest=$('scDest').value.split(/[\s,;]+/).map(function(x){ return x.trim() }).filter(Boolean), mau=dest.filter(function(x){ return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x) });
       if(mau.length){ $('scE').textContent='Endereço inválido: '+mau.join(', '); return }
-      var av=$('scAv').value.split(/[\s,;]+/).map(Number).filter(function(x){ return isFinite(x) && x>=0 && x<=365 });
+      var jan=Math.max(1, Math.min(365, +$('scJan').value||60)), dm=Math.max(1, Math.min(28, +$('scDia').value||1));
       var tp=c.tipos.map(function(t, i){ return Object.assign({}, t, {n:$('scN'+i).value.trim()||t.n, ob:$('scO'+i).value, modo:$('scM'+i).value, meses:+$('scMe'+i).value||0, kw:$('scK'+i).value.split('|').map(function(x){ return x.trim() }).filter(Boolean)}) });
       var antes=A.cfg('segext')||{};
-      try{ await A.put('config','segext', Object.assign({}, A.clean(antes), {dest:dest, aviso:av.length? av : [30,15,0], claude:$('scCl').value, minConf:Math.max(0,Math.min(100,+$('scMin').value||80))/100, exigeForn:$('scForn').checked, tipos:tp}));
+      try{ await A.put('config','segext', Object.assign({}, A.clean(antes), {dest:dest, janela:jan, diaMes:dm, claude:$('scCl').value, minConf:Math.max(0,Math.min(100,+$('scMin').value||80))/100, exigeForn:$('scForn').checked, tipos:tp}));
         A.closeModal(); A.toast('Configuração guardada.') }catch(e){ $('scE').textContent=e&&e.message||'Não foi possível guardar.' } } }) }
 
-/* ---------- alertas de validade por email ----------
-   Para cada documento em vigor com validade: quando faltam ≤ N dias (N de cada antecedência configurada) e ainda não houve alerta para
-   esse documento, essa validade e essa antecedência. Um email por fornecedor, com os documentos e a ligação para a ficha.
-   Corre ao abrir a lista (quem tem a permissão de Segurança, no máximo uma vez por dia neste browser) e na tarefa do Windows
-   "FLOW - alertas documentos externos" (scripts/seg_alertas.ps1). Os dois usam seg_alert para não repetir. */
-function pendentesAlerta(){ var c=cfg(), av=c.aviso.slice().sort(function(a,b){ return a-b }), out=[];
-  A.list(CD).forEach(function(d){ if(d.estado!=='validado') return; var v=valDe(d); if(!v) return; var dd=dias(v);
-    var aplic=av.filter(function(a){ return dd<=a }); if(!aplic.length) return;
-    var novos=aplic.filter(function(a){ return !A.get(CL, A.idKey(d.id+'_'+v+'_'+a)) }); if(!novos.length) return;
-    out.push({d:d, v:v, dias:dd, ants:novos}) }); return out }
-async function verificarAlertas(manual){
-  if(!gestor()) return 'Só quem tem a permissão de Segurança envia alertas.';
-  var c=cfg(), dest=(c.dest||[]).filter(Boolean), P=pendentesAlerta();
-  if(!P.length) return 'Sem alertas por enviar.';
-  if(!dest.length) return P.length+' alertas por enviar, mas sem destinatários (Configuração).';
-  if(!(A.mail && A.mail.ok())) return P.length+' alertas por enviar, mas o envio de emails não está configurado (Configuração › Email).';
-  var porF={}; P.forEach(function(x){ (porF[x.d.forn]=porF[x.d.forn]||[]).push(x) }); var n=0;
-  for(var fid in porF){ var f=forn(fid)||{nome:porF[fid][0].d.fornNome||'?'}, L=porF[fid], link=SITE+'#segforn-'+fid;
-    var linhas=L.map(function(x){ return '• '+(x.d.tipoNome||x.d.tipo)+(x.d.trabalhador?' ('+x.d.trabalhador+')':'')+': validade '+fdate(x.v)+(x.dias<0? ' — expirou há '+(-x.dias)+' dias' : x.dias===0? ' — expira hoje' : ' — faltam '+x.dias+' dias') });
-    var msg='Documentação externa · '+f.nome+'\n\n'+linhas.join('\n')+'\n\nFicha do fornecedor: '+link+'\n\nEste aviso é enviado uma vez por documento e antecedência.';
-    var html='<p><b>Documentação externa · '+esc(f.nome)+'</b></p><table style="border-collapse:collapse;font:14px Arial">'+L.map(function(x){ return '<tr><td style="padding:4px 10px;border-bottom:1px solid #ddd">'+esc(x.d.tipoNome||x.d.tipo)+(x.d.trabalhador?' <i>('+esc(x.d.trabalhador)+')</i>':'')+'</td><td style="padding:4px 10px;border-bottom:1px solid #ddd"><b>'+fdate(x.v)+'</b></td><td style="padding:4px 10px;border-bottom:1px solid #ddd;color:'+(x.dias<0?'#c62828':'#b26a00')+'">'+(x.dias<0? 'expirou há '+(-x.dias)+' dias' : x.dias===0? 'expira hoje' : 'faltam '+x.dias+' dias')+'</td></tr>' }).join('')+'</table><p><a href="'+link+'">Abrir a ficha do fornecedor no FLOW</a></p>';
-    var exp=L.some(function(x){ return x.dias<0 });
-    await A.mail.send(dest, '', '[FLOW] Documentação externa '+(exp? 'expirada' : 'a expirar')+' · '+f.nome, msg, [], {html:html});
-    for(var i=0;i<L.length;i++){ var x=L[i]; for(var j=0;j<x.ants.length;j++){ var a=x.ants[j];
-      await A.put(CL, A.idKey(x.d.id+'_'+x.v+'_'+a), {doc:x.d.id, forn:fid, tipo:x.d.tipo, validade:x.v, ant:a, dias:x.dias, para:dest.join(', '), em:A.nowIso(), por:manual? 'manual' : 'flow'}) } n++ } }
-  return n+' alerta'+(n===1?'':'s')+' enviado'+(n===1?'':'s')+' a '+dest.join(', ')+'.' }
-function alertasAuto(){ if(!gestor() || !S.live) return; var k='flow_segAlert_'+hoje(); try{ if(localStorage.getItem(k)) return; localStorage.setItem(k,'1') }catch(e){ return }
-  setTimeout(function(){ verificarAlertas(false).then(function(r){ if(/enviado/.test(r)) A.toast('Documentação externa: '+r) }).catch(function(){}) }, 1500) }
+/* ---------- resumo mensal por email (João, 16/12/2026: uma vez por mês, para quem gere a documentação; substitui os alertas por antecedência) ----------
+   Um só email por mês com os documentos em vigor já expirados ou a expirar nos próximos N dias (config janela, 60 por omissão),
+   por fornecedor e data. O mês fica marcado em seg_alert/mes_<aaaa-mm>, para não repetir. Envia a tarefa do Windows
+   "FLOW - alertas documentos externos" (scripts/seg_alertas.ps1: corre todos os dias, só envia a partir do dia do mês configurado)
+   e, se o PC estiver desligado, o FLOW ao abrir a lista (quem tem a permissão de Segurança). */
+function mesAtual(){ return hoje().slice(0,7) }
+function nomeMes(m){ return new Date(m+'-15T12:00:00').toLocaleDateString('pt-PT', {month:'long', year:'numeric'}) }
+function resumoLista(){ var c=cfg(), out=[];
+  A.list(CD).forEach(function(d){ if(d.estado!=='validado') return; var v=valDe(d); if(!v) return; var dd=dias(v); if(dd>c.janela) return;
+    out.push({d:d, v:v, dias:dd, fn:(forn(d.forn)||{}).nome||d.fornNome||'?'}) });
+  return out.sort(function(a,b){ return a.fn.localeCompare(b.fn,'pt') || a.v.localeCompare(b.v) }) }
+function txtDias(x){ return x.dias<0? 'expirou há '+(-x.dias)+' dias' : x.dias===0? 'expira hoje' : 'faltam '+x.dias+' dias' }
+async function enviarResumo(manual){
+  if(!gestor()) return 'Só quem tem a permissão de Segurança envia o resumo.';
+  var c=cfg(), dest=(c.dest||[]).filter(Boolean), mk='mes_'+mesAtual();
+  if(!manual && A.get(CL, mk)) return 'O resumo deste mês já foi enviado.';
+  if(!dest.length) return 'Sem destinatários do resumo (Configuração).';
+  if(!(A.mail && A.mail.ok())) return 'O envio de emails não está configurado (Configuração › Email).';
+  var L=resumoLista(), nExp=L.filter(function(x){ return x.dias<0 }).length, link=SITE+'#seg-externos', td='padding:4px 10px;border-bottom:1px solid #ddd';
+  var assunto='[FLOW] Documentação externa · resumo de '+nomeMes(mesAtual())+(L.length? ' ('+nExp+' expirado'+(nExp===1?'':'s')+', '+(L.length-nExp)+' a expirar)' : ' (nada a expirar)');
+  var msg='Documentação externa · resumo de '+nomeMes(mesAtual())+'\n'+'Documentos já expirados ou a expirar nos próximos '+c.janela+' dias.\n\n'+
+    (L.length? L.map(function(x){ return '• '+x.fn+' — '+(x.d.tipoNome||x.d.tipo)+(x.d.trabalhador?' ('+x.d.trabalhador+')':'')+': validade '+fdate(x.v)+' — '+txtDias(x) }).join('\n') : 'Nenhum documento expirado ou a expirar.')+
+    '\n\nAbrir no FLOW: '+link;
+  var html='<p><b>Documentação externa · resumo de '+esc(nomeMes(mesAtual()))+'</b><br>Documentos já expirados ou a expirar nos próximos '+c.janela+' dias.</p>'+
+    (L.length? '<table style="border-collapse:collapse;font:14px Arial"><tr><th style="'+td+';text-align:left">Fornecedor</th><th style="'+td+';text-align:left">Documento</th><th style="'+td+';text-align:left">Validade</th><th style="'+td+';text-align:left">Situação</th></tr>'+
+      L.map(function(x){ return '<tr><td style="'+td+'"><a href="'+SITE+'#segforn-'+esc(x.d.forn)+'">'+esc(x.fn)+'</a></td><td style="'+td+'">'+esc(x.d.tipoNome||x.d.tipo)+(x.d.trabalhador?' <i>('+esc(x.d.trabalhador)+')</i>':'')+'</td><td style="'+td+'"><b>'+fdate(x.v)+'</b></td><td style="'+td+';color:'+(x.dias<0?'#c62828':'#b26a00')+'">'+txtDias(x)+'</td></tr>' }).join('')+'</table>'
+      : '<p>Nenhum documento expirado ou a expirar.</p>')+'<p><a href="'+link+'">Abrir a documentação externa no FLOW</a></p>';
+  await A.mail.send(dest, '', assunto, msg, [], {html:html});
+  await A.put(CL, mk, {tipo:'mensal', mes:mesAtual(), n:L.length, expirados:nExp, para:dest.join(', '), em:A.nowIso(), por:manual? 'manual' : 'flow'});
+  return 'Resumo enviado a '+dest.join(', ')+' ('+L.length+' documento'+(L.length===1?'':'s')+').' }
+function alertasAuto(){ if(!gestor() || !S.live) return; var c=cfg();
+  if(+hoje().slice(8,10)<c.diaMes || A.get(CL, 'mes_'+mesAtual())) return;
+  var k='flow_segResumo_'+hoje(); try{ if(localStorage.getItem(k)) return; localStorage.setItem(k,'1') }catch(e){ return }
+  setTimeout(function(){ enviarResumo(false).then(function(r){ if(/enviado/.test(r)) A.toast('Documentação externa: '+r) }).catch(function(){}) }, 1500) }
 
 /* ---------- importar a pasta atual (SharePoint sincronizado) ----------
    Escolhe-se a pasta "Trabalhos Entidades Externas" no browser (Edge/Chrome). O FLOW propõe o fornecedor (pela pasta) e o tipo (pelo nome),
@@ -582,5 +589,5 @@ A.registerPrefix('segaut-', {html:function(){ var a=A.routeArg(); if(a==='nova')
   var d=A.get(CA, a); return d? autFormHtml(d) : A.head({c:C, mod:MOD, title:'Autorização não encontrada'})+'<p><a href="#seg-aut">Voltar</a></p>' }, bind:autFormBind});
 function repor(r){ [['saE','forn'],['saT','trabalho'],['saD','data'],['saAte','ate'],['saH1','hIni'],['saH2','hFim'],['saL','local'],['saOut','outros'],['saI','instrucoes'],['saR','respAut'],['saX','executante']].forEach(function(p){ var e=$(p[0]); if(e && r[p[1]]!=null) e.value=r[p[1]] });
   if($('saE')) $('saE').dispatchEvent(new Event('change')) }
-window.SegExt={cfg:cfg, estadoForn:estadoForn, verificarAlertas:verificarAlertas, pendentesAlerta:pendentesAlerta, validarAut:validarAut, autPaginas:autPaginas, analiseLocal:analiseLocal, decidir:decidir, datas:datas, TIPOS_DEF:TIPOS_DEF};
+window.SegExt={cfg:cfg, estadoForn:estadoForn, enviarResumo:enviarResumo, resumoLista:resumoLista, validarAut:validarAut, autPaginas:autPaginas, analiseLocal:analiseLocal, decidir:decidir, datas:datas, TIPOS_DEF:TIPOS_DEF};
 })();

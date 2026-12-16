@@ -10,7 +10,6 @@
    Versão 4: análise de causas (5 porquês + Ishikawa) sugerida pelo Claude — chave ANTHROPIC_API_KEY nas Propriedades do script (ver fim do ficheiro).
    Versão 5: Segurança — ler comunicados de risco em papel pela fotografia, sugerir medidas para acidentes e enviar para hinojosa.es.
    Versão 6: Documentação externa — ler o PDF de um documento de fornecedor (também digitalizações): tipo, empresa, validade e emissão.
-   Versão 7: alertas de documentação externa a partir da Google, todos os dias às 8h, sem depender de um PC ligado (ver fim do ficheiro).
    Atualização: colar esta versão (mantendo o seu TOKEN), Guardar › Implementar › Gerir implementações ›
    editar (lápis) › Versão: Nova versão › Implementar. O URL /exec mantém-se.
    Proteções: só envia para os domínios da lista DOMINIOS, exige o TOKEN e tem um limite diário. */
@@ -71,7 +70,7 @@ function doPost(e) {
     return out({ ok: false, err: String(err) });
   }
 }
-function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 7, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'analise', 'ler', 'acoes', 'docext', 'alertas'], alertas: !!PropertiesService.getScriptProperties().getProperty('FLOW_EMAIL'), analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
+function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 6, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'analise', 'ler', 'acoes', 'docext'], analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
 function lista(v) { return (Array.isArray(v) ? v : String(v || '').split(/[,;]\s*/)).map(s => String(s).trim()).filter(Boolean); }
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 /* versão 4/5: correr UMA vez no editor (Executar › autorizar) para dar a permissão de ligação externa (UrlFetchApp) usada pelo Claude */
@@ -242,112 +241,3 @@ function lerDocumento(d) {
   return r.ok ? { ok: true, doc: r.dados } : r;
 }
 
-/* ---------- versão 7: alertas de documentação externa a partir da Google (sem depender de um PC ligado) ----------
-   Faz o mesmo que scripts/seg_alertas.ps1 e o FLOW (segext.js › verificarAlertas): para cada documento em vigor (flow_seg_fdoc,
-   estado "validado") com validade, quando faltam <= N dias (antecedências de flow_config/segext.aviso; por omissão 30, 15 e 0) e ainda
-   não há registo em flow_seg_alert para <documento>_<validade>_<N>, envia um email por fornecedor (flow_config/segext.dest) e grava o
-   registo. O registo é o mesmo das outras vias, por isso nunca há duplicados, mesmo com a tarefa do Windows ainda ativa.
-   Instalação (uma vez):
-   1. Propriedades do script (roda dentada › Propriedades do script): FLOW_EMAIL e FLOW_PASS = uma conta do FLOW com acesso a
-      Segurança. A palavra-passe fica só aqui, na conta Google; nunca no código nem no GitHub.
-   2. Escolher a função "testeAlertas" › Executar: mostra no registo o que enviaria, sem enviar nem gravar.
-   3. Escolher a função "ativarAlertasDiarios" › Executar › Autorizar: corre todos os dias às 8h (hora de Lisboa).
-   Ver o que correu: menu Execuções (à esquerda). */
-const FS_PROJ = 'pcv-ferramentas';
-const FS_KEY = 'AIzaSyDXbQYTg5b3oEY9LD1l0uX-yWzha5h7uQ0'; /* chave pública da app web (a mesma de js/config.js); não é segredo */
-const FS_PRE = 'flow_';
-const FLOW_URL = 'https://pcv-ferramentas.web.app/';
-
-function fsToken() {
-  const p = PropertiesService.getScriptProperties(), e = p.getProperty('FLOW_EMAIL'), pw = p.getProperty('FLOW_PASS');
-  if (!e || !pw) throw new Error('faltam FLOW_EMAIL e FLOW_PASS nas Propriedades do script');
-  const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + FS_KEY,
-    { method: 'post', contentType: 'application/json', payload: JSON.stringify({ email: e, password: pw, returnSecureToken: true }), muteHttpExceptions: true });
-  const j = JSON.parse(r.getContentText());
-  if (!j.idToken) throw new Error('não foi possível entrar no FLOW com FLOW_EMAIL: ' + ((j.error && j.error.message) || r.getResponseCode()));
-  return j.idToken;
-}
-function fsBase() { return 'https://firestore.googleapis.com/v1/projects/' + FS_PROJ + '/databases/(default)/documents/' + FS_PRE; }
-function fsVal(v) {
-  if (!v) return null;
-  if ('stringValue' in v) return v.stringValue;
-  if ('integerValue' in v) return +v.integerValue;
-  if ('doubleValue' in v) return v.doubleValue;
-  if ('booleanValue' in v) return v.booleanValue;
-  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fsVal);
-  if ('mapValue' in v) { const o = {}; Object.keys(v.mapValue.fields || {}).forEach(k => o[k] = fsVal(v.mapValue.fields[k])); return o; }
-  return null;
-}
-function fsDoc(d) { const o = { id: d.name.split('/').pop() }; Object.keys(d.fields || {}).forEach(k => o[k] = fsVal(d.fields[k])); return o; }
-function fsTodos(tok, col) {
-  let out = [], pt = '';
-  do {
-    const r = UrlFetchApp.fetch(fsBase() + col + '?pageSize=300' + (pt ? '&pageToken=' + encodeURIComponent(pt) : ''), { headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true });
-    if (r.getResponseCode() === 404) return out;
-    if (r.getResponseCode() !== 200) throw new Error('Firestore ' + col + ': HTTP ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
-    const j = JSON.parse(r.getContentText());
-    out = out.concat((j.documents || []).map(fsDoc)); pt = j.nextPageToken || '';
-  } while (pt);
-  return out;
-}
-function fsUm(tok, caminho) {
-  const r = UrlFetchApp.fetch(fsBase() + caminho, { headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true });
-  return r.getResponseCode() === 200 ? fsDoc(JSON.parse(r.getContentText())) : null;
-}
-function fsGravar(tok, col, id, o) {
-  const f = {};
-  Object.keys(o).forEach(k => { const x = o[k]; f[k] = typeof x === 'number' ? (Number.isInteger(x) ? { integerValue: String(x) } : { doubleValue: x }) : typeof x === 'boolean' ? { booleanValue: x } : { stringValue: String(x == null ? '' : x) }; });
-  const r = UrlFetchApp.fetch(fsBase() + col + '/' + encodeURIComponent(id), { method: 'patch', contentType: 'application/json', payload: JSON.stringify({ fields: f }), headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true });
-  if (r.getResponseCode() !== 200) throw new Error('gravar ' + col + '/' + id + ': HTTP ' + r.getResponseCode());
-}
-function idKey(s) { let k = String(s).trim().replace(/[\/\s.#$\[\]]+/g, '_'); if (k.length > 120) k = k.slice(0, 120); return k || 'x'; }
-function escH(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-function fdt(d) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(d || ''); }
-
-function testeAlertas() { alertasDocumentos(true); }
-function alertasDocumentos(teste) {
-  teste = teste === true;
-  const tok = fsToken(), cfg = fsUm(tok, 'config/segext') || {};
-  const aviso = (Array.isArray(cfg.aviso) && cfg.aviso.length ? cfg.aviso : [30, 15, 0]).map(Number).sort((a, b) => a - b);
-  const dest = (Array.isArray(cfg.dest) ? cfg.dest : []).filter(Boolean);
-  const forn = {}; fsTodos(tok, 'seg_forn').forEach(f => forn[f.id] = f);
-  const feitos = {}; fsTodos(tok, 'seg_alert').forEach(a => feitos[a.id] = 1);
-  const hoje = Utilities.formatDate(new Date(), 'Europe/Lisbon', 'yyyy-MM-dd');
-  const G = {};
-  fsTodos(tok, 'seg_fdoc').forEach(d => {
-    if (d.estado !== 'validado' || d.validadeFonte === 'sem' || !d.validade) return;
-    const dias = Math.round((Date.parse(d.validade) - Date.parse(hoje)) / 864e5);
-    const novos = aviso.filter(a => dias <= a && !feitos[idKey(d.id + '_' + d.validade + '_' + a)]);
-    if (novos.length) (G[d.forn] = G[d.forn] || []).push({ d: d, dias: dias, ants: novos });
-  });
-  const ks = Object.keys(G);
-  if (!ks.length) { Logger.log('Sem alertas por enviar.'); return; }
-  if (!dest.length) { Logger.log(ks.length + ' fornecedor(es) com alertas, mas sem destinatários (FLOW › Documentação externa › Configuração).'); return; }
-  const fora = dest.filter(a => !DOMINIOS.some(x => String(a).toLowerCase().endsWith('@' + x)));
-  if (fora.length) { Logger.log('Destinatários fora dos domínios autorizados: ' + fora.join(', ')); return; }
-  const txtD = x => x.dias < 0 ? 'expirou há ' + (-x.dias) + ' dias' : x.dias === 0 ? 'expira hoje' : 'faltam ' + x.dias + ' dias';
-  const td = 'padding:4px 10px;border-bottom:1px solid #ddd';
-  let n = 0;
-  ks.forEach(fid => {
-    const L = G[fid], nome = (forn[fid] && forn[fid].nome) || L[0].d.fornNome || fid, link = FLOW_URL + '#segforn-' + fid;
-    const msg = 'Documentação externa · ' + nome + '\n\n' + L.map(x => '• ' + x.d.tipoNome + (x.d.trabalhador ? ' (' + x.d.trabalhador + ')' : '') + ': validade ' + fdt(x.d.validade) + ' — ' + txtD(x)).join('\n') +
-      '\n\nFicha do fornecedor: ' + link + '\n\nEste aviso é enviado uma vez por documento e antecedência.';
-    const html = '<p><b>Documentação externa · ' + escH(nome) + '</b></p><table style="border-collapse:collapse;font:14px Arial">' +
-      L.map(x => '<tr><td style="' + td + '">' + escH(x.d.tipoNome) + (x.d.trabalhador ? ' <i>(' + escH(x.d.trabalhador) + ')</i>' : '') + '</td><td style="' + td + '"><b>' + fdt(x.d.validade) + '</b></td><td style="' + td + '">' + txtD(x) + '</td></tr>').join('') +
-      '</table><p><a href="' + link + '">Abrir a ficha do fornecedor no FLOW</a></p>';
-    const assunto = '[FLOW] Documentação externa ' + (L.some(x => x.dias < 0) ? 'expirada' : 'a expirar') + ' · ' + nome;
-    if (teste) { Logger.log('TESTE  enviaria a ' + dest.join(', ') + ': ' + assunto + '\n' + msg); return; }
-    if (MailApp.getRemainingDailyQuota() < dest.length) throw new Error('quota diária do Google esgotada');
-    MailApp.sendEmail({ to: dest.join(','), subject: assunto, body: msg, htmlBody: html, name: NOME });
-    const agora = new Date().toISOString();
-    L.forEach(x => x.ants.forEach(a => fsGravar(tok, 'seg_alert', idKey(x.d.id + '_' + x.d.validade + '_' + a),
-      { doc: x.d.id, forn: fid, tipo: x.d.tipo || '', validade: x.d.validade, ant: a, dias: x.dias, para: dest.join(', '), em: agora, por: 'apps-script' })));
-    n++; Logger.log('Enviado: ' + assunto + ' (' + L.length + ' documento(s))');
-  });
-  Logger.log('OK  ' + n + ' email(s) de alerta.');
-}
-function ativarAlertasDiarios() {
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'alertasDocumentos').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('alertasDocumentos').timeBased().everyDays(1).atHour(8).inTimezone('Europe/Lisbon').create();
-  Logger.log('Alertas de documentação externa marcados para todos os dias às 8h (Lisboa).');
-}

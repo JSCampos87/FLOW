@@ -86,6 +86,8 @@ var PARTE=900000;
 async function gravarPdf(id, b64){ var n=Math.max(1, Math.ceil(b64.length/PARTE));
   for(var i=1;i<n;i++) await A.put(CP, id+'_p'+i, {parte:i, b64:b64.slice(i*PARTE,(i+1)*PARTE)});
   await A.put(CP, id, {partes:n, b64:b64.slice(0,PARTE)}); return n }
+/* vários documentos no mesmo PDF: os registos extra apontam para o PDF do primeiro (pdfDe) */
+function pdfId(d){ return (d && d.pdfDe) || (d && d.id) }
 async function lerPdf(id){ var d=await S.db.doc(CP+'/'+id).get(); if(!d) return null; var b=d.b64||'';
   for(var i=1;i<(d.partes||1);i++){ var p=await S.db.doc(CP+'/'+id+'_p'+i).get(); b+=p? p.b64 : '' } return b }
 function blobUrl(b64, tipo){ var s=atob(b64), u=new Uint8Array(s.length); for(var i=0;i<s.length;i++) u[i]=s.charCodeAt(i); return URL.createObjectURL(new Blob([u],{type:tipo||'application/pdf'})) }
@@ -242,7 +244,7 @@ function fichaHtml(id){ var f=forn(id); if(!f) return A.head({c:C, mod:MOD, titl
       return '<tr class="'+(ap?'':'se-na')+'"><td><b>'+esc(t.n)+'</b><div class="small muted">'+esc(OB_NOME[t.ob]||'')+(ap? '' : ' · não exigido a este fornecedor')+' · '+esc(t.modo==='sem'? 'sem validade' : t.modo==='meses'? 'renova a cada '+t.meses+' meses' : 'validade no documento')+'</div></td>'+
         '<td>'+(hist.length||ap? '<span class="pill '+es[0]+'">'+es[1]+'</span>' : '<span class="muted small">–</span>')+(st.rev.length && st.vig.length? '<div class="small muted">renovação em revisão</div>' : '')+'</td>'+
         '<td>'+(st.vig.length? st.vig.map(function(d){ var v=valDe(d), dd=dias(v); return '<div class="mono small'+(v&&dd<0?' bad':v&&dd<=maxAviso()?' warn':'')+'">'+(v? fdate(v) : 'não caduca')+(d.validadeFonte==='calculada'?' <span class="muted">(calculada)</span>':'')+'</div>' }).join('') : '<span class="muted">–</span>')+'</td>'+
-        '<td>'+(st.vig.length? st.vig.map(function(d){ return '<button class="btn sm ghost" data-pdf="'+esc(d.id)+'" title="'+esc(d.ficheiro)+'">'+esc(curto(d.ficheiro))+'</button>'+(d.trabalhador?' <span class="small muted">'+esc(d.trabalhador)+'</span>':'') }).join('<br>') : st.rev.length? '<span class="small muted">em revisão</span>' : '<span class="muted">–</span>')+'</td>'+
+        '<td>'+(st.vig.length? st.vig.map(function(d){ return '<button class="btn sm ghost" data-pdf="'+esc(pdfId(d))+'" title="'+esc(d.ficheiro)+'">'+esc(curto(d.ficheiro))+'</button>'+(d.trabalhador?' <span class="small muted">'+esc(d.trabalhador)+'</span>':'') }).join('<br>') : st.rev.length? '<span class="small muted">em revisão</span>' : '<span class="muted">–</span>')+'</td>'+
         '<td class="se-acts">'+(pode? '<label class="btn sm'+(st.vig.length? ' ghost' : ' primary')+'">'+(st.vig.length? 'Nova versão' : 'Carregar PDF')+'<input type="file" accept="application/pdf,.pdf" multiple hidden data-up="'+t.id+'"></label>' : '')+
           (st.rev.length && gestor()? '<button class="btn sm" data-rev="'+esc(st.rev[0].id)+'">Rever</button>' : '')+
           (hist.length? '<button class="btn sm ghost" data-hist="'+t.id+'">Histórico ('+hist.length+')</button>' : '')+'</td></tr>' }).join('')+
@@ -270,7 +272,7 @@ function fornForm(f){ var novo=!f; f=f||{};
 function historico(f, tid){ var t=tipoDe(tid), L=docsDe(f.id, tid).sort(function(a,b){ return (b.criadoEm||'')<(a.criadoEm||'')? -1 : 1 });
   A.showModal('<h2>'+esc(t? t.n : tid)+'</h2><p class="muted" style="margin:-6px 0 0">'+esc(f.nome)+' · todas as versões, da mais recente para a mais antiga.</p>'+
     A.table(L, [{l:'Carregado', v:function(d){ return '<span class="mono small">'+fdate((d.criadoEm||'').slice(0,10))+'</span><div class="small muted">'+esc(d.porNome||'')+(d.origem==='importacao'?' · importação':'')+'</div>' }},
-      {l:'Ficheiro', v:function(d){ return '<button class="btn sm ghost" data-hpdf="'+esc(d.id)+'">'+esc(curto(d.ficheiro))+'</button>' }},
+      {l:'Ficheiro', v:function(d){ return '<button class="btn sm ghost" data-hpdf="'+esc(pdfId(d))+'">'+esc(curto(d.ficheiro))+'</button>' }},
       {l:'Estado', v:function(d){ var m={revisao:['warn','Em revisão'], validado:['ok','Em vigor'], rejeitado:['bad','Rejeitado'], substituido:['mute','Substituído']}[d.estado]||['mute',d.estado]; return '<span class="pill '+m[0]+'">'+m[1]+'</span>'+(d.auto&&d.estado!=='revisao'?'<div class="small muted">validado automaticamente</div>':'')+(d.revisto? '<div class="small muted">'+esc(d.revisto.porNome||'')+' · '+fdate((d.revisto.em||'').slice(0,10))+'</div>' : '') }},
       {l:'Validade', v:function(d){ return '<span class="mono small">'+(d.validadeFonte==='sem'? 'não caduca' : dataTxt(d.validade))+'</span>' }}], {empty:'Sem versões.'})+
     '<div class="foot"><button class="btn primary" id="shX">Fechar</button></div>', function(b){ $('shX').onclick=A.closeModal; b.querySelectorAll('[data-hpdf]').forEach(function(x){ x.onclick=function(){ abrirPdf(x.dataset.hpdf) } });
@@ -301,8 +303,13 @@ function revHtml(){ var id=A.routeArg(), L=filaRev(), d=A.get(CD, id);
     '<label class="fld">Data de emissão<input type="date" id="srE" value="'+esc(d.emissao||'')+'"></label>'+
     '<label class="fld">Data de validade<input type="date" id="srV" value="'+esc(v? '' : d.validade||'')+'"'+(v?' disabled':'')+'><small id="srVh"></small></label>'+
     '<label class="fld check full"><input type="checkbox" id="srS"'+(v?' checked':'')+'>Este documento não caduca</label>'+
-    '<label class="fld full">Trabalhador (se o documento é de uma pessoa)<input id="srW" value="'+esc(d.trabalhador||'')+'"></label>'+
+    '<label class="fld">Trabalhador (se é de uma pessoa)<input id="srW" value="'+esc(d.trabalhador||'')+'"></label>'+
+    '<label class="fld">Página<input id="srP" inputmode="numeric" value="'+esc(d.pagina||'')+'"><small>Mostra essa página no PDF.</small></label>'+
     '<label class="fld full">Nota<input id="srN"></label></div>'+
+    (function(){ var ja=A.list(CD).filter(function(x){ return x.id!==d.id && pdfId(x)===pdfId(d) && x.estado!=='rejeitado' });
+      return '<div class="sr-mais"><div class="small"><b>Outros documentos neste PDF</b> <span class="muted">(ex.: ficha de aptidão, entrega de EPI e formação do mesmo trabalhador)</span></div>'+
+        (ja.length? '<div class="small muted">Já registados deste PDF: '+ja.map(function(x){ return esc(x.tipoNome||x.tipo)+(x.trabalhador? ' ('+esc(x.trabalhador)+')' : '')+(x.pagina? ' · p. '+x.pagina : '') }).join(' · ')+'</div>' : '')+
+        '<div id="srX"></div><button class="btn sm" type="button" id="srAdd">+ Outro documento neste PDF</button></div>' })()+
     '<div class="foot"><span class="err" id="srErr"></span><button class="btn danger" id="srRej" title="Não é um documento de fornecedor (ex.: modelo interno) ou está errado">Rejeitar</button>'+
       '<button class="btn" id="srSk">Saltar</button><button class="btn primary" id="srOk">Validar e seguinte</button></div></div></div>' }
 function revBind(r){ var id=A.routeArg(), L=filaRev(), d=A.get(CD, id); if(!d || d.estado!=='revisao') d=L[0]; if($('srF')) $('srF').onchange=function(){ RV.f=this.value; var n=filaRev()[0]; location.hash='#segrev-'+(n? n.id : 'fim') };
@@ -310,27 +317,57 @@ function revBind(r){ var id=A.routeArg(), L=filaRev(), d=A.get(CD, id); if(!d ||
   var prox=function(){ var M=filaRev().filter(function(x){ return x.id!==d.id }), j=L.map(function(x){ return x.id }).indexOf(d.id), n=null;
     for(var k=j+1;k<L.length;k++){ if(M.some(function(x){ return x.id===L[k].id })){ n=L[k]; break } } n=n||M[0]; location.hash='#segrev-'+(n? n.id : 'fim'); if(!n) A.render() };
   /* PDF ao lado */
-  if(RV.urlId===d.id && RV.url){ $('srIf').src=RV.url; $('srSt').textContent='' }
-  else lerPdf(d.id).then(function(b){ if(!$('srIf')) return; if(RV.url) URL.revokeObjectURL(RV.url); RV.url=b? blobUrl(b) : null; RV.urlId=d.id;
+  if(RV.urlId===pdfId(d) && RV.url){ $('srIf').src=RV.url; $('srSt').textContent='' }
+  else lerPdf(pdfId(d)).then(function(b){ if(!$('srIf')) return; if(RV.url) URL.revokeObjectURL(RV.url); RV.url=b? blobUrl(b) : null; RV.urlId=pdfId(d); if(+d.pagina>1) irPag(d.pagina);
     if(RV.url){ $('srIf').src=RV.url; $('srSt').innerHTML='<a href="'+RV.url+'" target="_blank" rel="noopener">Abrir noutro separador</a>' } else $('srSt').textContent='PDF não encontrado.' })
     .catch(function(e){ if($('srSt')) $('srSt').textContent='Não foi possível abrir o PDF ('+(e&&e.message||e)+').' });
   var dica=function(){ var tt=tipoDe($('srT').value), h=$('srVh'); if(!h) return; h.textContent=tt? (tt.modo==='meses'? 'Renovação a cada '+tt.meses+' meses: vazio = conta a partir da emissão.' : tt.modo==='sem'? 'Este tipo não caduca.' : tt.meses? 'Se o documento não diz, costuma valer '+tt.meses+' meses.' : '') : '' };
   $('srT').onchange=dica; dica();
+  /* página: o visor do browser abre o PDF nessa página (#page=N) */
+  var irPag=function(n){ n=parseInt(n,10); var f=$('srIf'); if(!f || !RV.url || !(n>0)) return; f.src='about:blank'; setTimeout(function(){ f.src=RV.url+'#page='+n }, 30) };
+  $('srP').onchange=function(){ irPag(this.value) };
+  /* outros documentos no mesmo PDF: cada um passa a ser um registo validado, com o mesmo fornecedor e o mesmo ficheiro */
+  if(RV.xId!==d.id){ RV.xId=d.id; RV.extra=[] }
+  var opT=function(v){ return '<option value="">— escolher —</option>'+tipos().map(function(x){ return '<option value="'+x.id+'"'+(v===x.id?' selected':'')+'>'+esc(x.id.slice(1)+' · '+x.n)+'</option>' }).join('') };
+  var desenhaX=function(){ $('srX').innerHTML=RV.extra.map(function(x, i){
+      return '<div class="sr-x" data-xi="'+i+'"><div class="sr-xh"><b>Documento '+(i+2)+'</b><button type="button" class="btn sm ghost" data-xdel="'+i+'">Tirar</button></div>'+
+        '<div class="form"><label class="fld full">Tipo de documento *<select data-xf="tipo">'+opT(x.tipo)+'</select></label>'+
+        '<label class="fld">Data de emissão<input type="date" data-xf="emissao" value="'+esc(x.emissao||'')+'"></label>'+
+        '<label class="fld">Data de validade<input type="date" data-xf="validade" value="'+esc(x.validade||'')+'"'+(x.sem?' disabled':'')+'></label>'+
+        '<label class="fld check full"><input type="checkbox" data-xf="sem"'+(x.sem?' checked':'')+'>Este documento não caduca</label>'+
+        '<label class="fld">Trabalhador<input data-xf="trabalhador" value="'+esc(x.trabalhador||'')+'"></label>'+
+        '<label class="fld">Página<input data-xf="pagina" inputmode="numeric" value="'+esc(x.pagina||'')+'"></label></div></div>' }).join('');
+    $('srX').querySelectorAll('[data-xi]').forEach(function(box){ var x=RV.extra[+box.dataset.xi];
+      box.querySelectorAll('[data-xf]').forEach(function(el){ var k=el.dataset.xf;
+        el.addEventListener(el.type==='checkbox'||el.tagName==='SELECT'? 'change' : 'input', function(){ x[k]=el.type==='checkbox'? el.checked : el.value;
+          if(k==='sem'){ var v=box.querySelector('[data-xf="validade"]'); v.disabled=el.checked } });
+        if(k==='pagina') el.addEventListener('change', function(){ irPag(el.value) }) });
+      box.querySelector('[data-xdel]').onclick=function(){ RV.extra.splice(+box.dataset.xi, 1); desenhaX() } }) };
+  $('srAdd').onclick=function(){ RV.extra.push({tipo:'', emissao:'', validade:'', sem:false, trabalhador:$('srW').value.trim(), pagina:''}); desenhaX();
+    var u=$('srX').lastElementChild; if(u){ u.scrollIntoView({block:'nearest'}); u.querySelector('select').focus() } };
+  desenhaX();
+  var falhaVal=function(tt, sem, em, va){ if(!tt) return 'escolha o tipo de documento.'; if(!sem && !va && !(tt.modo==='meses' && em)) return 'indique a validade (ou marque que não caduca).';
+    if(va && em && va<em) return 'a validade é anterior à emissão.'; return '' };
   $('srS').onchange=function(){ $('srV').disabled=this.checked };
   $('srSk').onclick=prox;
   $('srRej').onclick=async function(){ if(this.dataset.ok!=='1'){ this.dataset.ok='1'; this.textContent='Confirmar rejeição'; return }
     await A.put(CD, d.id, Object.assign({}, A.clean(d), {estado:'rejeitado', revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:$('srN').value||'Rejeitado'}})); prox() };
   var go=async function(){ var err=$('srErr'), nome=$('srFo').value.trim(), tid=$('srT').value, tt=tipoDe(tid), sem=$('srS').checked, em=$('srE').value, va=$('srV').value;
-    if(!nome){ err.textContent='Indique o fornecedor.'; return } if(!tt){ err.textContent='Escolha o tipo de documento.'; return }
-    if(!sem && !va && !(tt.modo==='meses' && em)) { err.textContent='Indique a validade (ou marque que não caduca).'; return }
-    if(va && em && va<em){ err.textContent='A validade é anterior à emissão.'; return }
+    if(!nome){ err.textContent='Indique o fornecedor.'; return } var fv=falhaVal(tt, sem, em, va); if(fv){ err.textContent='Documento 1: '+fv; return }
+    for(var xi=0; xi<RV.extra.length; xi++){ var X=RV.extra[xi], fx=falhaVal(tipoDe(X.tipo), X.sem, X.emissao, X.validade); if(fx){ err.textContent='Documento '+(xi+2)+': '+fx; return } }
     $('srOk').disabled=true;
     try{ var fo=forns().filter(function(x){ return normNome(x.nome)===normNome(nome) })[0], fid;
       if(fo) fid=fo.id; else { fid=await A.add(CF, {nome:nome, nif:'', aplica:{t6:false, t9:false, altura:false}, origem:'revisao'}) }
       var val=sem? '' : (va || somaMeses(em, tt.meses||12));
-      await A.put(CD, d.id, Object.assign({}, A.clean(d), {forn:fid, fornNome:nome, tipo:tid, tipoNome:tt.n, emissao:em||'', validade:val, validadeFonte:sem? 'sem' : va? 'manual' : 'calculada', trabalhador:$('srW').value.trim(),
+      await A.put(CD, d.id, Object.assign({}, A.clean(d), {forn:fid, fornNome:nome, tipo:tid, tipoNome:tt.n, emissao:em||'', validade:val, validadeFonte:sem? 'sem' : va? 'manual' : 'calculada', trabalhador:$('srW').value.trim(), pagina:+$('srP').value||d.pagina||0,
         estado:'validado', auto:false, revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:$('srN').value||'', antes:{forn:d.forn, tipo:d.tipo, validade:d.validade||'', emissao:d.emissao||''}}}));
-      await substituir(d.id); A.toast('Validado: '+tt.n+' · '+nome); prox() }
+      await substituir(d.id);
+      for(var xj=0; xj<RV.extra.length; xj++){ var Y=RV.extra[xj], ty=tipoDe(Y.tipo), vy=Y.sem? '' : (Y.validade || somaMeses(Y.emissao, ty.meses||12));
+        await A.add(CD, {forn:fid, fornNome:nome, tipo:Y.tipo, tipoNome:ty.n, ficheiro:d.ficheiro, tam:d.tam||0, hash:'', paginas:d.paginas||0, estado:'validado',
+          validade:vy, validadeFonte:Y.sem? 'sem' : Y.validade? 'manual' : 'calculada', emissao:Y.emissao||'', pagina:+Y.pagina||0, excerto:'', leitura:'manual', conf:0,
+          tipoSugerido:'', fornConfere:'', trabalhador:String(Y.trabalhador||'').trim(), fornecedorDoc:d.fornecedorDoc||'', motivos:[], auto:false, origem:'revisao', caminho:d.caminho||'',
+          substitui:'', porNome:eu(), partes:d.partes||0, pdfDe:pdfId(d), revisto:{por:S.uid||'', porNome:eu(), em:A.nowIso(), nota:'Outro documento no mesmo PDF'}}) }
+      var nd=1+RV.extra.length; RV.extra=[]; A.toast(nd>1? 'Validados '+nd+' documentos deste PDF · '+nome : 'Validado: '+tt.n+' · '+nome); prox() }
     catch(e){ err.textContent=e&&e.message||'Não foi possível guardar.'; $('srOk').disabled=false } };
   $('srOk').onclick=go;
   r.querySelectorAll('.sr-form input').forEach(function(x){ x.addEventListener('keydown', function(e){ if(e.key==='Enter' && x.id!=='srFo'){ e.preventDefault(); go() } }) }) }

@@ -1068,3 +1068,7 @@ tr.si-g td{background:var(--surface-2)}
 .sr-pdf iframe{width:100%;height:calc(100vh - 230px);min-height:420px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
 .sr-form{position:sticky;top:var(--kp-top,64px);display:grid;gap:10px}
 @media (max-width:900px){ .sr-lay{grid-template-columns:1fr} .sr-pdf iframe{height:60vh} .sr-form{position:static} }
+/* revisão: outros documentos no mesmo PDF */
+.sr-mais{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}
+.sr-x{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--surface-2)}
+.sr-xh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}

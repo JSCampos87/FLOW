@@ -32,18 +32,30 @@ function tirar(p, ids){ var s={}; ids.forEach(function(i){ s[i]=1 }); p.viagens.
 function idsDe(sel, ctx){ if(!sel) return []; if(sel.t==='ln') return [sel.id]; var s=ctx.st[sel.id]; return s? s.linhas.map(function(l){ return l.id }) : [] }
 function atribuir(vid, ids){ if(!ids.length) return; E.sel=null; return X.mudar(function(p){ var v=p.viagens.filter(function(x){ return x.id===vid })[0]; if(!v) return false; tirar(p, ids); v.linhas=(v.linhas||[]).concat(ids); delete v.layout }) }
 function novaViagem(ids){ E.sel=null; return X.mudar(function(p){ if(ids&&ids.length) tirar(p, ids); p.viagens.push({id:X.uid(), nome:proxNome(p), tipo:X.cfg().tipos[0].id, linhas:ids||[]}) }) }
-async function sugerirTudo(refazer){
-  var p=X.docDia(); if(refazer) p.viagens=p.viagens.filter(function(v){ return v.fix });
-  var usados={}; p.viagens.forEach(function(v){ (v.linhas||[]).forEach(function(i){ usados[i]=1 }) });
-  var ctx=X.contexto(p.data, p);
+/* sugere as viagens de um dia com as linhas ainda livres; extra = linhas já postas noutros dias nesta mesma ronda */
+async function sugerirDia(d, refazer, extra){
+  var p=X.docDia(d); if(refazer) p.viagens=p.viagens.filter(function(v){ return v.fix });
+  var usados=Object.assign({}, extra||{}); p.viagens.forEach(function(v){ (v.linhas||[]).forEach(function(i){ usados[i]=1 }) });
+  var ctx=X.contexto(d, p);
   var livres=Object.keys(ctx.st).filter(function(k){ return ctx.st[k].linhas.some(function(l){ return !usados[l.id] }) });
   /* só as linhas ainda livres de cada paragem */
   var st2={}; livres.forEach(function(k){ var s=ctx.st[k]; st2[k]=Object.assign({}, s, {linhas:s.linhas.filter(function(l){ return !usados[l.id] })}) }); ctx.st=Object.assign({}, ctx.st, st2);
-  X.aviso('A calcular viagens…'); await new Promise(function(r){ setTimeout(r,30) });
   var r=X.sugerir(ctx, livres);
-  r.viagens.forEach(function(v){ v.nome=proxNome(p); p.viagens.push(v) });
-  await X.gravarDia(p); X.aviso('');
-  A.toast(r.viagens.length? r.viagens.length+' viagens sugeridas'+(r.semLoc? ' · '+r.semLoc+' locais sem localização ficaram por planear (Regras)' : '')+'.' : (r.semLoc? 'Faltam localizações: defina os locais de entrega em Regras.' : 'Nada por planear neste dia.')) }
+  r.viagens.forEach(function(v){ v.nome=proxNome(p); p.viagens.push(v); (v.linhas||[]).forEach(function(i){ usados[i]=1 }) });
+  if(r.viagens.length || refazer) await X.gravarDia(p);
+  return {n:r.viagens.length, semLoc:r.semLoc||0, usados:usados} }
+async function sugerirTudo(refazer, auto){
+  X.aviso(auto? 'Dia ainda sem viagens: a sugerir…' : 'A calcular viagens…'); await new Promise(function(r){ setTimeout(r,30) });
+  var r=await sugerirDia(X.dia(), refazer); X.aviso('');
+  if(auto){ if(r.n) A.toast(r.n+' viagens sugeridas automaticamente para este dia. Reveja, ajuste e fixe as que estão bem.'); return }
+  A.toast(r.n? r.n+' viagens sugeridas'+(r.semLoc? ' · '+r.semLoc+' locais sem localização ficaram por planear' : '')+'.' : (r.semLoc? 'Faltam localizações: carregue em «Localizar locais de entrega».' : 'Nada por planear neste dia.')) }
+/* sugere os próximos dias de uma vez: cada dia só com as suas entregas (as atrasadas entram no primeiro) */
+async function sugerirDias(nd){ var d0=X.dia(), ant=F.tpa, extra={}, tot=0, semLoc=0, dias=0;
+  F.tpa='0';
+  try{ for(var i=0;i<nd;i++){ var d=X.addDias(d0,i); X.aviso('A sugerir '+fdate(d)+' ('+(i+1)+'/'+nd+')…'); await new Promise(function(r){ setTimeout(r,30) });
+      var r=await sugerirDia(d, false, extra); extra=r.usados; tot+=r.n; if(r.n) dias++; semLoc=Math.max(semLoc, r.semLoc) } }
+  finally{ F.tpa=ant; X.aviso('') }
+  A.toast(tot? tot+' viagens sugeridas em '+dias+' dia(s), de '+fdate(d0)+' a '+fdate(X.addDias(d0,nd-1))+(semLoc?' · há locais sem localização por planear':'')+'.' : 'Nada por planear nesses dias.'); A.render() }
 async function rotasReais(){ var p=X.docDia(), ctx=X.contexto(p.data, p), n=0;
   for(var i=0;i<p.viagens.length;i++){ var v=p.viagens[i], r=X.simular(v, ctx), pts=[];
     r.orgs.forEach(function(o){ var Lc=X.local(o); if(Lc) pts.push(Lc) }); r.ent.forEach(function(e){ if(e.s.ponto&&e.s.ponto.lat!=null) pts.push(e.s.ponto) });
@@ -136,7 +148,8 @@ function planeador(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), ed=X.po
   return A.kpis([{v:p.viagens.length,l:'Viagens'},{v:fmt(tot.pal,0),l:'Paletes planeadas'},{v:fmt(totPal,0),l:'Paletes por planear',cls:totPal?'warn':''},{v:p.viagens.length?fmt(tot.oc/p.viagens.length*100,0)+'%':'–',l:'Ocupação média do chão'},{v:fmt(tot.km,0),l:'Km (estimados)'},{v:fmt(tot.c,0)+' €',l:'Custo estimado'}])+
     '<div class="filters"><input type="date" data-f="tpd" value="'+esc(d)+'" aria-label="Dia"><select data-f="tpa" aria-label="Antecipar">'+selOpts([['0','Só entregas deste dia'],['1','+ 1 dia à frente'],['2','+ 2 dias'],['3','+ 3 dias'],['5','+ 5 dias']], fv('tpa','0'))+'</select>'+
       '<select data-f="tpr" aria-label="Atrasadas">'+selOpts([['1','Com as atrasadas'],['0','Sem as atrasadas']], fv('tpr','1'))+'</select><input type="search" data-f="tpq" value="'+esc(fv('tpq',''))+'" placeholder="Procurar cliente, artigo, encomenda…">'+
-      (ed? '<button class="btn primary" id="tpSug">Sugerir viagens</button><button class="btn" id="tpRef">Refazer as não fixas</button><button class="btn" id="tpNova">+ Viagem</button>' : '')+
+      (ed&&semLocal().length? '<button class="btn" id="tpGeo"'+(E.geoP?' disabled':'')+'>'+(E.geoP? esc(E.geoP) : 'Localizar '+semLocal().length+' locais de entrega')+'</button>' : '')+
+      (ed? '<button class="btn primary" id="tpSug">Sugerir viagens</button><button class="btn" id="tp5d">Sugerir os próximos 5 dias</button><button class="btn" id="tpRef">Refazer as não fixas</button><button class="btn" id="tpNova">+ Viagem</button>' : '')+
       '<button class="btn" id="tpOsrm">Rotas por estrada</button>'+(ed?'<button class="btn" id="tpMapa">Passar ao Mapa de entregas</button>':'')+'<span class="small muted" id="tpSt" aria-live="polite"></span></div>'+
     (E.sel? '<div class="banner">Escolhido: <b>'+esc(selTxt||'')+'</b>. Toque numa viagem para o pôr lá, ou em «+ Viagem». <button class="btn sm" id="tpSelX">Cancelar</button></div>' : '')+
     '<div class="tp-plan">'+pool+'<div class="panel tp-mapw"><div id="tpMap" class="tp-map" aria-label="Mapa das viagens"></div><p class="small muted" style="margin:6px 0 0">Etiquetas escuras: armazéns. Números: entregas de cada viagem (cor da viagem). Cinzento: por planear. Tracejado = estimativa; «Rotas por estrada» desenha o caminho real.</p></div>'+
@@ -377,6 +390,10 @@ A.register('transportes',{
     r.querySelectorAll('[data-regra]').forEach(function(b){ b.onclick=function(){ regraForm(b.dataset.regra) } });
     if(t==='plan'){
       on('tpSug', function(){ this.disabled=true; sugerirTudo(false) });
+      on('tp5d', function(){ this.disabled=true; sugerirDias(5) });
+      /* dia de hoje ou futuro ainda sem plano: sugere sozinho uma vez (só depois de os dados chegarem, para não apagar um plano que ainda não carregou) */
+      var dA=X.dia(); E.auto=E.auto||{};
+      if(X.podeEd() && S.got_log_viagens && S.got_log_sap && !E.auto[dA] && dA>=A.today() && !A.get('log_viagens', dA) && X.sap().linhas.length){ E.auto[dA]=1; setTimeout(function(){ if(!A.get('log_viagens', dA)) sugerirTudo(false, true) }, 400) }
       on('tpRef', function(){ if(this.dataset.ok!=='1'){ this.dataset.ok='1'; this.textContent='Confirmar: refazer as não fixas'; return } this.disabled=true; sugerirTudo(true) });
       on('tpNova', function(){ novaViagem(idsDe(E.sel, X.contexto(X.dia()))) });
       on('tpOsrm', function(){ this.disabled=true; rotasReais() });

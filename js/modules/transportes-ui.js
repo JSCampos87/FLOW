@@ -104,12 +104,29 @@ function torre(){ var sp=X.sap(), hoje=A.today(), L=sp.linhas, lt=sp.leitor||{};
   var quando=String(lt.lidoEm||lt.visto||''), estado=quando? 'Leitura da SAP: '+esc(lt.estado||'')+' · '+esc(fdate(quando.slice(0,10)))+' '+esc(quando.slice(11,16))+' (UTC)'+(lt.pc?' · PC '+esc(lt.pc):'') : 'Ainda sem leitura da SAP.';
   var nSem=semLocal().length;
   return '<p class="small muted" style="margin:0 0 10px">'+estado+' '+(X.podeEd()?'<button class="btn sm" id="tpLer">Ler a SAP agora</button>'+(nSem||E.geoP?' <button class="btn sm primary" id="tpGeo"'+(E.geoP?' disabled':'')+'>'+(E.geoP? esc(E.geoP) : 'Localizar '+nSem+' locais de entrega')+'</button>':''):'')+'</p>'+
-    A.kpis([{v:fmt(L.length,0),l:'Linhas pendentes (SAP)'},{v:fmt(p7,0),l:'Paletes nos próximos 7 dias'},{v:atr.length,l:'Atrasadas por planear',cls:atr.length?'bad':''},
+    resumoDia(X.amanha())+A.kpis([{v:fmt(L.length,0),l:'Linhas pendentes (SAP)'},{v:fmt(p7,0),l:'Paletes nos próximos 7 dias'},{v:atr.length,l:'Atrasadas por planear',cls:atr.length?'bad':''},
       {v:semLoc.length,l:'Clientes sem local de entrega',cls:semLoc.length?'warn':'',s:'nos próximos 14 dias'},{v:semRegra.length,l:'Clientes sem regras',cls:semRegra.length?'warn':''},{v:vh.length,l:'Viagens hoje'}])+
     '<div class="panel"><div class="ph"><h2>Paletes por dia de entrega</h2><span class="small muted">próximos 14 dias · as atrasadas contam hoje</span></div>'+
       Charts.bars({cats:dias.map(function(d){ return fdate(d).slice(0,5) }), series:[{name:'Planeadas',vals:dias.map(function(d){ return plan[d]||0 }),color:'var(--ok)'},{name:'Por planear',vals:dias.map(function(d){ return por[d]||0 }),color:'var(--warn)'}], stacked:true, unit:' pal', dec:0, label:'Paletes por dia'})+'</div>'+
     '<div class="grid2"><div class="panel"><h2>Clientes sem local de entrega</h2>'+(semLoc.length? '<ul class="tp-lst">'+semLoc.sort(function(a,b){ return clis[b]-clis[a] }).slice(0,15).map(function(c){ return '<li><button class="lnk" data-regra="'+esc(c)+'">'+esc(c)+'</button> <span class="muted small">'+pal(clis[c])+'</span></li>' }).join('')+'</ul>' : '<p class="muted small">Todos os clientes dos próximos 14 dias têm local.</p>')+'</div>'+
     '<div class="panel"><h2>Transportes na SAP (ZSD_REMESSAS)</h2>'+(Object.keys(tr).length? '<ul class="tp-lst">'+Object.keys(tr).sort().map(function(k){ var n=Object.keys(tr[k]); return '<li><b class="mono">'+esc(k)+'</b> <span class="muted small">'+n.length+' cliente(s): '+esc(n.slice(0,4).join(', '))+(n.length>4?'…':'')+'</span></li>' }).join('')+'</ul>' : '<p class="muted small">Sem remessas lidas.</p>')+'</div></div>' }
+
+/* ---------- resumo escrito do dia ("já organizei o dia de amanhã") ---------- */
+function cidadeDe(pt){ var R=X.recs()[(pt||{}).rec]||{}; return R.cidade||'' }
+function resumoDia(d){ var p=X.docDia(d), ctx=X.contexto(d,p), vs=p.viagens.filter(function(v){ return (v.linhas||[]).length }); if(!vs.length) return '';
+  var sims=vs.map(function(v){ return X.simular(v, ctx) }), tp=0, km=0, multi=0;
+  var itens=vs.map(function(v,i){ var r=sims[i], cl={}; tp+=r.carga.pal; km+=v.kmReal||r.km; r.ent.forEach(function(e){ cl[e.s.cli]=1 }); if(Object.keys(cl).length>1) multi++;
+    var org=r.orgs.map(function(o){ return (X.local(o)||{}).curto||o }).join(' + '), ult=r.ent[r.ent.length-1], prev=null;
+    var paragens=r.ent.map(function(e){ var c=cidadeDe(e.s.ponto), perto=prev&&e.km<15? ', logo ao lado, a '+fmt(e.km,0)+' km' : ''; prev=e; return '<b>'+hm(e.cheg)+'</b> '+esc(e.s.cli)+(c?' <span class="muted">('+esc(c)+perto+')</span>':perto?' <span class="muted">('+perto.slice(2)+')</span>':'') }).join(' → ');
+    var ok=!r.viol.some(function(x){ return x.dura }) && !r.ent.some(function(e){ return e.tarde });
+    return '<li><b>'+esc(v.nome||'V')+'</b> · '+esc(r.T.nome)+' · '+pal(r.carga.pal)+' · '+Math.round(r.carga.area*100)+'% do chão'+(Object.keys(cl).length>1?' · <span class="pill info">grupagem de '+Object.keys(cl).length+' clientes</span>':'')+(ok?'':' <span class="pill warn">ver avisos</span>')+
+      '<br><span class="small">Sai às <b>'+esc(v.saida||ctx.CF.saida)+'</b> de '+esc(org)+' → '+paragens+(ult? ' · termina a última descarga às '+hm(r.fim) : '')+(r.volta? ' · regressa às <b>'+hm(r.volta.cheg)+'</b> · jornada '+hm(r.min)+' h'+(r.min/60>ctx.CF.maxH?' <span class="pill bad">acima de '+ctx.CF.maxH+' h</span>':'') : '')+'</span></li>' }).join('');
+  return '<div class="panel tp-res"><div class="ph"><h2>Dia '+esc(fdate(d))+' organizado</h2><span class="small muted">'+vs.length+' '+(vs.length>1?'camiões':'camião')+' · '+pal(tp)+' · '+fmt(km,0)+' km'+(multi? ' · '+multi+' com grupagem':'')+'</span></div>'+
+    '<p class="small muted" style="margin:0 0 6px">Já organizei o dia: '+vs.length+' '+(vs.length>1?'camiões':'camião')+'. Juntei clientes diferentes no mesmo camião quando ficam no caminho e cabem; a jornada conta o regresso e as pausas do motorista. Reveja, ajuste e fixe as viagens que estão bem.</p><ol class="tp-resl">'+itens+'</ol></div>' }
+/* organiza sozinho o dia seguinte de trabalho se ainda não houver plano (uma vez por sessão, só depois de os dados chegarem) */
+function autoAmanha(){ var d=X.amanha(); if(E.autoA || !X.podeEd() || !S.got_log_viagens || !S.got_log_sap || A.get('log_viagens', d) || !X.sap().linhas.length) return; E.autoA=1; E.auto=E.auto||{}; E.auto[d]=1;
+  setTimeout(async function(){ if(A.get('log_viagens', d)) return; var ant=F.tpa; F.tpa='0'; var r; try{ r=await sugerirDia(d, false) } finally{ F.tpa=ant }
+    if(r&&r.n) A.toast('Já organizei o dia '+fdate(d)+': '+r.n+' '+(r.n>1?'camiões':'camião')+'. Veja o resumo no Planeador.') }, 600) }
 
 /* ---------- Planeador ---------- */
 function cartaoViagem(v, i, r, ed, CF){ var T=r.T, oc=Math.round(r.carga.area*100);
@@ -124,7 +141,7 @@ function cartaoViagem(v, i, r, ed, CF){ var T=r.T, oc=Math.round(r.carga.area*10
         return '<li class="'+(e.tarde?'tarde':'')+'"><span class="mono">'+hm(e.cheg)+'</span> <b>'+esc(e.s.cli)+'</b> <span class="small muted">'+esc((e.s.ponto||{}).nome||'')+' · '+pal(np)+(e.jtxt?' · janela '+esc(e.jtxt):'')+(e.esp>5?' · espera '+Math.round(e.esp)+' min':'')+' · descarga '+Math.round(e.desc)+' min'+(e.aprendido?' (aprendido)':'')+'</span>'+
           (re? ' <span class="pill ok">real '+esc(re.cheg||'')+'–'+esc(re.saida||'')+'</span>' : '')+(e.marcacao?' <span class="pill info">marcar</span>':'')+
           (ed? '<span class="tp-acts">'+ib('sobe','Antes','data-v="'+v.id+'" data-k="'+esc(e.k)+'"', j===0)+ib('desce','Depois','data-v="'+v.id+'" data-k="'+esc(e.k)+'"', j===r.ent.length-1)+ib('real','Registar chegada e saída','data-v="'+v.id+'" data-k="'+esc(e.k)+'"')+ib('tira','Tirar da viagem','data-v="'+v.id+'" data-k="'+esc(e.k)+'"')+'</span>' : '')+'</li>' }).join('')+
-      (r.ent.length? '<li class="fim"><span class="mono">'+hm(r.fim)+'</span> Fim da última descarga</li>' : '<li class="muted small">Arraste para aqui locais ou linhas.</li>')+'</ol></div>' }
+      (r.ent.length? '<li class="fim"><span class="mono">'+hm(r.fim)+'</span> Fim da última descarga</li>'+(r.volta? '<li class="cg"><span class="mono">'+hm(r.volta.cheg)+'</span> Regresso a <b>'+esc((X.local(r.volta.local)||{}).curto||r.volta.local)+'</b> <span class="small muted">'+fmt(r.volta.km,0)+' km · jornada '+hm(r.min)+' h'+(r.pausas? ' com '+r.pausas+' pausa'+(r.pausas>1?'s':'')+' de 45 min' : '')+'</span></li>' : '') : '<li class="muted small">Arraste para aqui locais ou linhas.</li>')+'</ol></div>' }
 function planeador(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), ed=X.podeEd(), q=X.nrm(fv('tpq','')), CF=ctx.CF;
   var naV={}; p.viagens.forEach(function(v,i){ (v.linhas||[]).forEach(function(id){ naV[id]=i }) });
   var livres=Object.keys(ctx.st).map(function(k){ var s=ctx.st[k]; return Object.assign({}, s, {lv:s.linhas.filter(function(l){ return naV[l.id]==null })}) }).filter(function(s){ return s.lv.length && (!q || X.nrm(s.cli+' '+(s.ponto&&s.ponto.nome||'')+' '+s.lv.map(function(l){ return l.desc+' '+l.enc }).join(' ')).indexOf(q)>=0) })
@@ -152,7 +169,7 @@ function planeador(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), ed=X.po
       (ed? '<button class="btn primary" id="tpSug">Sugerir viagens</button><button class="btn" id="tp5d">Sugerir os próximos 5 dias</button><button class="btn" id="tpRef">Refazer as não fixas</button><button class="btn" id="tpNova">+ Viagem</button>' : '')+
       '<button class="btn" id="tpOsrm">Rotas por estrada</button>'+(ed?'<button class="btn" id="tpMapa">Passar ao Mapa de entregas</button>':'')+'<span class="small muted" id="tpSt" aria-live="polite"></span></div>'+
     (E.sel? '<div class="banner">Escolhido: <b>'+esc(selTxt||'')+'</b>. Toque numa viagem para o pôr lá, ou em «+ Viagem». <button class="btn sm" id="tpSelX">Cancelar</button></div>' : '')+
-    '<div class="tp-plan">'+pool+'<div class="panel tp-mapw"><div id="tpMap" class="tp-map" aria-label="Mapa das viagens"></div><p class="small muted" style="margin:6px 0 0">Etiquetas escuras: armazéns. Números: entregas de cada viagem (cor da viagem). Cinzento: por planear. Tracejado = estimativa; «Rotas por estrada» desenha o caminho real.</p></div>'+
+    resumoDia(d)+'<div class="tp-plan">'+pool+'<div class="panel tp-mapw"><div id="tpMap" class="tp-map" aria-label="Mapa das viagens"></div><p class="small muted" style="margin:6px 0 0">Etiquetas escuras: armazéns. Números: entregas de cada viagem (cor da viagem). Cinzento: por planear. Tracejado = estimativa; «Rotas por estrada» desenha o caminho real.</p></div>'+
     '<div class="tp-vs">'+(viagens||'<div class="panel empty">Ainda sem viagens. '+(ed?'Carregue em «Sugerir viagens» ou arraste locais para «+ Viagem».':'')+'</div>')+'</div></div>' }
 async function mapaPlano(){ var el=$('tpMap'); if(!el) return; try{ await loadL() }catch(e){ el.innerHTML='<p class="muted small">Sem mapa (sem internet?).</p>'; return } if(!$('tpMap')) return;
   var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), b=[], cor={};
@@ -186,8 +203,11 @@ function carga(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p);
   var nomeSt={}; r.ent.forEach(function(e,i){ nomeSt[i]=(i+1)+'. '+e.s.cli });
   var sc=900/T.L, W=T.L*sc, H=T.W*sc;
   var rects=g.pos.concat(g.fora).map(function(s){ var c=corHexSafe(s.si), mal=g.fora.indexOf(s)>=0 || g.col.some(function(cc){ return cc.indexOf(s.key)>=0 });
-    return '<g class="tp-pal'+(mal?' mal':'')+'" data-pk="'+esc(s.key)+'" transform="translate('+(s.x*sc)+','+(s.y*sc)+')"><rect width="'+(s.dx*sc-1)+'" height="'+(s.dy*sc-1)+'" rx="3" fill="'+c+'" fill-opacity="'+(s.n.every(function(u){ return u.resto })?'.45':'.85')+'"/>'+
-      '<text x="5" y="14" font-size="11" fill="#fff" font-weight="600">'+(s.si+1)+'</text><text x="5" y="'+(s.dy*sc-6)+'" font-size="10" fill="#fff">'+s.n.length+'×'+(s.n.some(function(u){ return u.resto })?' R':'')+' '+s.h+'cm</text><title>'+esc((nomeSt[s.si]||'')+' · '+s.n.length+' nível(eis) · '+s.h+' cm · '+fmt(s.kg,0)+' kg')+'</title></g>' }).join('');
+    var sis=[]; s.n.forEach(function(u){ if(sis.indexOf(u.si)<0) sis.push(u.si) });
+    /* pilha com clientes diferentes (grupagem): uma faixa com a cor de cada cliente */
+    var fx=sis.length>1? sis.map(function(si,k){ var hh=(s.dy*sc-1)/sis.length; return '<rect y="'+(k*hh)+'" width="'+(s.dx*sc-1)+'" height="'+hh+'" fill="'+corHexSafe(si)+'" fill-opacity=".85"/>' }).join('')+'<rect width="'+(s.dx*sc-1)+'" height="'+(s.dy*sc-1)+'" rx="3" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/>' : '';
+    return '<g class="tp-pal'+(mal?' mal':'')+'" data-pk="'+esc(s.key)+'" transform="translate('+(s.x*sc)+','+(s.y*sc)+')">'+(fx || '<rect width="'+(s.dx*sc-1)+'" height="'+(s.dy*sc-1)+'" rx="3" fill="'+c+'" fill-opacity="'+(s.n.every(function(u){ return u.resto })?'.45':'.85')+'"/>')+
+      '<text x="5" y="14" font-size="11" fill="#fff" font-weight="600">'+sis.map(function(x){ return x+1 }).join('+')+'</text><text x="5" y="'+(s.dy*sc-6)+'" font-size="10" fill="#fff">'+s.n.length+'×'+(s.n.some(function(u){ return u.resto })?' R':'')+' '+s.h+'cm</text><title>'+esc(sis.map(function(x){ return nomeSt[x]||'' }).join(' + ')+' · '+s.n.length+' nível(eis) · '+s.h+' cm · '+fmt(s.kg,0)+' kg')+'</title></g>' }).join('');
   var leg=r.ent.map(function(e,i){ return '<span class="tp-lg"><i style="background:'+corHexSafe(i)+'"></i>'+esc((i+1)+'. '+e.s.cli)+'</span>' }).join('');
   var cgp=Math.round(g.cg*100);
   return '<div class="filters"><input type="date" data-f="tpd" value="'+esc(d)+'" aria-label="Dia"><select id="tpCv" aria-label="Viagem">'+selOpts(p.viagens.map(function(x){ return [x.id, (x.nome||'V')+' · '+X.tipo(x.tipo).nome] }), vid)+'</select>'+
@@ -198,7 +218,7 @@ function carga(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p);
     '<div class="panel"><div class="ph"><h2>'+esc(T.nome)+' · '+T.L+'×'+T.W+'×'+T.H+' cm</h2><span class="small muted">vista de cima · frente (cabine) à esquerda · a última entrega vai à frente</span></div>'+
       '<div class="tp-cx"><svg id="tpSvg" viewBox="-30 -4 '+(W+34)+' '+(H+8)+'" class="tp-svg" data-sc="'+sc+'" data-l="'+T.L+'" data-w="'+T.W+'"><rect x="-30" y="0" width="26" height="'+H+'" rx="6" fill="var(--surface-2)" stroke="var(--line)"/><text x="-17" y="'+(H/2)+'" font-size="10" text-anchor="middle" fill="var(--muted)" transform="rotate(-90 -17 '+(H/2)+')">cabine</text>'+
         '<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="var(--surface)" stroke="var(--fg)" stroke-width="1.5"/>'+rects+'</svg></div>'+
-      '<div class="tp-lgs">'+leg+'</div><p class="small muted" style="margin:6px 0 0">'+(ed?'Arraste as pilhas para testar outra arrumação (fica guardada na viagem); toque numa e use «Rodar a escolhida». ':'')+'Pilhas claras = só restos de grupagem. «2×» = 2 níveis, «R» = tem resto. Empilhar: no máximo '+ctx.CF.empilhar+' níveis; restos até '+ctx.CF.niveisRestos+' se couberem em altura.</p></div>'+
+      '<div class="tp-lgs">'+leg+'</div><p class="small muted" style="margin:6px 0 0">'+(ed?'Arraste as pilhas para testar outra arrumação (fica guardada na viagem); toque numa e use «Rodar a escolhida». ':'')+'Cada cliente tem a sua cor; pilhas às faixas tracejadas juntam restos de clientes diferentes (grupagem). Pilhas claras = só restos. «2×» = 2 níveis, «R» = tem resto. Empilhar: no máximo '+ctx.CF.empilhar+' níveis; restos até '+ctx.CF.niveisRestos+' se couberem em altura.</p></div>'+
     '<div class="panel" id="tp3w" hidden><div class="ph"><h2>Vista 3D</h2><span class="small muted">arraste para rodar · roda do rato para aproximar</span></div><div id="tp3" class="tp-3d"></div></div>' }
 function corHexSafe(i){ var v=X.corHex(i%8); return /^#/.test(v)? v : '#2a78d6' }
 function bindCarga(){ var svg=$('tpSvg'); if(!svg) return; var d=X.dia(), p=X.docDia(d), vid=$('tpCv').value, v=p.viagens.filter(function(x){ return x.id===vid })[0], ctx=X.contexto(d,p), sim=X.simular(v, ctx), g=sim.plan, sc=+svg.dataset.sc, sel=null;
@@ -235,8 +255,8 @@ function desenha3d(box, g){ box.innerHTML=''; var T=g.T, w=box.clientWidth||800,
   var caixa=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(T.L, T.H, T.W)), new THREE.LineBasicMaterial({color:0x14212b})); caixa.position.set(T.L/2, T.H/2, T.W/2); grp.add(caixa);
   var chao=new THREE.Mesh(new THREE.PlaneGeometry(T.L, T.W), new THREE.MeshLambertMaterial({color:0xdde3df})); chao.rotation.x=-Math.PI/2; chao.position.set(T.L/2, 0, T.W/2); grp.add(chao);
   var cab=new THREE.Mesh(new THREE.BoxGeometry(40, T.H*0.9, T.W), new THREE.MeshLambertMaterial({color:0x8b979e})); cab.position.set(-24, T.H*0.45, T.W/2); grp.add(cab);
-  g.pos.forEach(function(s){ var y=0, cor=new THREE.Color(corHexSafe(s.si));
-    s.n.forEach(function(u){ var bx=new THREE.Mesh(new THREE.BoxGeometry(s.dx-2, u.h-2, s.dy-2), new THREE.MeshLambertMaterial({color:cor, transparent:u.resto, opacity:u.resto? .6 : 1}));
+  g.pos.forEach(function(s){ var y=0;
+    s.n.forEach(function(u){ var cor=new THREE.Color(corHexSafe(u.si)), bx=new THREE.Mesh(new THREE.BoxGeometry(s.dx-2, u.h-2, s.dy-2), new THREE.MeshLambertMaterial({color:cor, transparent:u.resto, opacity:u.resto? .6 : 1}));
       bx.position.set(s.x+s.dx/2, y+u.h/2, s.y+s.dy/2); grp.add(bx);
       var ed=new THREE.LineSegments(new THREE.EdgesGeometry(bx.geometry), new THREE.LineBasicMaterial({color:0xffffff})); ed.position.copy(bx.position); grp.add(ed); y+=u.h }) });
   var ctl=new THREE.OrbitControls(cam, rd.domElement); ctl.target.set(0, T.H/3, 0); ctl.update();
@@ -339,7 +359,7 @@ function frota(){ var CF=X.cfg(), ed=X.podeEd();
       {l:'€/km',n:1,v:function(t){ return fmt(t.custoKm,2) }},{l:'Fixo/viagem',n:1,v:function(t){ return fmt(t.custoFixo,0)+' €' }},{l:'Consumo',n:1,v:function(t){ return fmt(t.consumo,0)+' l/100 km' }}],{click:ed})+
     '<p class="small muted">Valores de referência do mercado europeu; ajuste aos preços das vossas transportadoras.</p></div>'+
     '<div class="panel"><div class="ph"><h2>Parâmetros do planeamento</h2>'+(ed?'<button class="btn sm" id="tpPar">Alterar</button>':'')+'</div><div class="tp-par">'+
-      [['Saída por omissão',CF.saida],['Velocidade média',CF.vel+' km/h'],['Fator estrada/linha reta',CF.fator],['Carga em cada armazém',CF.cargaMin+' min'],['Descarga por omissão',CF.descargaMin+' min'],['Viagem máxima',CF.maxH+' h'],['Entregas por viagem (máx.)',CF.maxParagens],
+      [['Saída por omissão',CF.saida],['Velocidade média',CF.vel+' km/h'],['Fator estrada/linha reta',CF.fator],['Carga em cada armazém',CF.cargaMin+' min'],['Descarga por omissão',CF.descargaMin+' min'],['Jornada máxima (com regresso)',CF.maxH+' h'],['Entregas por viagem (máx.)',CF.maxParagens],
        ['Empilhar paletes',CF.empilhar+' níveis'],['Restos de grupagem',CF.grupagem? 'empilham-se entre clientes, até '+CF.niveisRestos+' níveis' : 'não se misturam'],['Peso por palete (omissão)',CF.pesoPal+' kg'],['Altura da palete (omissão)',CF.alturaPal+' mm'],['Origem por omissão',(X.local(CF.origem)||{}).nome||CF.origem],['CO₂ por litro de gasóleo',CF.co2l+' kg']]
       .map(function(x){ return '<div><span class="muted small">'+esc(x[0])+'</span><b>'+esc(String(x[1]))+'</b></div>' }).join('')+'</div></div>'+
     '<div class="panel"><h2>Armazéns</h2>'+A.table(CF.locais.map(function(l){ return Object.assign({}, l, {id:'l_'+l.id}) }),[{l:'Armazém',v:function(l){ return '<b>'+esc(l.nome)+'</b>' }},{l:'Sigla',v:function(l){ return esc(l.curto) }},{l:'Posição',v:function(l){ return '<span class="mono small">'+(+l.lat).toFixed(4)+', '+(+l.lon).toFixed(4)+'</span>'+(l.aprox?' <span class="pill warn">a confirmar</span>':'') }}],{click:ed})+'<p class="small muted">Também se corrige arrastando o armazém no mapa do separador Fluxos.</p></div>' }
@@ -353,7 +373,7 @@ function tipoForm(id){ var CF=X.cfg(), t=CF.tipos.filter(function(x){ return x.i
       return guardarCfg({tipos:t? CF.tipos.map(function(y){ return y.id===id? n : y }) : CF.tipos.concat([n])}) }}) }
 function parForm(){ var CF=X.cfg();
   A.openForm({title:'Parâmetros do planeamento', values:Object.assign({}, CF, {empilhar:String(CF.empilhar), niveisRestos:String(CF.niveisRestos)}), fields:[{k:'saida',l:'Hora de saída por omissão',ph:'07:00'},{k:'vel',l:'Velocidade média (km/h)',t:'number'},{k:'fator',l:'Fator estrada / linha reta',t:'number',help:'Km por estrada ÷ km em linha reta (1,25 é habitual).'},
-    {k:'cargaMin',l:'Tempo de carga em cada armazém (min)',t:'number'},{k:'descargaMin',l:'Descarga por omissão (min)',t:'number'},{k:'maxH',l:'Duração máxima da viagem (h)',t:'number'},{k:'maxParagens',l:'Entregas por viagem (máx.)',t:'number'},
+    {k:'cargaMin',l:'Tempo de carga em cada armazém (min)',t:'number'},{k:'descargaMin',l:'Descarga por omissão (min)',t:'number'},{k:'maxH',l:'Jornada máxima do motorista, com o regresso (h)',t:'number',help:'O planeador já soma 45 min de pausa a cada 4h30 de condução.'},{k:'maxParagens',l:'Entregas por viagem (máx.)',t:'number'},
     {t:'sep',l:'Carga'},{k:'empilhar',l:'Níveis de paletes (máx.)',t:'select',o:[['1','1 (não empilhar)'],['2','2'],['3','3']]},{k:'grupagem',l:'Restos de grupagem podem empilhar-se entre clientes',t:'check'},{k:'niveisRestos',l:'Níveis só com restos (máx.)',t:'select',o:[['2','2'],['3','3'],['4','4']]},
     {k:'pesoPal',l:'Peso por palete por omissão (kg)',t:'number'},{k:'alturaPal',l:'Altura da palete por omissão (mm)',t:'number'},{k:'origem',l:'Armazém de origem por omissão',t:'select',o:CF.locais.map(function(l){ return [l.id,l.nome] })},
     {k:'co2l',l:'CO₂ por litro de gasóleo (kg)',t:'number'}],
@@ -387,6 +407,7 @@ A.register('transportes',{
     bindFilters(r);
     on('tpLer', lerAgora);
     on('tpGeo', function(){ localizarTodos(this) });
+    autoAmanha();
     r.querySelectorAll('[data-regra]').forEach(function(b){ b.onclick=function(){ regraForm(b.dataset.regra) } });
     if(t==='plan'){
       on('tpSug', function(){ this.disabled=true; sugerirTudo(false) });

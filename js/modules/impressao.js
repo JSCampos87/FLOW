@@ -431,19 +431,24 @@ A.register('intervencoes', intView('Impressão','int','var(--c-imp)','Impressão
 A.register('intervencoes-cv', intView('Corte e Vinco','intcv','var(--c-cv)','Corte e Vinco','Mapeamento e limpeza do cofre de corte, avarias e outras intervenções técnicas nas máquinas de corte e vinco.'));
 
 /* =============== CONTROLO DE ÁGUAS =============== */
-var PAR={ alcool:{l:'Álcool',u:'%',dec:1}, cond:{l:'Condutividade',u:'µS/cm',dec:0}, ph:{l:'pH',u:'',dec:2} };
-var DEF_LIM={ osmose:{cond:[0,20], ph:[6,7.5]}, maq:{alcool:[8,12], cond:[800,1500], ph:[4.8,5.5]} };
-function pontos(){ return [{id:'osmose',nome:'Osmose',pars:['cond','ph']}].concat(impMaq().map(function(m){ return {id:m.id,nome:m.nome,pars:['alcool','cond','ph']} })) }
+var PAR={ alcool:{l:'Álcool',u:'%',dec:1}, conde:{l:'Condutividade à entrada',u:'µS/cm',dec:0}, cond:{l:'Condutividade',u:'µS/cm',dec:0}, ph:{l:'pH',u:'',dec:2} };
+/* osmose: condutividade da água à entrada, com avaliação por escalões (Helter, 17/12/2026) */
+var DEF_LIM={ osmose:{conde:[0,800], cond:[0,20], ph:[6,7.5]}, maq:{alcool:[8,12], cond:[800,1500], ph:[4.8,5.5]} };
+var ESC_E=[[300,'Baixa','info'],[500,'Normal','ok'],[800,'Elevada','warn'],[1e9,'Exige maior atenção','bad']];
+function avalE(v){ if(v==null||isNaN(v)) return null; for(var i=0;i<ESC_E.length;i++) if(v<=ESC_E[i][0]) return {l:ESC_E[i][1], c:ESC_E[i][2]} }
+var AJ_E='Baixa 100–300 · Normal 300–500 · Elevada 500–800 · acima de 800 exige maior atenção';
+function pontos(){ return [{id:'osmose',nome:'Osmose',pars:['conde','cond','ph']}].concat(impMaq().map(function(m){ return {id:m.id,nome:m.nome,pars:['alcool','cond','ph']} })) }
 function lim(p,par){ var L=(A.cfg('limites').pontos||{})[p]; if(L&&L[par]) return L[par]; var d=p==='osmose'?DEF_LIM.osmose:DEF_LIM.maq; return d[par]||null }
 function outL(p,par,v){ var l=lim(p,par); return l && v!=null && ((l[0]!=null&&v<l[0])||(l[1]!=null&&v>l[1])) }
-function leituras(){ var r=[]; A.list('aguas').forEach(function(f){ Object.keys(f.leituras||{}).forEach(function(p){ var x=f.leituras[p]; r.push({data:f.data, ponto:p, alcool:x.alcool, cond:x.cond, ph:x.ph, temp:x.temp, obs:x.obs, folha:f.id}) }) }); return r }
+function leituras(){ var r=[]; A.list('aguas').forEach(function(f){ Object.keys(f.leituras||{}).forEach(function(p){ var x=f.leituras[p]; r.push({data:f.data, ponto:p, alcool:x.alcool, conde:x.conde, cond:x.cond, ph:x.ph, temp:x.temp, obs:x.obs, folha:f.id}) }) }); return r }
 function aguaForm(v){
   var ps=pontos(), edit=!!v, fields=[{k:'data',l:'Data da medição',t:'date',req:1},{k:'hora',l:'Hora',t:'time'},{k:'op',l:'Medido por',t:'select',o:function(){return A.operadores().map(function(o){return [o.nome,o.nome]})}}];
-  ps.forEach(function(p){ fields.push({t:'sep',l:p.nome}); p.pars.forEach(function(par){ var l=lim(p.id,par); fields.push({k:p.id+'__'+par,l:PAR[par].l+(PAR[par].u?' ('+PAR[par].u+')':''),t:'number',help:l?'Limites '+fmt(l[0],PAR[par].dec)+' – '+fmt(l[1],PAR[par].dec):''}) }) });
+  ps.forEach(function(p){ fields.push({t:'sep',l:p.nome}); p.pars.forEach(function(par){ var l=lim(p.id,par); fields.push({k:p.id+'__'+par,l:PAR[par].l+(PAR[par].u?' ('+PAR[par].u+')':''),t:'number',help:par==='conde'? AJ_E : l?'Limites '+fmt(l[0],PAR[par].dec)+' – '+fmt(l[1],PAR[par].dec):''}) }) });
   fields.push({k:'obs',l:'Observações',t:'textarea',rows:2});
   var vals={data:A.today()}; if(v){ vals.data=v.data; vals.hora=v.hora; vals.op=v.op; vals.obs=v.obs; Object.keys(v.leituras||{}).forEach(function(p){ Object.keys(PAR).forEach(function(par){ vals[p+'__'+par]=v.leituras[p][par] }) }) }
   A.openForm({ title:edit?'Editar folha de medição':'Nova folha de medição de águas', values:vals, fields:fields,
-    after:function(box){ box.querySelectorAll('input[name*="__"]').forEach(function(inp){ var chk=function(){ var p=inp.name.split('__'); var n=A.num(inp.value); inp.style.borderColor=outL(p[0],p[1],n)?'var(--st-crit)':''; inp.style.background=outL(p[0],p[1],n)?'#fff4f2':'' }; inp.addEventListener('input',chk); chk() }) },
+    after:function(box){ box.querySelectorAll('input[name*="__"]').forEach(function(inp){ var chk=function(){ var p=inp.name.split('__'); var n=A.num(inp.value); inp.style.borderColor=outL(p[0],p[1],n)?'var(--st-crit)':''; inp.style.background=outL(p[0],p[1],n)?'#fff4f2':'';
+      if(p[1]==='conde'){ var h=inp.parentNode.querySelector('.ag-av'); if(!h){ h=document.createElement('span'); h.className='ag-av'; inp.parentNode.appendChild(h) } var av=avalE(inp.value===''? null : n); h.innerHTML=av? '<span class="pill '+av.c+'">'+av.l+'</span>' : '' } }; inp.addEventListener('input',chk); chk() }) },
     del: edit? function(){ return A.del('aguas',v.id) } : null,
     validate:function(x){ var any=false; Object.keys(x).forEach(function(k){ if(k.indexOf('__')>0 && x[k]!=null) any=true }); if(!any) return 'Registe pelo menos uma leitura.' },
     submit:function(x){
@@ -497,7 +502,7 @@ A.register('aguas',{
     } else {
       var fl=A.list('aguas').slice().sort(function(a,b){ return (b.data+(b.hora||''))<(a.data+(a.hora||''))?-1:1 });
       body=A.table(fl,[{l:'Data',v:function(f){return fdate(f.data)+(f.hora?' <span class="muted small">'+esc(f.hora)+'</span>':'')}}].concat(ps.map(function(p){ return {l:p.nome, v:function(f){ var x=(f.leituras||{})[p.id]; if(!x) return '<span class="muted">–</span>';
-          return p.pars.map(function(par){ return x[par]==null?'':'<span style="'+(outL(p.id,par,x[par])?'color:var(--bad);font-weight:600':'')+'" class="mono small">'+(par==='alcool'?'Alc ':par==='cond'?'C ':'pH ')+fmt(x[par],PAR[par].dec)+'</span>' }).filter(Boolean).join('<br>') }} })).concat([{l:'Por',v:function(f){return esc(f.op||'–')}}]),{click:1,empty:'Ainda sem medições. Registe a primeira folha.'});
+          return p.pars.map(function(par){ if(x[par]==null) return ''; var av=par==='conde'? avalE(x[par]) : null; return '<span style="'+(outL(p.id,par,x[par])?'color:var(--bad);font-weight:600':'')+'" class="mono small">'+(par==='alcool'?'Alc ':par==='conde'?'Entrada ':par==='cond'?'C ':'pH ')+fmt(x[par],PAR[par].dec)+'</span>'+(av?' <span class="pill '+av.c+'">'+av.l+'</span>':'') }).filter(Boolean).join('<br>') }} })).concat([{l:'Por',v:function(f){return esc(f.op||'–')}}]),{click:1,empty:'Ainda sem medições. Registe a primeira folha.'});
     }
     return A.head({c:C,mod:MOD,title:'Controlo de águas',p:'Osmose e solução de molha de cada máquina: álcool, condutividade e pH, com evolução e estabilidade.',acts:'<button class="btn" id="aLim">Limites</button><button class="btn primary" id="aNew">+ Nova medição</button>'})+
       A.kpis([{v:last?fdate(last.data):'–',l:'Última medição',s:last?A.days(last.data)+' dias atrás':''},{v:n30,l:'Leituras (30 dias)'},{v:n30?fmt((n30-o30)/n30*100,0)+'%':'–',l:'Dentro dos limites (30 dias)',cls:n30&&o30/n30>0.1?'warn':''},{v:o30,l:'Fora do limite (30 dias)',cls:o30?'bad':''}])+

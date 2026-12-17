@@ -407,9 +407,9 @@ function cumprimento(js, turnos, byK, cap, nf){
 function cumprimentoMapa(mapa, X, hoje){
   if(!mapa) return ''; var L=mapa.linhas.map(function(r){ return r.data }).filter(Boolean).sort(); if(!L.length) return '';
   var todos=jobs(mapa, L[0], L[L.length-1], X.split, X.qtdCli), fin=X.fin||{}, feito={}, atrib={};
-  A.list('emb_planos').forEach(function(p){ if(p.mapa!==mapa.id || !p.turnos) return;
-    TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ atrib[k]=1 }) }) });
-    Object.keys(p.feito||{}).forEach(function(k){ var q=(p.feito[k]||{}).q||0; if(q>(feito[k]||0)) feito[k]=q }) });
+  A.list('emb_planos').forEach(function(p){ if(!p.turnos) return; var meu=p.mapa===mapa.id, ok=function(k){ return meu || (ehCli(k) && k.indexOf('~')>0) };
+    TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ if(ok(k)) atrib[k]=1 }) }) });
+    Object.keys(p.feito||{}).forEach(function(k){ if(!ok(k)) return; var q=(p.feito[k]||{}).q||0; if(q>(feito[k]||0)) feito[k]=q }) });
   var parte=function(j){ if(fin[j.k]) return 1; var q=j.r.qtd||0; return q? Math.min(1,(feito[j.k]||0)/q) : 0 };
   var nA=0, nL=0, nF=0, tot=0, dias={};
   todos.forEach(function(j){ var p=parte(j); tot+=p; if(p>=1) nF++; else if(atrib[j.k]) nA++; else nL++;
@@ -452,19 +452,25 @@ A.register('cargas',{
       var pid=A.idKey((mapa?mapa.id:'x')+'_'+dia), plano=A.get('emb_planos',pid)||{};
       var diasPlano=mapa? A.list('emb_planos').filter(function(q){ return q.mapa===mapa.id && q.tipo!=='extras' && q.data && q.turnos && TURNOS.some(function(x){ return (q.turnos[x[0]]||[]).length }) }).map(function(q){ return q.data }).sort() : [];
       /* partes de OF divididas e OF finalizadas: valem para todo o mapa (todos os dias de planeamento) */
-      var xid=A.idKey('x_'+(mapa?mapa.id:'x')), X=A.get('emb_planos',xid)||{}, FIN=X.fin||{};
+      var xid=A.idKey('x_'+(mapa?mapa.id:'x')), X=xDe(mapa), FIN=X.fin||{};
       var cap=plano.cap||capCfg(), turnos=turnosDe(plano), todos=jobs(mapa,data,ate,X.split,X.qtdCli);
       /* mapa novo sem plano para este dia: continua o plano anterior (sugestão Valério Pinto, 02/12/2026) */
       var herd=null; if(mapa && !A.get('emb_planos',pid)){
         /* mapa novo (ainda sem plano nenhum): continua o plano do mapa anterior. Outro dia do mesmo mapa: começa com as equipas do dia de plano
            mais próximo, mas sem OF (as OF desse dia ficam lá); só se grava quando se muda alguma coisa */
         if(!diasPlano.length){ herd=herdarPlano(mapa,dia,todos); if(herd){ plano=herd.plano; cap=plano.cap||capCfg(); turnos=turnosDe(plano); FIN=Object.assign({},herd.fin,FIN) } }
+        /* este dia já estava planeado no mapa anterior: continua esse plano (com as partes da Lactogal e da Grohe) */
+        else if((herd=herdarPlano(mapa,dia,todos,true))){ plano=herd.plano; cap=plano.cap||capCfg(); turnos=turnosDe(plano); FIN=Object.assign({},herd.fin,FIN) }
         else { var antD=diasPlano.filter(function(d){ return d<dia }).pop()||diasPlano[0], pa=A.get('emb_planos',A.idKey(mapa.id+'_'+antD))||{}, T0={};
           TURNOS.forEach(function(x){ T0[x[0]]=((pa.turnos||{})[x[0]]||[]).map(function(c){ return Object.assign({}, JSON.parse(JSON.stringify(c)), {id:uid(), jobs:[]}) }) });
           plano={data:dia, mapa:mapa.id, cap:pa.cap||capCfg(), turnos:T0, equipasDe:antD}; if(pa.gente) plano.gente=pa.gente; cap=plano.cap; turnos=turnosDe(plano) } }
       var usados={}; TURNOS.forEach(function(x){ turnos[x[0]].forEach(function(c){ (c.jobs||[]).forEach(function(k){ usados[k]=x[0] }) }) });
       /* entregas já postas noutro dia de planeamento não voltam a aparecer aqui */
-      var fora={}; A.list('emb_planos').forEach(function(p){ if(p.id===pid||!p.turnos||!mapa||p.mapa!==mapa.id) return; TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ fora[k]=p.data }) }) }) });
+      var fora={}, diasM={}; diasPlano.forEach(function(d){ diasM[d]=1 });
+      A.list('emb_planos').forEach(function(p){ if(p.id===pid||!p.turnos||!mapa) return; var meu=p.mapa===mapa.id;
+        /* partes da Lactogal/Grohe planeadas num mapa anterior, num dia que este mapa ainda não planeou: continuam lá, não voltam à lista */
+        if(!meu && (p.data===dia || diasM[p.data] || p.tipo==='extras')) return;
+        TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ if(meu || (ehCli(k) && k.indexOf('~')>0 && !/~resto$/.test(k))) fora[k]=p.data }) }) }) });
       var NF={}; A.list('emb_planos').forEach(function(p){ if(!mapa||p.mapa!==mapa.id) return; (p.naoFeitas||[]).forEach(function(n){ NF[n.k]=Object.assign({data:p.data},n) }) });
       var js=todos.filter(function(j){ j.fin=!!FIN[j.k]; return usados[j.k] || (!fora[j.k] && !j.fin) }), nFora=todos.length-js.length;
       var byK={}; js.forEach(function(j){ byK[j.k]=j; j.nf=NF[j.k]||null; var v=(plano.feito||{})[j.k]; j.feitoQ=v? v.q : 0 }); corOFs(js);
@@ -852,22 +858,42 @@ function dividirForm(j, q, intro, tudo, fim){
       $('dvOk').onclick=function(){ var v=val(); if(!(v>0&&v<tot)){ upd(); return } A.closeModal(); fim(v) };
     });
 }
+/* extras de um mapa (partes, finalizadas, quantidades à mão). Clientes por quantidade (Lactogal, Grohe): a chave cli_<cliente> é a mesma
+   em todos os mapas, por isso um mapa novo continua as partes já atribuídas, as finalizadas e as quantidades lançadas à mão do mapa
+   anterior, sem as apagar nem duplicar (sugestão Valério Pinto, 17/12/2026). Fica gravado no mapa novo à primeira alteração. */
+function ehCli(k){ return String(k).indexOf('cli_')===0 }
+function xDe(mapa, fundo){
+  var X=A.get('emb_planos', A.idKey('x_'+(mapa?mapa.id:'x')))||{}; if(!mapa || X.cliHerdado || (fundo||0)>3) return X;
+  var MS=mapas(), i=MS.map(function(m){ return m.id }).indexOf(mapa.id), ant=i>=0? MS[i+1] : null; if(!ant) return X;
+  var P=xDe(ant, (fundo||0)+1), o=Object.assign({}, X), n=0;
+  ['split','fin'].forEach(function(c){ var de=P[c]||{}, para=Object.assign({}, X[c]||{});
+    /* finalizadas: só as partes (cli_x~id); o cliente inteiro não, porque o mapa novo pode trazer mais quantidade */
+    Object.keys(de).forEach(function(k){ if(ehCli(k) && (c==='split' || k.indexOf('~')>0) && !(k in para)){ para[k]=de[k]; n++ } }); o[c]=para });
+  if(X.qtdCli===undefined && (P.qtdCli||[]).length){ o.qtdCli=P.qtdCli.slice(); n++ }
+  if(n){ o.cliHerdado=true; return o } return X }
 /* chave estável de uma entrega (OF + MM), igual entre mapas: tira o n.º da linha e a parte (~id) */
 function skDe(k){ return String(k).split('~')[0].replace(/_\d+$/,'') }
 /* plano para um mapa novo: copia o plano mais recente de outro mapa (do mesmo dia, se houver):
    equipas, pessoas, horas, cais e as OF que continuam no mapa novo, na mesma equipa e ordem; as finalizadas continuam finalizadas */
-function herdarPlano(mapa, data, todos){
+function herdarPlano(mapa, data, todos, soDia){
   var cheio=function(p){ return p.turnos && TURNOS.some(function(x){ return (p.turnos[x[0]]||[]).length }) };
-  var outros=A.list('emb_planos').filter(function(p){ return p.mapa && p.mapa!==mapa.id && p.tipo!=='extras' && cheio(p) });
+  var outros=A.list('emb_planos').filter(function(p){ return p.mapa && p.mapa!==mapa.id && p.tipo!=='extras' && cheio(p) && (!soDia || p.data===data) });
   if(!outros.length) return null;
   outros.sort(function(a,b){ var da=a.data===data?1:0, db=b.data===data?1:0; return db-da || String(b.alteradoEm||'').localeCompare(String(a.alteradoEm||'')) });
-  var ant=outros[0], porSk={}, usados={}, n=0, T={};
-  todos.forEach(function(j){ if(!j.base){ var s=skDe(j.k); (porSk[s]=porSk[s]||[]).push(j.k) } });
+  var ant=outros[0], porSk={}, usados={}, n=0, T={}, mapaK={}, existe={};
+  todos.forEach(function(j){ existe[j.k]=1; if(!j.base){ var s=skDe(j.k); (porSk[s]=porSk[s]||[]).push(j.k) } });
+  /* partes de clientes por quantidade já postas noutro dia do mapa novo não se repetem */
+  A.list('emb_planos').forEach(function(p){ if(p.mapa!==mapa.id || !p.turnos) return; TURNOS.forEach(function(x){ (p.turnos[x[0]]||[]).forEach(function(c){ (c.jobs||[]).forEach(function(k){ if(ehCli(k)) usados[k]=1 }) }) }) });
   TURNOS.forEach(function(x){ T[x[0]]=(ant.turnos[x[0]]||[]).map(function(c){ var o=JSON.parse(JSON.stringify(c)); o.id=uid();
-    o.jobs=(c.jobs||[]).map(function(k){ var nk=(porSk[skDe(k)]||[]).filter(function(y){ return !usados[y] })[0]; if(nk){ usados[nk]=1; n++ } return nk }).filter(Boolean); return o }) });
+    o.jobs=(c.jobs||[]).map(function(k){
+      /* cliente por quantidade: a parte mantém-se tal e qual, com a sua quantidade, na mesma equipa e turno */
+      if(ehCli(k)){ if(usados[k] || !existe[k]) return null; usados[k]=1; mapaK[k]=k; n++; return k }
+      var nk=(porSk[skDe(k)]||[]).filter(function(y){ return !usados[y] })[0]; if(nk){ usados[nk]=1; mapaK[k]=nk; n++ } return nk }).filter(Boolean); return o }) });
   var Xa=A.get('emb_planos', A.idKey('x_'+ant.mapa))||{}, fin={};
   Object.keys(Xa.fin||{}).forEach(function(k){ if(k.indexOf('~')>=0) return; (porSk[skDe(k)]||[]).forEach(function(nk){ fin[nk]=Xa.fin[k] }) });
   var p={data:data, mapa:mapa.id, cap:ant.cap||capCfg(), turnos:T, herdadoDe:ant.id}; if(ant.gente) p.gente=ant.gente;
+  /* quantidades já verificadas passam com a OF ou a parte */
+  var fe={}; Object.keys(ant.feito||{}).forEach(function(k){ if(mapaK[k]) fe[mapaK[k]]=ant.feito[k] }); if(Object.keys(fe).length) p.feito=fe;
   return {plano:p, fin:fin, n:n, de:ant};
 }
 /* ---------- planeamento por cliente ---------- */
@@ -910,7 +936,7 @@ function dataLonga(d){ var s=new Date(d+"T12:00:00").toLocaleDateString("pt-PT",
    pela ordem do plano, com hora prevista, quantidades, specs e caixa para marcar. Cores dos tokens do FLOW. */
 function imprimirPlano(E, planos, ts, comSpecs, resp){
   resp=resp||{nome:'', em:A.nowIso()}; var logo=new URL('assets/logo.png', location.href).href, quando=new Date(resp.em).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
-  var L=E.mapa.linhas.map(function(r){ return r.data }).sort(), X=A.get('emb_planos',E.xid)||{}, todos=jobs(E.mapa, L[0], L[L.length-1], X.split, X.qtdCli), byK={};
+  var L=E.mapa.linhas.map(function(r){ return r.data }).sort(), X=xDe(E.mapa), todos=jobs(E.mapa, L[0], L[L.length-1], X.split, X.qtdCli), byK={};
   corOFs(todos); todos.forEach(function(j){ byK[j.k]=j });
   var hora=function(ini, min){ var t=(ini*60+min)%1440; return ('0'+Math.floor(t/60)).slice(-2)+':'+('0'+Math.round(t%60)).slice(-2) };
   var INI={t1:6, t2:14, t3:22}, COR_T={t1:'var(--s1)', t2:'var(--s3)', t3:'var(--s5)'}, folhas=[];
@@ -977,12 +1003,12 @@ var TN_COR={t1:'var(--s1)', t2:'var(--s3)', t3:'var(--s5)'};
 function dadosIndicadores(de, ate){
   var MP={}; mapas().forEach(function(m){ MP[m.id]=m }); var cache={}, R=[];
   A.list('emb_planos').filter(function(p){ return p.turnos && p.mapa && p.data>=de && p.data<=ate && MP[p.mapa] }).forEach(function(p){
-    var c0=cache[p.mapa]; if(!c0){ var m=MP[p.mapa], ds=m.linhas.map(function(r){ return r.data }).sort(), X=A.get('emb_planos',A.idKey('x_'+m.id))||{}, byK={};
+    var c0=cache[p.mapa]; if(!c0){ var m=MP[p.mapa], ds=m.linhas.map(function(r){ return r.data }).sort(), X=xDe(m), byK={};
       jobs(m, ds[0], ds[ds.length-1], X.split, X.qtdCli).forEach(function(j){ byK[j.k]=j }); c0=cache[p.mapa]={byK:byK, fin:X.fin||{}} }
     var cap=p.cap||capCfg();
     TURNOS.forEach(function(t){ (p.turnos[t[0]]||[]).forEach(function(c, ci){ var dispH=c.cais? 0 : capC(c,cap)/60*c.n, plan=0, feito=0, nP=0, nF=0, uds=0, pal=0;
       (c.jobs||[]).forEach(function(k){ var j=c0.byK[k]; if(!j || !j.ps || !j.r.qtd) return; plan+=j.r.qtd/j.ps; nP++;
-        var v=(p.feito||{})[k], q=v? Math.min(v.q, j.r.qtd) : (c0.fin[k]? j.r.qtd : 0); if(!q) return;
+        var v=(p.feito||{})[k], q=v? v.q : (c0.fin[k]? j.r.qtd : 0); if(!q) return;
         feito+=q/j.ps; uds+=q; pal+=j.pal? j.pal*q/j.r.qtd : 0; if(q>=j.r.qtd) nF++ });
       R.push({dia:p.data, turno:t[0], equipa:c.cais? 'Cais'+(c.pessoa?' · '+c.pessoa:'') : 'Equipa '+((p.turnos[t[0]]||[]).filter(function(x){ return !x.cais }).indexOf(c)+1)+' · '+c.n+' p.', cais:!!c.cais, pessoas:c.n, disp:dispH, plan:plan, feito:feito, nP:nP, nF:nF, uds:uds, pal:pal}) }) }) });
   return R;
@@ -1028,7 +1054,7 @@ function verificarForm(E, j, gravar, tudo){
   TURNOS.forEach(function(x){ (E.turnos[x[0]]||[]).forEach(function(c){ if((c.jobs||[]).indexOf(j.k)>=0) cr=c }) });
   A.showModal('<h2>Verificar '+esc(ofDe(j))+'</h2><p class="muted" style="margin:0">'+esc([j.r.cliente,'MM '+j.r.mm].filter(Boolean).join(' · '))+'. Quanto já está feito? Os indicadores contam esta quantidade. Se for a quantidade toda, a OF fica concluída e sai da pilha.</p>'+
     '<div class="tiles" style="margin-top:10px">'+[0.25,0.5,0.75,1].map(function(f){ var q=Math.round(tot*f); return '<button class="tile" type="button" data-vq="'+q+'" style="min-height:56px"><b style="font-size:18px">'+(f===1?'Tudo':Math.round(f*100)+'%')+'</b><span class="small">'+fmt(q,0)+'</span></button>' }).join('')+'</div>'+
-    '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px">Quantidade feita <input id="vqQ" inputmode="numeric" value="'+(tudo? tot : (atual||''))+'" placeholder="0" style="width:120px;font-size:16px"> de '+fmt(tot,0)+' uds</label>'+
+    '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px">Quantidade feita <input id="vqQ" inputmode="numeric" value="'+(tudo? tot : (atual||''))+'" placeholder="0" style="width:120px;font-size:16px"> uds · prevista '+fmt(tot,0)+' (pode ser mais)</label>'+
     (atual?'<p class="small muted" style="margin:4px 0 0">Verificado antes: '+fmt(atual,0)+'.</p>':'')+
     /* tempo real que demorou (sugestão Mónica Asensi, 15/12/2026): a verificação faz-se muitas vezes só no fim do turno,
        por isso a hora a que se verifica não diz nada; o tempo escrito aqui é que entra na velocidade do cortante */
@@ -1048,7 +1074,8 @@ function verificarForm(E, j, gravar, tudo){
         A.add('emb_cortreg',{cortante:String(j.cort), of:j.r.of||'', data:E.data||A.today(), qtd:dq, pessoas:n, horas:dh, obs:'Verificação no plano', porNome:S.names[S.uid]||''}).catch(function(){});
       E.plano.feito=f; A.closeModal(); gravar(f) };
     $('vqX').onclick=A.closeModal; if($('vqZ')) $('vqZ').onclick=function(){ fim(0) };
-    $('vqOk').onclick=function(){ var q=Math.round(A.num(inp.value)); if(!(q>=0) || (tot && q>tot)){ $('vqE').textContent='Entre 0 e '+fmt(tot,0)+'.'; return }
+    $('vqOk').onclick=function(){ var q=Math.round(A.num(inp.value)); if(!(q>=0)){ $('vqE').textContent='Quantidade inválida.'; return }
+      /* a prevista é referência, não limite: regista-se o que foi mesmo feito, mesmo acima (Valério, 17/12/2026: 15 120 de 15 000) */
       var tt=$('vqT').value.trim(), h=tt? horasDe(tt) : null, n=Math.round(A.num($('vqP').value));
       if(q>atual && !tt){ $('vqE').textContent='Indique o tempo que demorou (ex.: 2:30).'; $('vqT').focus(); return }
       if(ant.h && h && h<ant.h-0.001){ $('vqE').textContent='O tempo é o total desde o início: não pode ser menor do que o já indicado ('+hmTxt(ant.h)+').'; return }

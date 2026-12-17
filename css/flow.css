@@ -906,7 +906,7 @@ p .es-p{display:inline-flex}
 .es-in::placeholder{color:transparent}
 /* "+ nome ou ?" só aparece ao passar o rato ou ao tocar na célula (sugestão Valério Pinto, 15/12/2026) */
 /* sem efeito ao passar o rato (piscava ao mexer o rato na grelha); o lugar para escrever só aparece com a célula escolhida */
-.es-in:focus::placeholder{color:var(--faint)}
+/* sem «+ nome ou ?» em nenhuma célula, nem ao escolher: a legenda já o explica (Valério, 17/12/2026) */
 .es-t td[data-k]{cursor:text}
 .es-t td.sel{box-shadow:inset 0 0 0 2px var(--c-gp)}
 .es-t td.drop{background:var(--surface-2);box-shadow:inset 0 0 0 2px var(--c-gp)}

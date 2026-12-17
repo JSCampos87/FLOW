@@ -164,6 +164,9 @@ var modalDown=null; $('modal').addEventListener('mousedown',function(e){ modalDo
 function foraModal(){ if(modalSujo){ toast('Tem texto escrito: use Cancelar para sair sem guardar.'); var b=$('box'); b.classList.remove('abana'); void b.offsetWidth; b.classList.add('abana'); return } closeModal() }
 $('modal').addEventListener('click',function(e){ var d=modalDown; modalDown=null; if(e.target===this && d===this) foraModal() });
 document.addEventListener('keydown',function(e){ if(e.key==='Escape' && !$('modal').hidden) foraModal() });
+/* datas escritas à mão: enquanto se escreve o ano, o browser dá 0002, 0020, 0202… e o ecrã voltava a desenhar-se a meio,
+   ficando «00xx» (Mónica, 17/12/2026). Até o ano ter 4 dígitos a sério (≥ 1900), o evento não chega ao módulo. */
+['change','input'].forEach(function(ev){ document.addEventListener(ev, function(e){ var t=e.target; if(t && t.type==='date' && t.value && +t.value.slice(0,4)<1900) e.stopImmediatePropagation() }, true) });
 /* mensagem de uma escrita recusada, com o motivo (para se perceber o que falhou) */
 function erroDb(e, base){ console.error('FLOW: escrita falhou', e);
   if(e && e.code==='permission-denied') return base+' O servidor recusou: a sua conta não tem permissão para isto. Saia e volte a entrar; se continuar, avise o responsável do FLOW.';

@@ -81,8 +81,12 @@ function opBadge(inp){ if(!inp || !inp.getAttribute || !inp.getAttribute('list')
   if(!b){ b=inp._opB=document.createElement('small'); b.className='op-num'; inp.insertAdjacentElement('afterend', b) }
   var t='N.º mecanográfico '+ns.map(function(n){ return n||'–' }).join(' · ');
   if(b.hidden) b.hidden=false; if(b.textContent!==t) b.textContent=t }   /* só muda o que mudou: o observador não entra em ciclo */
+/* listas de escolha (select) com colaboradores: a opção mostra "Nome – n.º", e fica assim depois de escolhida (Valério, 17/12/2026).
+   O valor gravado não muda (continua o nome). */
+function opSelect(sel){ if(sel._opN===sel.options.length) return; sel._opN=sel.options.length;
+  for(var i=0;i<sel.options.length;i++){ var o=sel.options[i]; if(!o.value || o.text!==o.value) continue; var n=opNumDe(o.value); if(n) o.text=o.value+' – '+n } }
 function opVarrer(root){ if(!root || !root.querySelectorAll || !A.list('operadores').length) return;
-  root.querySelectorAll('datalist').forEach(opDatalist); root.querySelectorAll('input[list]').forEach(opBadge) }
+  root.querySelectorAll('datalist').forEach(opDatalist); root.querySelectorAll('input[list]').forEach(opBadge); root.querySelectorAll('select').forEach(opSelect) }
 if(!window._opNumOn){ window._opNumOn=1;
   ['input','change'].forEach(function(ev){ document.addEventListener(ev, function(e){ if(e.target && e.target.matches && e.target.matches('input[list]')) opBadge(e.target) }, true) });
   document.addEventListener('focusin', function(e){ var t=e.target; if(t && t.matches && t.matches('input[list]')){ var dl=document.getElementById(t.getAttribute('list')); if(dl) opDatalist(dl) } }, true);

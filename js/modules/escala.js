@@ -95,7 +95,7 @@ function grelha(d, ed, sexta){ var T=turnos(d);
       '<th class="es-l">'+esc(l)+'</th>'+T.map(function(t){ var k=l+'|'+t.k, P=celula(d, k);
         return '<td data-k="'+esc(k)+'"'+(ed && E.sel===k? ' class="sel"' : '')+'>'+P.map(function(p, i){ return '<span class="es-p'+(p.f?' f':p.v?' v':'')+'"'+(ed? (p.f? ' data-falta title="Pessoa em falta: escreva o nome por baixo para preencher"' : ' data-v="'+i+'" draggable="true" title="Clique: pôr / tirar a verde · arraste para outra célula"') : '')+'>'+esc(p.n)+
           (ed?'<button type="button" data-x="'+i+'" aria-label="Tirar">×</button>':'')+'</span>' }).join('')+
-          (ed?'<input class="es-in" autocomplete="off" placeholder="+ nome ou ?" aria-label="Acrescentar pessoa em '+esc(l)+' '+t.h+'">':'')+'</td>' }).join('')+'</tr>' }).join('') }).join('');
+          (ed?'<input class="es-in" autocomplete="off" aria-label="Acrescentar pessoa em '+esc(l)+' '+t.h+'">':'')+'</td>' }).join('')+'</tr>' }).join('') }).join('');
   var obs='<tr><th class="es-l">Observações</th>'+T.map(function(t){ var v=((d&&d.obs)||{})[t.k]||'';
     return '<td>'+(ed? '<textarea class="es-obs" data-o="'+t.k+'" rows="2">'+esc(v)+'</textarea>' : esc(v))+'</td>' }).join('')+'</tr>';
   return '<div class="tw"><table class="es-t"><thead>'+cab1+cab2+'</thead><tbody>'+corpo+obs+'</tbody></table></div>' }

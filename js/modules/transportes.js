@@ -28,7 +28,7 @@ var LOCAIS_DEF=[
 var PAL={EUR:{n:'EUR 120×80', l:120, w:80}, IND:{n:'Industrial 120×100', l:120, w:100}, MEIA:{n:'Meia palete 80×60', l:80, w:60}};
 function cfg(){ var c=A.cfg('logFrota')||{}, loc={}; (c.locais||[]).forEach(function(l){ loc[l.id]=l });
   return {tipos:c.tipos&&c.tipos.length? c.tipos : TIPOS_DEF, locais:LOCAIS_DEF.map(function(l){ return Object.assign({}, l, loc[l.id]||{}) }),
-    saida:c.saida||'07:00', vel:+c.vel||62, fator:+c.fator||1.25, cargaMin:+c.cargaMin||30, descargaMin:+c.descargaMin||40, maxH:+c.maxH||12, maxParagens:+c.maxParagens||8,
+    saida:c.saida||'07:00', vel:+c.vel||62, velEN:+c.velEN||50, velAE:+c.velAE||80, kmEN:+c.kmEN||25, fator:+c.fator||1.25, cargaMin:+c.cargaMin||30, descargaMin:+c.descargaMin||40, maxH:+c.maxH||12, maxParagens:+c.maxParagens||8,
     empilhar:+c.empilhar||2, niveisRestos:+c.niveisRestos||3, grupagem:c.grupagem!==false, pesoPal:+c.pesoPal||350, alturaPal:+c.alturaPal||1200, origem:c.origem||'PTG',
     co2l:+c.co2l||2.68, pesos:c.pesos||{}} }
 function tipo(id){ var T=cfg().tipos; return T.filter(function(t){ return t.id===id })[0]||T[0] }
@@ -48,6 +48,10 @@ function dsem(d){ return new Date(d+'T12:00:00').getDay() }
 function hm(min){ if(min==null||isNaN(min)) return '–'; min=Math.round(min); var d=Math.floor(min/1440); min-=d*1440; return ('0'+Math.floor(min/60)).slice(-2)+':'+('0'+min%60).slice(-2)+(d?' (+'+d+'d)':'') }
 function minDe(t){ var m=/^(\d{1,2})[:h]?(\d{2})?$/.exec(String(t||'').trim()); return m? +m[1]*60+(+m[2]||0) : null }
 function hav(a,b){ var R=6371, r=Math.PI/180, dl=(b.lat-a.lat)*r, dn=(b.lon-a.lon)*r, h=Math.pow(Math.sin(dl/2),2)+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.pow(Math.sin(dn/2),2); return 2*R*Math.asin(Math.sqrt(h)) }
+/* duração em horas e minutos («16 h 11») */
+function dur(min){ if(min==null||isNaN(min)) return '–'; min=Math.round(min); return Math.floor(min/60)+' h '+('0'+min%60).slice(-2) }
+/* tempo de condução de um troço: os primeiros km em estrada nacional/cidade, o resto em autoestrada (camião) */
+function tConduz(k, CF){ CF=CF||cfg(); var en=Math.min(k, CF.kmEN); return en/CF.velEN*60 + (k-en)/CF.velAE*60 }
 function km(a,b){ return a&&b&&a.lat!=null&&b.lat!=null? hav(a,b)*cfg().fator : 0 }
 function corSer(i){ return 'var(--s'+(i%8+1)+')' }
 function corHex(i){ var v=getComputedStyle(document.documentElement).getPropertyValue('--s'+(i%8+1)).trim(); return v||'#2a78d6' }
@@ -211,10 +215,10 @@ function janelaDe(s, d){ var p=s.ponto||{}; return janelas(p.janelas||'') }
 function simular(v, ctx){ var CF=ctx.CF, T=tipo(v.tipo), ord=ordemParagens(v, ctx), orgs=origensDe(v, ctx), apr=aprendido();
   var t=minDe(v.saida||CF.saida), kmT=0, viol=[], pos=null, cargas=[], ent=[], w=dsem(ctx.d), cond=0, pausas=0;
   /* conduz k km: soma o tempo e, a cada 4h30 de condução, uma pausa de 45 min (regras do tacógrafo) */
-  var conduz=function(k){ var m=k/CF.vel*60, antes=Math.floor(cond/270); cond+=m; t+=m; var p=Math.floor(cond/270)-antes; if(p>0){ pausas+=p; t+=45*p } };
+  var conduz=function(k){ var m=tConduz(k, CF), antes=Math.floor(cond/270); cond+=m; t+=m; var p=Math.floor(cond/270)-antes; if(p>0){ pausas+=p; t+=45*p } return m };
   orgs.forEach(function(o){ var Lc=local(o); if(pos && Lc) { var k=km(pos,Lc); kmT+=k; conduz(k) } cargas.push({local:o, cheg:t}); t+=CF.cargaMin; pos=Lc||pos });
   ord.forEach(function(k, i){ var s=ctx.st[k]; if(!s) return; var p=s.ponto||{};
-    var dk=p.lat!=null&&pos? km(pos,p) : 0; if(p.lat==null) viol.push({k:k, t:'Sem localização: '+s.cli, dura:false}); kmT+=dk; conduz(dk); var cheg=t;
+    var dk=p.lat!=null&&pos? km(pos,p) : 0; if(p.lat==null) viol.push({k:k, t:'Sem localização: '+s.cli, dura:false}); kmT+=dk; var cd=conduz(dk); var cheg=t;
     var J=janelaDe(s, ctx.d), jd=J? J[w] : null, esp=0, tarde=false, jtxt='';
     if(J && !jd){ viol.push({k:k, t:s.cli+': fechado neste dia', dura:!!p.janelaDura}); tarde=true }
     else if(jd){ var mod=cheg%1440, ok=jd.filter(function(h){ return mod<=h[1] })[0]; jtxt=jd.map(function(h){ return hm(h[0])+'–'+hm(h[1]) }).join(' ');
@@ -223,16 +227,16 @@ function simular(v, ctx){ var CF=ctx.CF, T=tipo(v.tipo), ord=ordemParagens(v, ct
     var a=apr[k], desc=a? a.min : (+p.descargaMin||CF.descargaMin); t+=desc;
     if(p.veiculos && p.veiculos.length && p.veiculos.indexOf(T.id)<0) viol.push({k:k, t:s.cli+': não aceita '+T.nome, dura:true});
     var r=s.regra||{}; if(r.veiculos && r.veiculos.length && r.veiculos.indexOf(T.id)<0) viol.push({k:k, t:s.cli+': não aceita '+T.nome, dura:true});
-    ent.push({k:k, s:s, i:i, cheg:cheg, esp:esp, desc:desc, saida:t, km:dk, tarde:tarde, jtxt:jtxt, aprendido:!!a, marcacao:!!r.marcacao});
+    ent.push({k:k, s:s, i:i, cond:cd, cheg:cheg, esp:esp, desc:desc, saida:t, km:dk, tarde:tarde, jtxt:jtxt, aprendido:!!a, marcacao:!!r.marcacao});
     if(p.lat!=null) pos=p });
   var fim=t, base=local(orgs[0])||local(CF.origem), volta=null;
   /* regresso ao armazém de onde saiu: conta para a jornada do motorista */
-  if(pos && base && ent.length){ var kb=km(pos, base); kmT+=kb; conduz(kb); volta={local:base.id, km:kb, cheg:t} }
+  if(pos && base && ent.length){ var kb=km(pos, base); kmT+=kb; var cb=conduz(kb); volta={local:base.id, km:kb, cond:cb, cheg:t} }
   var g=planCarga(v, ctx, ord), min=t-minDe(v.saida||CF.saida);
   if(g.fora.length) viol.push({t:g.fora.length+' pilha'+(g.fora.length>1?'s':'')+' não cabe'+(g.fora.length>1?'m':'')+' no '+T.nome, dura:true});
   if(g.col.length) viol.push({t:g.col.length+' sobreposição'+(g.col.length>1?'ões':'')+' na arrumação manual', dura:true});
   if(g.kg>T.kg) viol.push({t:'Peso '+fmt(g.kg,0)+' kg acima do máximo ('+fmt(T.kg,0)+' kg)', dura:true});
-  if(min/60>CF.maxH) viol.push({t:'Jornada de '+hm(min)+' com o regresso (máximo '+CF.maxH+' h)', dura:true});
+  if(min/60>CF.maxH) viol.push({t:'Jornada de '+dur(min)+' com o regresso (máximo '+CF.maxH+' h)', dura:true});
   if(ent.length>CF.maxParagens) viol.push({t:ent.length+' entregas (máximo '+CF.maxParagens+')', dura:false});
   var custo=(+T.custoFixo||0)+kmT*(+T.custoKm||0), co2=kmT*(+T.consumo||30)/100*CF.co2l;
   return {T:T, ord:ord, orgs:orgs, cargas:cargas, ent:ent, km:kmT, min:min, fim:fim, volta:volta, pausas:pausas, cond:cond, viol:viol, carga:{pal:g.pal, kg:g.kg, area:g.area, vol:g.vol, cg:g.cg, fora:g.fora.length}, plan:g, custo:custo, co2:co2} }
@@ -251,7 +255,10 @@ function sugerir(ctx, livres){ var CF=ctx.CF, T=CF.tipos.slice().sort(function(a
     var grupos=[]; s.linhas.slice().sort(function(a,b){ return (b.pal||1)-(a.pal||1) }).forEach(function(l){ var x={key:s.key, cli:s.cli, ponto:s.ponto, regra:s.regra, linhas:[l]}, a=areaDe(x), k=kgDe(x);
       var g=grupos.filter(function(g){ return g.a+a<=cap && g.kg+k<=capKg })[0]; if(g){ g.s.linhas.push(l); g.a+=a; g.kg+=k } else grupos.push({s:x, a:a, kg:k}) });
     grupos.forEach(function(g){ partes.push(g.s) }) });
-  st=partes;
+  /* longo curso: um local que nem sozinho se entrega e regressa dentro da jornada máxima (ex.: Marrocos, Valência)
+     não entra na grupagem: fica num camião completo, marcado para transportadora */
+  var longo={}; partes.forEach(function(s){ if(longo[s.key]!=null) return; var v={tipo:T[0].id, linhas:s.linhas.map(function(l){ return l.id }), ordem:[s.key]}; longo[s.key]=simular(v, ctx).min/60>CF.maxH });
+  st=partes.filter(function(s){ return !longo[s.key] });
   var rotas=st.map(function(s){ return {s:[s], a:areaDe(s), kg:kgDe(s)} });
   var viavel=function(ss, a, kg){ var tt=tiposOk(ss); if(!tt.length) return false; var t=tt[0];
     if(a>t.L*t.W*0.93 || kg>t.kg || ss.length>CF.maxParagens) return false;
@@ -269,10 +276,12 @@ function sugerir(ctx, livres){ var CF=ctx.CF, T=CF.tipos.slice().sort(function(a
     if(!cand) return; var a2=ra.a+rb.a, k2=ra.kg+rb.kg;
     if(viavel(cand,a2,k2) || viavel(cand.slice().reverse(),a2,k2)){ if(!viavel(cand,a2,k2)) cand=cand.reverse(); rotas.splice(rotas.indexOf(rb),1); ra.s=cand; ra.a=a2; ra.kg=k2 } });
   /* cada rota: melhor ordem (2-opt pelos km, sem piorar as janelas) e o camião mais pequeno onde a carga cabe */
-  return {semLoc:semLoc, viagens:rotas.map(function(r){ var ord=melhorOrdem(r.s, ctx), tt=tiposOk(r.s).slice().reverse(), v=null;
+  var rotasL=partes.filter(function(s){ return longo[s.key] }).map(function(s){ return {s:[s], a:areaDe(s), kg:kgDe(s), longo:true} });
+  return {semLoc:semLoc, viagens:rotas.concat(rotasL).map(function(r){ var ord=melhorOrdem(r.s, ctx), tt=tiposOk(r.s).slice().reverse(), v=null;
     for(var i=0;i<tt.length;i++){ v={id:uid(), tipo:tt[i].id, linhas:[].concat.apply([], r.s.map(function(s){ return s.linhas.map(function(l){ return l.id }) })), ordem:ord.map(function(s){ return s.key })};
       var g=simular(v, ctx); if(!g.carga.fora && g.carga.kg<=tt[i].kg) break }
     /* chega tarde a alguma janela: sai mais cedo (até às 03:00) */
+    if(v && r.longo){ v.longo=true; return v }
     if(v){ var r2=simular(v, ctx), at=0; r2.ent.forEach(function(e){ if(!e.tarde||!e.jtxt) return; var J=janelaDe(e.s, ctx.d)[dsem(ctx.d)]||[], f=Math.max.apply(null, J.map(function(h){ return h[1] })); at=Math.max(at, e.cheg%1440-f+15) });
       if(at>0){ var s0=minDe(v.saida||CF.saida), s1=Math.max(180, s0-at); v.saida=hm(s1); if(simular(v, ctx).ent.some(function(e){ return e.tarde })) delete v.saida } }
     return v }).filter(Boolean)} }
@@ -286,6 +295,6 @@ function melhorOrdem(ss, ctx){ if(ss.length<3) return ss; var CF=ctx.CF, o=local
   return seq }
 
 window.Transportes={cfg:cfg, sap:sap, janelas:janelas, janelasTxt:janelasTxt, contexto:contexto, simular:simular, planCarga:planCarga, sugerir:sugerir, docDia:docDia, gravarDia:gravarDia, mudar:mudar,
-  pontos:pontos, regra:regra, ckDe:ckDe, local:local, tipo:tipo, PAL:PAL, TIPOS_DEF:TIPOS_DEF, LOCAIS_DEF:LOCAIS_DEF, hm:hm, minDe:minDe, km:km, corSer:corSer, corHex:corHex, uid:uid, dia:dia,
+  pontos:pontos, regra:regra, ckDe:ckDe, local:local, tipo:tipo, PAL:PAL, TIPOS_DEF:TIPOS_DEF, LOCAIS_DEF:LOCAIS_DEF, hm:hm, dur:dur, tConduz:tConduz, minDe:minDe, km:km, corSer:corSer, corHex:corHex, uid:uid, dia:dia,
   podeEd:podeEd, transporteSap:transporteSap, aprendido:aprendido, parecido:parecido, nrm:nrm, recs:recs, paragemDe:paragemDe, aviso:aviso, ordemParagens:ordemParagens, addDias:addDias, amanha:amanha};
 })();

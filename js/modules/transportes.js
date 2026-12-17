@@ -69,15 +69,21 @@ function sap(){ var L=A.list('log_sap'); if(_sap.k===L) return _sap.v;
     var nPal=pal>0? Math.round(pal) : (unP? Math.ceil(q/unP) : 1), frac=unP? (q/unP)%1 : 0;
     var kgP=+CF.pesos[mm]||CF.pesoPal, id0=A.idKey(enc+'_'+it+'_'+d);
     var base={d:d, enc:enc, it:it, mm:mm, ped:g(P,r,'BSTNK'), desc:g(P,r,'MAKTX'), cli:g(P,r,'NAME1'), rem:g(P,r,'VBELN_P').replace(/^0+/,''),
-      lote:g(P,r,'CHARG'), tipoDoc:g(P,r,'AUART'), unP:unP, l:dim.l, w:dim.w, h:Math.round(alt/10), kg:kgP, palSap:pal>0, spec:!!(s.unPalete||s.alturaPalete)};
+      lote:g(P,r,'CHARG'), tipoDoc:g(P,r,'AUART'), ncli:String(s.nCliente||'').trim().replace(/^0+/,''), unP:unP, l:dim.l, w:dim.w, h:Math.round(alt/10), kg:kgP, palSap:pal>0, spec:!!(s.unPalete||s.alturaPalete)};
     /* linha com mais de 30 paletes: partes fixas de até 30 (cada parte pode ir num camião diferente) */
     var np=Math.ceil(nPal/30);
     if(np<=1) linhas.push(Object.assign({id:id0, q:q, pal:nPal, resto:frac>0.02 && frac<0.98? frac : 0}, base));
     else for(var pi=0;pi<np;pi++){ var pp=Math.floor(nPal/np)+(pi<nPal%np?1:0), ult=pi===np-1;
       linhas.push(Object.assign({id:id0+'~'+(pi+1), parte:(pi+1)+'/'+np, q:Math.round(q*pp/nPal), pal:pp, resto:ult && frac>0.02 && frac<0.98? frac : 0}, base)) } });
   var rem=R.rows.map(function(r){ return {kunnr:g(R,r,'KUNNR').replace(/^0+/,''), nome:g(R,r,'NAME1'), tr:g(R,r,'BOLNR')} });
+  /* moradas da XD03 (logistica_sap.ps1 › ler_moradas.vbs): recebedores da mercadoria e de que clientes são */
+  var M=tabelaSap('mor'), mor={}, porCli={}, ncliDe={};
+  M.rows.forEach(function(r){ var code=g(M,r,'code').replace(/^0+/,''); if(!code) return; var o={code:code, name:g(M,r,'nome'), rua:g(M,r,'rua'), cp:g(M,r,'cp'), cidade:g(M,r,'cidade'), pais:g(M,r,'pais'), sap:true};
+    o.morada=[o.rua, [o.cp, o.cidade].filter(Boolean).join(' '), o.pais].filter(Boolean).join(', '); o.clientes=g(M,r,'clientes').split(',').map(function(x){ return x.trim().replace(/^0+/,'') }).filter(Boolean); mor[code]=o;
+    o.clientes.forEach(function(c){ (porCli[c]=porCli[c]||[]).push(code) }) });
+  linhas.forEach(function(l){ if(l.ncli && !ncliDe[l.cli]) ncliDe[l.cli]=l.ncli });
   var lt=A.list('log_sap').filter(function(d){ return d.id==='_leitor' })[0]||{};
-  _sap={k:L, v:{linhas:linhas, rem:rem, leitor:lt}}; return _sap.v }
+  _sap={k:L, v:{linhas:linhas, rem:rem, leitor:lt, mor:mor, porCli:porCli, ncliDe:ncliDe}}; return _sap.v }
 /* tipo de palete da spec ("1200x800", "EUR", "120 x 100"…) */
 function dimPal(t){ var s=String(t||''), m=/(\d{2,4})\s*[x×*]\s*(\d{2,4})/.exec(s);
   if(m){ var a=+m[1], b=+m[2]; if(a>300) a=a/10; if(b>300) b=b/10; return {l:Math.max(a,b), w:Math.min(a,b)} }
@@ -86,17 +92,29 @@ function dimPal(t){ var s=String(t||''), m=/(\d{2,4})\s*[x×*]\s*(\d{2,4})/.exec
 /* ---------- clientes, regras e locais de entrega ---------- */
 function ckDe(cli){ var c=A.canon? A.canon('cliente', cli) : cli; return A.idKey(nrm(c)||'x') }
 function regra(cli){ return A.get('log_regras', ckDe(cli)) || null }
-function recs(){ return window.Entregas&&Entregas.recs? Entregas.recs() : {} }
+/* recebedores: moradas da SAP (XD03) + base do Mapa de entregas (log_rec) + localizações e alterações guardadas (log_recx) */
+var _rc={k:null, v:null};
+function recs(){ var sp=sap(), E=window.Entregas&&Entregas.recs? Entregas.recs() : {};
+  if(_rc.v && _rc.k===sp && _rc.e===E) return _rc.v; var o={};
+  Object.keys(sp.mor).forEach(function(k){ o[k]=Object.assign({}, sp.mor[k]) });
+  Object.keys(E).forEach(function(k){ var x=E[k], b=o[k]||{}; o[k]=Object.assign({}, b, x, {clientes:b.clientes||x.clientes||[], name:x.name||b.name}) });
+  _rc={k:sp, e:E, v:o}; _auto={}; return o }
 var _auto={};
-/* sem regra: procura o recebedor pelo nome na ZSD_REMESSAS (recebedor da mercadoria) e depois na base de recebedores */
-function pontoAuto(cli){ if(cli in _auto) return _auto[cli];
-  var R=recs(), rr=null, rm=sap().rem.filter(function(x){ return parecido(cli, x.nome)>=0.75 })[0];
-  if(rm && R[rm.kunnr]) rr=R[rm.kunnr];
-  if(!rr){ var c=Object.keys(R).map(function(k){ return R[k] }).filter(function(r){ return parecido(cli, r.name)>=0.75 }); if(c.length===1) rr=c[0] }
-  return _auto[cli]= rr? {id:'auto', nome:rr.name, rec:rr.code, morada:rr.morada||'', lat:rr.lat, lon:rr.lon, aprox:!!rr.aprox, auto:true} : null }
+function pontoDe(rr, i){ return {id:'r'+rr.code, nome:rr.name+(rr.cidade?' · '+rr.cidade:''), rec:rr.code, morada:rr.morada||'', lat:rr.lat==null?null:rr.lat, lon:rr.lon==null?null:rr.lon, aprox:!!rr.aprox, auto:true} }
+/* sem regra: os recebedores da mercadoria do cliente na SAP (n.º de cliente do artigo, XD03 › funções do parceiro RM);
+   sem n.º, pelo nome na ZSD_REMESSAS e depois na base de recebedores. O primeiro é o que a ZSD_REMESSAS usa, se houver. */
+function pontoAuto(cli){ var R=recs(); if(cli in _auto) return _auto[cli];
+  var sp=sap(), nc=sp.ncliDe[cli], rms=sp.rem.filter(function(x){ return parecido(cli, x.nome)>=0.75 }), cods=[];
+  if(nc && sp.porCli[nc]) cods=sp.porCli[nc].slice();
+  rms.forEach(function(x){ if(sp.porCli[x.kunnr]) sp.porCli[x.kunnr].forEach(function(c){ if(cods.indexOf(c)<0) cods.push(c) }) });
+  if(!cods.length) rms.forEach(function(x){ if(R[x.kunnr] && cods.indexOf(x.kunnr)<0) cods.push(x.kunnr) });
+  if(!cods.length && nc && R[nc]) cods=[nc];
+  if(!cods.length){ var c=Object.keys(R).map(function(k){ return R[k] }).filter(function(r){ return parecido(cli, r.name)>=0.75 }); if(c.length===1) cods=[c[0].code] }
+  var pref=rms.map(function(x){ return x.kunnr }); cods.sort(function(a,b){ return (pref.indexOf(a)<0?1:0)-(pref.indexOf(b)<0?1:0) });
+  return _auto[cli]=cods.filter(function(c){ return R[c] }).map(function(c){ return pontoDe(R[c]) }) }
 function pontos(cli){ var r=regra(cli), R=recs(); if(r && (r.pontos||[]).length) return r.pontos.filter(function(p){ return p.ativo!==false }).map(function(p){ var x=p.rec&&R[p.rec];
   return Object.assign({}, p, p.lat==null&&x&&x.lat!=null? {lat:x.lat, lon:x.lon, aprox:!!x.aprox} : {}) });
-  var a=pontoAuto(cli); return a? [a] : [] }
+  return pontoAuto(cli) }
 function transporteSap(cli){ var x=sap().rem.filter(function(r){ return parecido(cli, r.nome)>=0.75 && r.tr }); return x.length? x[0].tr : '' }
 /* "seg-sex 08:00-12:00 14:00-17:00; sab 08:00-12:00" → {1:[[480,720],[840,1020]],…}. Vazio = sem restrição */
 var DS={dom:0,seg:1,ter:2,qua:3,qui:4,sex:5,sab:6};

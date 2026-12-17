@@ -1135,3 +1135,32 @@ tr.si-g td{background:var(--surface-2)}
 .lnk{border:0;background:none;color:var(--info);cursor:pointer;font:inherit;padding:0;text-decoration:underline}
 @media (max-width:1200px){ .tp-plan{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .tp-mapw{grid-column:1/-1;order:-1;position:static} .tp-pool{position:static;max-height:none} .tp-map{height:340px} }
 @media (max-width:760px){ .tp-plan{grid-template-columns:minmax(0,1fr)} .tp-nos{grid-template-columns:minmax(0,1fr)} }
+
+/* Preparação do plano: tabela curta (17/12/2026) — uma linha por OF, tocar abre o detalhe */
+.pp-t td{vertical-align:middle}
+.pp-t .pp-r.pode{cursor:pointer}
+.pp-t .pp-r.pode:hover>td{background:var(--surface-2)}
+.pp-t .pp-r.feito:hover>td{background:var(--ok-soft)}
+.pp-t .pp-r.aberto>td{border-bottom-color:transparent}
+.pp-t .pp-r:focus-visible{outline:2px solid var(--c-ofi);outline-offset:-2px}
+.pp-ck{min-width:0;width:40px}
+.pp-lbl{min-height:32px;justify-content:center}
+.pp-artc{max-width:320px}
+.pp-art{display:inline-block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.pp-quem{display:block;margin-top:2px;font-size:11px}
+.pp-chev{width:28px;color:var(--muted)}
+.pp-sws{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.pp-sws .sw{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--ink,var(--mute-soft));box-shadow:inset 0 0 0 1px rgba(20,33,43,.18)}
+.pp-sws .sw.pt{background:repeating-linear-gradient(45deg,var(--mute-soft) 0 2px,var(--faint) 2px 4px)}
+.pp-sws .sw.vz{border-radius:3px;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--faint)}
+.pp-sws small{margin-left:4px}
+.pp-x{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:16px}
+.pp-x h4:first-child{margin-top:0}
+.pp-dr .acts{margin-top:8px}
+@media (max-width:900px){.pp-x{grid-template-columns:1fr}}
+/* símbolo «SAP a sincronizar» */
+.pp-sapi{display:inline-flex;align-items:center;gap:2px;padding:1px 5px 1px 6px;border-radius:4px 10px 4px 4px;background:var(--info);color:var(--surface);font:700 10.5px/1.5 var(--f-body);letter-spacing:.02em;vertical-align:middle}
+.pp-sapi svg{animation:pp-sync 1.6s linear infinite}
+@keyframes pp-sync{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.pp-sapi svg{animation:none}}
+.pp-nw{white-space:nowrap}

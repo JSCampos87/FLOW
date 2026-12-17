@@ -13,7 +13,7 @@
    4. Plano novo = conferência com o anterior: OF novas, que saíram (e as que saíram já preparadas) e as que se mantêm já preparadas. */
 (function(){
 var A=App, S=A.S, esc=A.esc, C='var(--c-ofi)', MOD='Oficina Técnica', COL='prep';
-var E={f:'por', maq:'', q:'', plano:null, pre:null, abre:{}, pm:''};
+var E={f:'por', maq:'', q:'', plano:null, pre:null, abre:{}, sapx:{}, pm:''};
 var MAQS=['XL105','R908','RL908','CD2','CD102'];
 
 function quem(){ return S.names[S.uid]||S.email||'' }
@@ -74,6 +74,10 @@ function analisa(s){
   /* ordem agrupada (Ir para › Rede de ordens): a OF mãe tem as folhas, cada OF filha um modelo; exemplares = quantidade da filha ÷ folhas da mãe
      (ex.: 84 000 ÷ 41 998 = 2). Vale mais do que a conta com as folhas da própria OF (pedido do João, 15/12/2026). */
   if(rede && rede.eu && rede.eu.n && ex.length===1){ ex[0].n=rede.eu.n; ex[0].rede=true; ex[0].calc=false; ex[0].cort=false }
+  /* a SAP lista todos os modelos da folha agrupada com 0 exemplares («?» na prepress, 17/12/2026):
+     os exemplares de cada modelo vêm da rede (quantidade da OF filha ÷ folhas da mãe) */
+  if(rede){ var porMM={}; rede.filhos.forEach(function(f){ if(f.n) porMM[f.mm]=(porMM[f.mm]||0)+f.n });
+    ex.forEach(function(e){ if(!e.n && porMM[e.mm]){ e.n=porMM[e.mm]; e.rede=true; e.calc=false; e.cort=false } if(rede.eu && e.mm===rede.eu.mm) e.eu=true }) }
   return {maq:imp[0]? imp[0].posto : '', imp:imp, folhas:imp[0]? imp[0].qtd+' '+imp[0].um : '', ini:imp[0]? imp[0].ini : (s.inicio||''), chapas:chapas, cart:cart, tintas:tintas, verniz:verniz, ex:ex,
     combinada:ex.length>1, h:h, hAnt:hAnt, rede:rede}
 }
@@ -208,28 +212,49 @@ function propFolha(of, a, P){
   var tot=ir.reduce(function(t,x){ return t+(x.e.n||0) }, e.n||0);
   return '<div class="pp-prop small"><b>Mesma folha'+(e.ct? ' · cortante de '+fN(e.ct)+' exp.' : '')+':</b> '+[{of:of,e:e}].concat(ir).map(function(x){ return fN(x.e.n||0)+'× '+esc(x.e.d||x.e.mm)+' <span class="mono muted">(OF '+esc(x.of)+')</span>' }).join(' + ')+
     (e.ct && tot<e.ct? ' <span class="pill warn">faltam '+fN(e.ct-tot)+' exp. de outra OF fora deste plano</span>' : '')+(e.ct && tot>e.ct? ' <span class="pill bad">soma '+fN(tot)+' > cortante</span>' : '')+'</div>' }
+/* símbolo «SAP a sincronizar»: OF do plano ainda sem dados importados da SAP (pedido da prepress, 17/12/2026) */
+function sapIco(t){ t=t||'À espera dos dados da SAP'; return '<span class="pp-sapi" title="'+esc(t)+'" role="img" aria-label="'+esc(t)+'"><b>SAP</b><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14 5.6M4 12a8 8 0 0 1 14-5.6"/><path d="M18 2.5v4h-4M6 21.5v-4h4"/></svg></span>' }
+/* tabela curta (pedido da prepress, 17/12/2026): uma linha por OF, pela ordem do plano; tocar na linha abre o detalhe
+   (SKU e exemplares, cartolina, chapas, tintas e verniz) e, se for preciso, tudo o que veio do SAP */
+function bolas(a){ var l=a.tintas.concat(a.verniz); if(!l.length) return '–';
+  return '<span class="pp-sws" title="'+esc(l.map(function(c){ return tintaNome(c.d).n }).join(' · '))+'">'+
+    a.tintas.map(function(c){ var t=tintaNome(c.d).n, k=null; INK.some(function(x){ if(x[0].test(t)){ k=x[1]; return true } });
+      return '<i class="sw'+(!k&&/\bpt\.?\s*\d|pantone/i.test(t)?' pt':'')+'"'+(k? ' style="--ink:var(--ink-'+k+')"' : '')+'></i>' }).join('')+
+    a.verniz.map(function(){ return '<i class="sw vz"></i>' }).join('')+'<small class="muted">'+a.tintas.length+(a.verniz.length? ' + V' : '')+'</small></span>' }
 function linha(of, i, P){
-  var s=sap(of), e=estado(of), d=ofDoc(of), a=s&&!s.erro? comPlano(analisa(s), of) : null, aberto=!!E.abre[of];
+  var s=sap(of), e=estado(of), d=ofDoc(of), a=s&&!s.erro? comPlano(analisa(s), of) : null, aberto=!!E.abre[of]&&!!a;
   /* pode marcar mesmo sem dados do SAP (Albino, 16/12/2026: OF preparadas ficavam presas «à espera do SAP»); sem SAP o visto fica sem impressão digital e não passa a «A verificar» */
-  var pode=true, chk=d&&d.prep;
-  var r='<tr class="pp-r'+(e.k==='ok'?' feito':'')+'" data-of="'+esc(of)+'">'+
-    '<td class="pp-ck"><label class="pp-lbl"><input type="checkbox" data-ck="'+esc(of)+'"'+(chk?' checked':'')+(pode?'':' disabled')+'><span>Já preparado</span></label>'+(chk? '<small class="muted">'+esc(d.prep.por||'')+' · '+esc(A.fdate((d.prep.em||'').slice(0,10)))+'</small>' : '')+'</td>'+
-    '<td><b class="mono">'+esc(of)+'</b><br><small class="muted">#'+(i+1)+(a&&a.ini? ' · '+esc(a.ini) : '')+'</small></td>'+
-    '<td>'+(a? pillsEx(a, of)+propFolha(of, a, P)+(a.combinada? '<span class="pill info">Folha combinada · '+a.ex.length+' SKU</span>' : '') : (s&&s.erro? '<span class="pill bad">'+esc(s.erro)+'</span>' : '<span class="muted">'+esc(P.maq&&P.maq[of]? P.maq[of]+' · ' : '')+'à espera do SAP</span>'))+'</td>'+
-    '<td class="num">'+(a? (a.rede? fN(a.rede.folhas)+' FL<br><small class="muted">OF mãe '+esc(a.rede.mae)+'</small>' : esc(a.folhas)) : '')+'</td>'+
-    '<td>'+(a? celMat(a.cart, true) : '')+'</td>'+
-    '<td>'+(a? celMat(a.chapas, true) : '')+'</td>'+
-    '<td>'+(a? celTintas(a) : '')+'</td>'+
-    '<td><span class="pill '+e.c+'">'+esc(e.l)+'</span>'+(a? '<br><button class="btn sm ghost" data-abre="'+esc(of)+'" aria-expanded="'+aberto+'">'+(aberto?'Fechar':'Tudo do SAP')+'</button>' : '')+'</td></tr>';
-  if(aberto && s && !s.erro) r+='<tr class="pp-dr"><td colspan="8">'+detalhe(of, s)+'</td></tr>';
+  var chk=d&&d.prep, pm=maqPlano(P), mq=(a&&a.maq)||(P.maq&&P.maq[of])||'';
+  var art='', exs='', cart='', cha='';
+  if(a){ var pr=a.ex.filter(function(x){ return x.eu })[0]||a.ex[0], tot=a.ex.reduce(function(t,x){ return t+(x.n||0) },0);
+    art='<span class="pp-art">'+esc(pr? (pr.d||pr.mm) : '')+'</span>'+(a.ex.length>1? ' <span class="pill mute">+'+(a.ex.length-1)+' SKU</span>' : '');
+    exs=a.ex.length>1? (pr&&pr.eu&&pr.n? fN(pr.n)+'× <small class="muted">de '+fN(tot)+'</small>' : (tot? fN(tot)+' <small class="muted">na folha</small>' : '?')) : (pr&&pr.n? fN(pr.n)+'×' : '?');
+    cart=a.cart.map(function(c){ return esc(formato(c.d)||c.d) }).join('<br>')||'–';
+    cha=a.chapas.length? a.chapas.map(function(c){ return fN(c.q)+(formato(c.d)? ' <small class="muted">'+esc(formato(c.d))+'</small>' : '') }).join('<br>') : '–' }
+  var r='<tr class="pp-r'+(e.k==='ok'?' feito':'')+(aberto?' aberto':'')+(a?' pode':'')+'" data-of="'+esc(of)+'"'+(a? ' tabindex="0" aria-expanded="'+aberto+'"' : '')+'>'+
+    '<td class="pp-ck"><label class="pp-lbl" title="Já preparado"><input type="checkbox" data-ck="'+esc(of)+'"'+(chk?' checked':'')+' aria-label="Já preparado: OF '+esc(of)+'"></label></td>'+
+    '<td class="num muted">'+(i+1)+'</td>'+
+    '<td><b class="mono">'+esc(of)+'</b>'+(mq&&mq!==pm? ' <small class="muted">'+esc(mq)+'</small>' : '')+'</td>'+
+    '<td class="pp-artc">'+(a? art : (s&&s.erro? '<span class="pill bad">'+esc(s.erro)+'</span>' : sapIco()+' <span class="muted small">à espera da SAP</span>'))+'</td>'+
+    '<td class="num pp-nw">'+(a? exs : '')+'</td>'+
+    '<td class="num pp-nw">'+(a? (a.rede? fN(a.rede.folhas)+' FL' : esc(a.folhas)) : '')+'</td>'+
+    '<td>'+(a? cart : '')+'</td>'+
+    '<td class="num pp-nw">'+(a? cha : '')+'</td>'+
+    '<td>'+(a? bolas(a) : '')+'</td>'+
+    '<td><span class="pill '+e.c+'">'+(!s? sapIco()+' ' : '')+esc(e.l)+'</span>'+(chk? '<small class="muted pp-quem">'+esc(d.prep.por||'')+' · '+esc(A.fdate((d.prep.em||'').slice(0,10)))+'</small>' : '')+'</td>'+
+    '<td class="pp-chev">'+(a? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(aberto?'m6 15 6-6 6 6':'m6 9 6 6 6-6')+'"/></svg>' : '')+'</td></tr>';
+  if(aberto) r+='<tr class="pp-dr"><td colspan="11"><div class="pp-x">'+
+    '<div><h4>SKU e exemplares por folha'+(a.combinada? ' <span class="pill info">Folha combinada · '+a.ex.length+' SKU</span>' : '')+'</h4>'+pillsEx(a, of)+propFolha(of, a, P)+'</div>'+
+    '<div><h4>Cartolina e formato</h4>'+celMat(a.cart, true)+'<h4>Chapas</h4>'+celMat(a.chapas, true)+'<h4>Folhas</h4>'+(a.rede? fN(a.rede.folhas)+' FL <small class="muted">(OF mãe '+esc(a.rede.mae)+')</small>' : esc(a.folhas||'–'))+(a.ini? ' <small class="muted">· início '+esc(a.ini)+'</small>' : '')+'</div>'+
+    '<div><h4>Tintas e verniz</h4>'+celTintas(a)+'</div></div>'+
+    '<div class="acts"><button type="button" class="btn sm ghost" data-sapx="'+esc(of)+'" aria-expanded="'+!!E.sapx[of]+'">'+(E.sapx[of]? 'Fechar o SAP' : 'Tudo do SAP')+'</button></div>'+
+    (E.sapx[of]? detalhe(of, s) : '')+'</td></tr>';
   return r }
 function tabela(lista, P){
   if(!lista.length) return '<div class="tw"><div class="empty">Nenhuma OF com este filtro.</div></div>';
-  var grupos={}, ordem=[]; lista.forEach(function(x){ var s=sap(x.of), a=s&&!s.erro? analisa(s) : null, m=(a&&a.maq)||(P.maq&&P.maq[x.of])||'Sem máquina';
-    if(!grupos[m]){ grupos[m]=[]; ordem.push(m) } grupos[m].push(x) });
-  return ordem.map(function(m){ return '<h3 class="pp-maq">'+esc(m)+' <small class="muted">'+grupos[m].length+' OF</small></h3>'+
-    '<div class="tw"><table class="t pp-t"><thead><tr><th>Conferência</th><th>OF</th><th>SKU e exemplares por folha</th><th class="n">Folhas</th><th>Cartolina e formato</th><th>Chapas</th><th>Tintas e verniz</th><th>Estado</th></tr></thead><tbody>'+
-    grupos[m].map(function(x){ return linha(x.of, x.i, P) }).join('')+'</tbody></table></div>' }).join('') }
+  /* uma só tabela, pela ordem do plano (antes agrupava por máquina e a ordem deixava de ser a do plano) */
+  return '<div class="tw"><table class="t pp-t"><thead><tr><th aria-label="Já preparado">✓</th><th class="n">#</th><th>OF</th><th>Artigo</th><th class="n">Exemplares</th><th class="n">Folhas</th><th>Cartolina</th><th class="n">Chapas</th><th>Tintas</th><th>Estado</th><th aria-label="Detalhe"></th></tr></thead><tbody>'+
+    lista.slice().sort(function(x,y){ return x.i-y.i }).map(function(x){ return linha(x.of, x.i, P) }).join('')+'</tbody></table></div>' }
 /* chapas por preparar, por máquina e formato */
 function resumoChapas(ofs){
   var g={}; ofs.forEach(function(of){ var e=estado(of); if(e.k!=='por' && e.k!=='ver') return; var a=analisa(sap(of));
@@ -247,7 +272,7 @@ function leitorHtml(){
   var l=leitor(), f=fila(), min=l.visto? Math.round((Date.now()-Date.parse(l.visto))/60000) : null;
   var txt=l.visto? 'Leitura do SAP: '+esc(l.estado||'')+' · há '+(min<60? min+' min' : Math.round(min/60)+' h') : 'O leitor do SAP ainda não correu';
   var aviso=f.length && (min==null || min>25);
-  return '<p class="small '+(aviso?'warn-t':'muted')+'">'+txt+(f.length? ' · <b>'+f.length+' OF à espera</b>' : '')+
+  return '<p class="small '+(aviso?'warn-t':'muted')+'">'+txt+(f.length? ' · '+sapIco(f.length+' OF a importar da SAP')+' <b>'+f.length+' OF à espera</b>' : '')+
     (aviso? '. O PC com a tarefa "FLOW - prepress SAP" tem de estar ligado, com a SAP aberta.' : '')+'</p>' }
 function preHtml(){
   var P=E.pre, pm=maqDoPlano(P.ofs.reduce(function(o,x){ if(x.maq) o[x.of]=x.maq; return o },{}), P.nome), ant=planosDe(pm)[0], c=conferir(P.ofs.map(function(x){ return x.of }), ant);
@@ -310,7 +335,11 @@ A.register('prepress',{
     if(q('ppF')) q('ppF').onchange=function(){ E.f=this.value; re() };
     if(q('ppMaq')) q('ppMaq').onchange=function(){ E.maq=this.value; re() };
     if(q('ppQ')) q('ppQ').oninput=function(){ E.q=this.value; clearTimeout(E.t); E.t=setTimeout(function(){ re(); var i=document.getElementById('ppQ'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length) } }, 300) };
-    r.querySelectorAll('[data-abre]').forEach(function(b){ b.onclick=function(){ var of=b.getAttribute('data-abre'); E.abre[of]=!E.abre[of]; re() } });
+    /* tocar na linha abre ou fecha o detalhe (menos no visto «Já preparado») */
+    r.querySelectorAll('tr.pp-r.pode').forEach(function(tr){ var of=tr.getAttribute('data-of'), vira=function(){ E.abre[of]=!E.abre[of]; re() };
+      tr.onclick=function(e){ if(e.target.closest('input,label,button,a')) return; vira() };
+      tr.onkeydown=function(e){ if((e.key==='Enter'||e.key===' ') && e.target===tr){ e.preventDefault(); vira() } } });
+    r.querySelectorAll('[data-sapx]').forEach(function(b){ b.onclick=function(){ var of=b.getAttribute('data-sapx'); E.sapx[of]=!E.sapx[of]; re() } });
     r.querySelectorAll('[data-reler]').forEach(function(b){ b.onclick=function(){ pedirSap([b.getAttribute('data-reler')]).then(function(){ A.toast('Pedida à SAP.') }).catch(erro) } });
     r.querySelectorAll('[data-ck]').forEach(function(c){ c.onchange=function(){ var of=c.getAttribute('data-ck'), d=ofDoc(of), s=sap(of);
       var novo=Object.assign({of:of}, d? A.clean(d) : {}, {prep:c.checked? {por:quem(), em:new Date().toISOString(), h:s&&!s.erro? analisa(s).h : ''} : null});

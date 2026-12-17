@@ -4,15 +4,17 @@
 # Documentos no FLOW
 #   flow_log_sap/pend_0, pend_1…  {json:{cols:[...], rows:[[...]]}, parte, lidoEm}   linhas da ZSD_002 (pendentes)
 #   flow_log_sap/rem_0…           idem, ZSD_REMESSAS (cliente, nome, transporte)
-#   flow_log_sap/_leitor          {visto, estado, pc, partesPend, partesRem, de, ate}
+#   flow_log_sap/mor_0…           idem, moradas da SAP (XD03) dos recebedores da mercadoria: cols code,nome,rua,cp,cidade,pais,clientes
+#   flow_log_sap/_leitor       {visto, estado, pc, partesPend, partesRem, de, ate}
 #   flow_log_sap/_pedido          {em}  o FLOW pede uma leitura já ("Ler agora"); este script lê-o de 10 em 10 minutos
 #
 # Uso
 #   .\logistica_sap.ps1              lê se houver pedido ou se a última leitura tem mais de 60 minutos (é o que a tarefa faz)
 #   .\logistica_sap.ps1 -Ja          lê já
 #   .\logistica_sap.ps1 -Teste       lê da SAP e mostra o resumo, sem enviar
-#   .\logistica_sap.ps1 -Agendar     cria a tarefa do Windows (de 10 em 10 minutos, das 6h às 21h, só com a sessão aberta)
-param([switch]$Ja, [switch]$Teste, [switch]$Agendar, [int]$Minutos = 60, [int]$DiasAtras = 60, [int]$DiasFrente = 45)
+#   .\logistica_sap.ps1 -Moradas     lê de novo na XD03 as moradas de todos os clientes e dos seus recebedores da mercadoria (demora ~1 h)
+#   .\logistica_sap.ps1 -Agendar    cria a tarefa do Windows (de 10 em 10 minutos, das 6h às 21h, só com a sessão aberta)
+param([switch]$Ja, [switch]$Moradas, [int]$NovosPorVez = 40,[switch]$Teste, [switch]$Agendar, [int]$Minutos = 60, [int]$DiasAtras = 60, [int]$DiasFrente = 45)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'flow_login.ps1')
@@ -83,7 +85,47 @@ function Enviar([string]$pref, $lista, [string]$agora) {
   $partes
 }
 
+# ---------- moradas (XD03): recebedores da mercadoria de cada cliente ----------
+# Cache local %LOCALAPPDATA%\FLOW\moradas.txt (saída acumulada do ler_moradas.vbs): cada leitura normal só lê os clientes
+# ainda não lidos (no máximo $NovosPorVez); -Moradas lê todos de novo.
+function LerMoradas($kunnrs, [switch]$tudo) {
+  $cache = Join-Path $FlowDir 'moradas.txt'; $fc = Join-Path $FlowDir 'sap\clientes.txt'
+  $todos = [ordered]@{}
+  if (Test-Path -LiteralPath $fc) { foreach ($l in [IO.File]::ReadAllLines($fc)) { $k = ($l.Split("`t")[0]).Trim().TrimStart([char]0xFEFF).TrimStart('0'); if ($k -match '^\d+$') { $todos[$k] = 1 } } }
+  foreach ($k in $kunnrs) { $k = ([string]$k).Trim().TrimStart('0'); if ($k -match '^\d+$') { $todos[$k] = 1 } }
+  $lidos = @{}; $linhas = New-Object System.Collections.ArrayList
+  if ((Test-Path -LiteralPath $cache) -and -not $tudo) {
+    foreach ($l in [IO.File]::ReadAllLines($cache, [Text.Encoding]::Unicode)) { [void]$linhas.Add($l); $c = $l.Split("`t"); if ($c[0] -eq 'C' -or $c[0] -eq 'E') { $lidos[$c[1]] = 1 } } }
+  $faltam = @($todos.Keys | Where-Object { -not $lidos.ContainsKey($_) })
+  if (-not $tudo) { $faltam = @($faltam | Select-Object -First $NovosPorVez) }
+  if ($faltam.Count) {
+    $li = Join-Path $FlowDir 'moradas_lista.txt'; $so = Join-Path $FlowDir 'moradas_saida.txt'
+    [IO.File]::WriteAllLines($li, [string[]]$faltam); if (Test-Path -LiteralPath $so) { Remove-Item -LiteralPath $so -Force }
+    $r = & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_moradas.vbs') $li $so 2>&1 | Out-String
+    if (-not (Test-Path -LiteralPath $so)) { Log ('Moradas: XD03 falhou: ' + $r.Trim()); return }
+    foreach ($l in [IO.File]::ReadAllLines($so, [Text.Encoding]::Unicode)) { if ($l.Trim()) { [void]$linhas.Add($l) } }
+    [IO.File]::WriteAllLines($cache, [string[]]$linhas, [Text.Encoding]::Unicode)
+    Log ("Moradas: {0} clientes lidos na XD03." -f $faltam.Count)
+  } elseif (-not $tudo) { return }
+  # recebedor -> clientes que o têm como recebedor da mercadoria; uma linha por morada
+  $cli = @{}; $mor = [ordered]@{}
+  foreach ($l in $linhas) { $c = $l.Split("`t")
+    if ($c[0] -eq 'P') { if (-not $cli.ContainsKey($c[2])) { $cli[$c[2]] = New-Object System.Collections.ArrayList }; if (-not $cli[$c[2]].Contains($c[1])) { [void]$cli[$c[2]].Add($c[1]) } }
+    elseif ($c[0] -eq 'C' -and $c.Count -ge 7) { $mor[$c[1]] = $c } }
+  $rows = New-Object System.Collections.ArrayList
+  foreach ($k in $mor.Keys) { $c = $mor[$k]; $cl = if ($cli.ContainsKey($k)) { ($cli[$k] -join ',') } else { '' }
+    [void]$rows.Add(@($k, $c[2], $c[3], $c[4], $c[5], $c[6], $cl)) }
+  $n = Enviar 'mor' @{ cols = @('code', 'nome', 'rua', 'cp', 'cidade', 'pais', 'clientes'); rows = $rows } ((Get-Date).ToUniversalTime().ToString('o'))
+  Patch '_leitor' @{ partesMor = [int]$n }
+  Log ("Moradas: {0} moradas enviadas para o FLOW." -f $rows.Count)
+}
+
 try {
+  if ($Moradas) {
+    Ligar; $kr = @(); $fo = Join-Path $FlowDir 'logistica_saida.txt'
+    if (Test-Path -LiteralPath $fo) { $rx = Interpretar $fo; if ($rx['ZSD_REMESSAS']) { $ki = [array]::IndexOf($rx['ZSD_REMESSAS'].cols, 'KUNNR'); if ($ki -ge 0) { $kr = @($rx['ZSD_REMESSAS'].rows | ForEach-Object { $_[$ki] }) } } }
+    LerMoradas $kr -tudo; return
+  }
   $sapAberta = [bool](Get-Process saplogon -ErrorAction SilentlyContinue)
   if (-not $Teste) {
     Ligar
@@ -109,6 +151,9 @@ try {
   $pr = if ($res['ZSD_REMESSAS']) { Enviar 'rem' $res['ZSD_REMESSAS'] $agora } else { 0 }
   Patch '_leitor' @{ visto = $agora; lidoEm = $agora; estado = 'em dia'; pc = $env:COMPUTERNAME; partesPend = [int]$pp; partesRem = [int]$pr; de = $de; ate = $ate }
   Log ("OK  ZSD_002: {0} linhas · ZSD_REMESSAS: {1} linhas enviadas para o FLOW." -f $np, $nr)
+  # moradas dos clientes novos (recebedores da mercadoria), aos poucos para não prender a SAP
+  try { $kr = @(); if ($res['ZSD_REMESSAS']) { $ki = [array]::IndexOf($res['ZSD_REMESSAS'].cols, 'KUNNR'); if ($ki -ge 0) { $kr = @($res['ZSD_REMESSAS'].rows | ForEach-Object { $_[$ki] }) } }
+    LerMoradas $kr } catch { Log ('Moradas: ' + $_.Exception.Message) }
 } catch {
   Log ('ERRO  ' + $_.Exception.Message)
   try { if ($script:H -and -not $Teste) { Patch '_leitor' @{ visto = (Get-Date).ToUniversalTime().ToString('o'); estado = 'erro: ' + $_.Exception.Message; pc = $env:COMPUTERNAME } } } catch {}

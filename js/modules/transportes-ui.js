@@ -54,6 +54,24 @@ function paraMapaEntregas(btn){
         return {id:X.uid(), cod:pt.rec||'', nome:e.s.cli, morada:pt.morada||R.morada||'', rua:R.rua||'', cp:R.cp||'', cidade:R.cidade||'', pais:R.pais||'', lat:pt.lat==null?null:pt.lat, lon:pt.lon==null?null:pt.lon,
           hora:hm(e.cheg).slice(0,5), notas:e.s.linhas.filter(function(l){ return (v.linhas||[]).indexOf(l.id)>=0 }).reduce(function(t,l){ return t+(l.pal||0) },0)+' paletes'+(pt.armazem?' · '+pt.armazem:'')} })} });
   return A.put('log_planos', p.data, Object.assign({}, old? A.clean(old) : {}, {data:p.data, camioes:cams})).then(function(){ A.toast(cams.length+' camiões passados para o Mapa de entregas de '+fdate(p.data)+'.'); location.hash='#entregas' }) }
+/* localiza (Nominatim, 1 pedido por segundo) os recebedores da mercadoria da SAP ainda sem coordenadas; guarda no recebedor (log_recx),
+   que serve também o Mapa de entregas */
+function semLocal(){ var sp=X.sap(), lim=X.addDias(A.today(),30), vistos={}, out=[];
+  sp.linhas.forEach(function(l){ if(l.d>lim || vistos[l.cli]) return; vistos[l.cli]=1; X.pontos(l.cli).forEach(function(p){ if(p.lat==null && p.rec && out.indexOf(p.rec)<0) out.push(p.rec) }) }); return out }
+async function nomi(q){ var r=await fetch('https://nominatim.openstreetmap.org/search?'+new URLSearchParams(Object.assign({format:'jsonv2',limit:'1','accept-language':'pt'},q))).then(function(x){ return x.ok? x.json() : [] }).catch(function(){ return [] });
+  await new Promise(function(ok){ setTimeout(ok,1100) }); return r&&r[0]? r[0] : null }
+async function localizarTodos(btn){ var cods=semLocal(), R=X.recs(), n=0, falha=0; if(!cods.length){ A.toast('Todos os locais de entrega dos próximos 30 dias já têm localização.'); return }
+  btn.disabled=true;
+  for(var i=0;i<cods.length;i++){ var r=R[cods[i]]; if(!r) continue; btn.textContent='A localizar '+(i+1)+'/'+cods.length+'…';
+    var cc=String(r.pais||'PT').toLowerCase(), rua=String(r.rua||'').replace(/\b(apartado|apdo\.?|bp|cedex)\b.*$/i,'').trim(), q=[], g=null, k=0;
+    if(rua&&(r.cp||r.cidade)) q.push({street:rua, postalcode:r.cp||'', city:r.cidade||'', countrycodes:cc});
+    if(r.cp) q.push({postalcode:r.cp, countrycodes:cc});
+    if(r.cidade) q.push({city:String(r.cidade).replace(/\bcedex\b.*$/i,'').trim(), countrycodes:cc});
+    for(k=0;k<q.length && !g;k++) g=await nomi(q[k]);
+    if(!g){ falha++; continue }
+    var o=Object.assign({}, r, {lat:+(+g.lat).toFixed(6), lon:+(+g.lon).toFixed(6), geo:g.display_name||'', aprox:k>1, geoEm:A.nowIso()}); delete o.clientes; delete o.sap; delete o._k;
+    try{ await A.put('log_recx', A.idKey(r.code), o); n++ }catch(e){ falha++ } }
+  A.toast(n+' locais de entrega localizados'+(falha?' · '+falha+' sem resultado (corrija em Regras)':'')+'.'); A.render() }
 function lerAgora(){ return A.put('log_sap','_pedido',{em:A.nowIso(), por:S.names[S.uid]||''}).then(function(){ A.toast('Pedido enviado: o PC com a tarefa «FLOW - logistica SAP» lê a SAP nos próximos 10 minutos.') }) }
 
 /* ---------- Torre de controlo ---------- */
@@ -67,7 +85,8 @@ function torre(){ var sp=X.sap(), hoje=A.today(), L=sp.linhas, lt=sp.leitor||{};
   var vh=(A.get('log_viagens', hoje)||{}).viagens||[];
   var tr={}; sp.rem.forEach(function(r){ var k=r.tr||'(sem transporte)'; (tr[k]=tr[k]||{}); tr[k][r.nome]=1 });
   var quando=String(lt.lidoEm||lt.visto||''), estado=quando? 'Leitura da SAP: '+esc(lt.estado||'')+' · '+esc(fdate(quando.slice(0,10)))+' '+esc(quando.slice(11,16))+' (UTC)'+(lt.pc?' · PC '+esc(lt.pc):'') : 'Ainda sem leitura da SAP.';
-  return '<p class="small muted" style="margin:0 0 10px">'+estado+' '+(X.podeEd()?'<button class="btn sm" id="tpLer">Ler a SAP agora</button>':'')+'</p>'+
+  var nSem=semLocal().length;
+  return '<p class="small muted" style="margin:0 0 10px">'+estado+' '+(X.podeEd()?'<button class="btn sm" id="tpLer">Ler a SAP agora</button>'+(nSem?' <button class="btn sm primary" id="tpGeo">Localizar '+nSem+' locais de entrega</button>':''):'')+'</p>'+
     A.kpis([{v:fmt(L.length,0),l:'Linhas pendentes (SAP)'},{v:fmt(p7,0),l:'Paletes nos próximos 7 dias'},{v:atr.length,l:'Atrasadas por planear',cls:atr.length?'bad':''},
       {v:semLoc.length,l:'Clientes sem local de entrega',cls:semLoc.length?'warn':'',s:'nos próximos 14 dias'},{v:semRegra.length,l:'Clientes sem regras',cls:semRegra.length?'warn':''},{v:vh.length,l:'Viagens hoje'}])+
     '<div class="panel"><div class="ph"><h2>Paletes por dia de entrega</h2><span class="small muted">próximos 14 dias · as atrasadas contam hoje</span></div>'+
@@ -99,6 +118,7 @@ function planeador(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), ed=X.po
     (livres.length? livres.map(function(s){ var np=s.lv.reduce(function(t,l){ return t+(l.pal||0) },0), at=s.lv.some(function(l){ return l.atrasada }), trs=X.transporteSap(s.cli), ab=E.abre[s.key], sel=E.sel&&E.sel.t==='st'&&E.sel.id===s.key;
       return '<div class="tp-st'+(sel?' on':'')+'" draggable="'+ed+'" data-st="'+esc(s.key)+'"><div class="tp-sth"><b>'+esc(s.cli)+'</b><span class="mono small">'+pal(np)+'</span></div>'+
         '<div class="small muted">'+(s.ponto? esc(s.ponto.nome||'')+(s.ponto.lat==null?' · <span class="pill warn">sem localização</span>':'') : '<span class="pill bad">sem local de entrega</span>')+'</div>'+
+        (ed&&s.ponto&&X.pontos(s.cli).length>1? '<label class="small tp-lp">Recebedor <select data-sp="'+esc(s.key)+'">'+selOpts(X.pontos(s.cli).map(function(x){ return [x.id, x.nome+(x.rec?' ('+x.rec+')':'')] }), s.ponto.id)+'</select></label>' : '')+
         '<div class="tp-pills">'+(at?'<span class="pill bad">atrasada</span>':'')+(trs?'<span class="pill info" title="Transporte na SAP (ZSD_REMESSAS)">SAP '+esc(trs)+'</span>':'')+(s.regra&&s.regra.marcacao?'<span class="pill info">marcação</span>':'')+
           (s.ponto&&s.ponto.janelas?'<span class="pill mute" title="'+esc(X.janelasTxt(X.janelas(s.ponto.janelas)))+'">'+esc(String(s.ponto.janelas).slice(0,24))+'</span>':'')+
           '<button type="button" class="lnk small" data-abre="'+esc(s.key)+'">'+(ab?'fechar':s.lv.length+' linha'+(s.lv.length>1?'s':''))+'</button></div>'+
@@ -338,6 +358,7 @@ A.register('transportes',{
   bind:function(r){ var t=A.tab('tp','plan'), on=function(id,fn){ var el=$(id); if(el) el.onclick=fn };
     bindFilters(r);
     on('tpLer', lerAgora);
+    on('tpGeo', function(){ localizarTodos(this) });
     r.querySelectorAll('[data-regra]').forEach(function(b){ b.onclick=function(){ regraForm(b.dataset.regra) } });
     if(t==='plan'){
       on('tpSug', function(){ this.disabled=true; sugerirTudo(false) });
@@ -347,6 +368,7 @@ A.register('transportes',{
       on('tpMapa', function(){ paraMapaEntregas(this) });
       on('tpSelX', function(){ E.sel=null; A.render() });
       r.querySelectorAll('[data-abre]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); E.abre[b.dataset.abre]=!E.abre[b.dataset.abre]; A.render() } });
+      r.querySelectorAll('[data-sp]').forEach(function(s){ s.onclick=function(e){ e.stopPropagation() }; s.onchange=function(){ var ctx=X.contexto(X.dia()), st=ctx.st[s.dataset.sp], v=s.value; if(!st) return; X.mudar(function(p){ p.ponto=p.ponto||{}; st.linhas.forEach(function(l){ p.ponto[l.id]=v }) }) } });
       r.querySelectorAll('[data-org]').forEach(function(s){ s.onclick=function(e){ e.stopPropagation() }; s.onchange=function(){ var id=s.dataset.org, v=s.value; X.mudar(function(p){ p.origem=p.origem||{}; p.origem[id]=v }) } });
       r.querySelectorAll('[data-vt]').forEach(function(s){ s.onchange=function(){ var id=s.dataset.vt, v=s.value; X.mudar(function(p){ var x=p.viagens.filter(function(y){ return y.id===id })[0]; if(!x) return false; x.tipo=v; delete x.layout }) } });
       r.querySelectorAll('[data-vs]').forEach(function(s){ s.onchange=function(){ var id=s.dataset.vs, v=s.value; X.mudar(function(p){ var x=p.viagens.filter(function(y){ return y.id===id })[0]; if(!x) return false; x.saida=v }) } });

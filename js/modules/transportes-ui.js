@@ -3,7 +3,12 @@
 (function(){
 var A=App, S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, fdate=A.fdate, I=window.Impressao, C='var(--c-log)', MOD='Logística', X=window.Transportes;
 var fv=I.fv, F=I.F, selOpts=I.selOpts, bindFilters=I.bindFilters, hm=X.hm;
-var E={sel:null, geo:{}, mv:null, abre:{}, carga:null, no:null, cen:null};
+var E={sel:null, geo:{}, mv:null, abre:{}, carga:null, no:null, cen:null, mapas:{}, v3:null, geoP:''};
+/* mapas guardados entre redesenhos: a página redesenha-se quando outros gravam dados (embalamento, configuração…);
+   se o que o mapa mostra não mudou, volta a pôr-se o mesmo mapa em vez de o recriar (não pisca nem perde o zoom) */
+function mapaGuardado(id, sig){ var el=$(id), c=E.mapas[id]; if(!el) return null;
+  if(c && c.sig===sig){ el.replaceWith(c.el); setTimeout(function(){ c.m.invalidateSize() },0); return 'mesmo' }
+  if(c){ try{ c.m.remove() }catch(e){} delete E.mapas[id] } return el }
 
 /* ---------- bibliotecas (só carregadas quando se abrem) ---------- */
 var LURL='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/', T3='https://cdn.jsdelivr.net/npm/three@0.128.0/';
@@ -60,9 +65,9 @@ function semLocal(){ var sp=X.sap(), lim=X.addDias(A.today(),30), vistos={}, out
   sp.linhas.forEach(function(l){ if(l.d>lim || vistos[l.cli]) return; vistos[l.cli]=1; X.pontos(l.cli).forEach(function(p){ if(p.lat==null && p.rec && out.indexOf(p.rec)<0) out.push(p.rec) }) }); return out }
 async function nomi(q){ var r=await fetch('https://nominatim.openstreetmap.org/search?'+new URLSearchParams(Object.assign({format:'jsonv2',limit:'1','accept-language':'pt'},q))).then(function(x){ return x.ok? x.json() : [] }).catch(function(){ return [] });
   await new Promise(function(ok){ setTimeout(ok,1100) }); return r&&r[0]? r[0] : null }
-async function localizarTodos(btn){ var cods=semLocal(), R=X.recs(), n=0, falha=0; if(!cods.length){ A.toast('Todos os locais de entrega dos próximos 30 dias já têm localização.'); return }
-  btn.disabled=true;
-  for(var i=0;i<cods.length;i++){ var r=R[cods[i]]; if(!r) continue; btn.textContent='A localizar '+(i+1)+'/'+cods.length+'…';
+async function localizarTodos(btn){ if(E.geoP) return; var cods=semLocal(), R=X.recs(), n=0, falha=0; if(!cods.length){ A.toast('Todos os locais de entrega dos próximos 30 dias já têm localização.'); return }
+  var mostra=function(t){ E.geoP=t; var b=$('tpGeo'); if(b){ b.disabled=!!t; if(t) b.textContent=t } };
+  for(var i=0;i<cods.length;i++){ var r=R[cods[i]]; if(!r) continue; mostra('A localizar '+(i+1)+'/'+cods.length+'…');
     var cc=String(r.pais||'PT').toLowerCase(), rua=String(r.rua||'').replace(/\b(apartado|apdo\.?|bp|cedex)\b.*$/i,'').trim(), q=[], g=null, k=0;
     if(rua&&(r.cp||r.cidade)) q.push({street:rua, postalcode:r.cp||'', city:r.cidade||'', countrycodes:cc});
     if(r.cp) q.push({postalcode:r.cp, countrycodes:cc});
@@ -71,7 +76,7 @@ async function localizarTodos(btn){ var cods=semLocal(), R=X.recs(), n=0, falha=
     if(!g){ falha++; continue }
     var o=Object.assign({}, r, {lat:+(+g.lat).toFixed(6), lon:+(+g.lon).toFixed(6), geo:g.display_name||'', aprox:k>1, geoEm:A.nowIso()}); delete o.clientes; delete o.sap; delete o._k;
     try{ await A.put('log_recx', A.idKey(r.code), o); n++ }catch(e){ falha++ } }
-  A.toast(n+' locais de entrega localizados'+(falha?' · '+falha+' sem resultado (corrija em Regras)':'')+'.'); A.render() }
+  E.geoP=''; A.toast(n+' locais de entrega localizados'+(falha?' · '+falha+' sem resultado (corrija em Regras)':'')+'.'); A.render() }
 function lerAgora(){ return A.put('log_sap','_pedido',{em:A.nowIso(), por:S.names[S.uid]||''}).then(function(){ A.toast('Pedido enviado: o PC com a tarefa «FLOW - logistica SAP» lê a SAP nos próximos 10 minutos.') }) }
 
 /* ---------- Torre de controlo ---------- */
@@ -86,7 +91,7 @@ function torre(){ var sp=X.sap(), hoje=A.today(), L=sp.linhas, lt=sp.leitor||{};
   var tr={}; sp.rem.forEach(function(r){ var k=r.tr||'(sem transporte)'; (tr[k]=tr[k]||{}); tr[k][r.nome]=1 });
   var quando=String(lt.lidoEm||lt.visto||''), estado=quando? 'Leitura da SAP: '+esc(lt.estado||'')+' · '+esc(fdate(quando.slice(0,10)))+' '+esc(quando.slice(11,16))+' (UTC)'+(lt.pc?' · PC '+esc(lt.pc):'') : 'Ainda sem leitura da SAP.';
   var nSem=semLocal().length;
-  return '<p class="small muted" style="margin:0 0 10px">'+estado+' '+(X.podeEd()?'<button class="btn sm" id="tpLer">Ler a SAP agora</button>'+(nSem?' <button class="btn sm primary" id="tpGeo">Localizar '+nSem+' locais de entrega</button>':''):'')+'</p>'+
+  return '<p class="small muted" style="margin:0 0 10px">'+estado+' '+(X.podeEd()?'<button class="btn sm" id="tpLer">Ler a SAP agora</button>'+(nSem||E.geoP?' <button class="btn sm primary" id="tpGeo"'+(E.geoP?' disabled':'')+'>'+(E.geoP? esc(E.geoP) : 'Localizar '+nSem+' locais de entrega')+'</button>':''):'')+'</p>'+
     A.kpis([{v:fmt(L.length,0),l:'Linhas pendentes (SAP)'},{v:fmt(p7,0),l:'Paletes nos próximos 7 dias'},{v:atr.length,l:'Atrasadas por planear',cls:atr.length?'bad':''},
       {v:semLoc.length,l:'Clientes sem local de entrega',cls:semLoc.length?'warn':'',s:'nos próximos 14 dias'},{v:semRegra.length,l:'Clientes sem regras',cls:semRegra.length?'warn':''},{v:vh.length,l:'Viagens hoje'}])+
     '<div class="panel"><div class="ph"><h2>Paletes por dia de entrega</h2><span class="small muted">próximos 14 dias · as atrasadas contam hoje</span></div>'+
@@ -136,8 +141,11 @@ function planeador(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), ed=X.po
     (E.sel? '<div class="banner">Escolhido: <b>'+esc(selTxt||'')+'</b>. Toque numa viagem para o pôr lá, ou em «+ Viagem». <button class="btn sm" id="tpSelX">Cancelar</button></div>' : '')+
     '<div class="tp-plan">'+pool+'<div class="panel tp-mapw"><div id="tpMap" class="tp-map" aria-label="Mapa das viagens"></div><p class="small muted" style="margin:6px 0 0">Etiquetas escuras: armazéns. Números: entregas de cada viagem (cor da viagem). Cinzento: por planear. Tracejado = estimativa; «Rotas por estrada» desenha o caminho real.</p></div>'+
     '<div class="tp-vs">'+(viagens||'<div class="panel empty">Ainda sem viagens. '+(ed?'Carregue em «Sugerir viagens» ou arraste locais para «+ Viagem».':'')+'</div>')+'</div></div>' }
-async function mapaPlano(){ var el=$('tpMap'); if(!el) return; try{ await loadL() }catch(e){ el.innerHTML='<p class="muted small">Sem mapa (sem internet?).</p>'; return } if(!$('tpMap')) return; el=$('tpMap');
-  var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), m=L.map(el), b=[], cor={};
+async function mapaPlano(){ var el=$('tpMap'); if(!el) return; try{ await loadL() }catch(e){ el.innerHTML='<p class="muted small">Sem mapa (sem internet?).</p>'; return } if(!$('tpMap')) return;
+  var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), b=[], cor={};
+  var sig=JSON.stringify([d, p.viagens, Object.keys(E.geo), Object.keys(ctx.st).map(function(k){ var s=ctx.st[k]; return [k, s.ponto&&s.ponto.lat, s.ponto&&s.ponto.lon, s.linhas.length] }), ctx.CF.locais]);
+  el=mapaGuardado('tpMap', sig); if(!el||el==='mesmo') return; if(E.mapas.dPlano!==d){ E.mv=null; E.mapas.dPlano=d }
+  var m=L.map(el); E.mapas.tpMap={sig:sig, el:el, m:m};
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18, attribution:'© OpenStreetMap'}).addTo(m);
   ctx.CF.locais.forEach(function(l){ b.push([l.lat,l.lon]); L.marker([l.lat,l.lon],{icon:L.divIcon({className:'', html:'<div class="tp-pinL">'+esc(l.curto)+'</div>', iconSize:[44,22], iconAnchor:[22,11]})}).addTo(m).bindPopup('<b>'+esc(l.nome)+'</b>'+(l.aprox?'<br><i>Posição aproximada: corrija em Fluxos</i>':'')) });
   p.viagens.forEach(function(v,i){ var r=X.simular(v, ctx), c=X.corHex(i), pts=[];
@@ -188,7 +196,10 @@ function bindCarga(){ var svg=$('tpSvg'); if(!svg) return; var d=X.dia(), p=X.do
     todas.forEach(function(s){ if(!y.layout[s.key]) y.layout[s.key]={x:s.x, y:s.y, r:!!s.r} }); fn(y.layout) }) };
   if($('tpRep')) $('tpRep').onclick=function(){ X.mudar(function(q){ var y=q.viagens.filter(function(z){ return z.id===vid })[0]; if(!y||!y.layout) return false; delete y.layout }) };
   if($('tpRot')) $('tpRot').onclick=function(){ if(!sel) return; var k=sel; gravar(function(Lo){ Lo[k].r=!Lo[k].r }) };
-  $('tp3d').onclick=function(){ $('tp3w').hidden=false; ver3d(g) };
+  var sig3=JSON.stringify([vid, g.T, g.pos.map(function(s){ return [s.x, s.y, s.dx, s.dy, s.si, s.n.map(function(u){ return [u.h, u.resto] })] })]);
+  $('tp3d').onclick=function(){ E.v3={vid:vid, sig:null}; $('tp3w').hidden=false; ver3d(g, sig3) };
+  /* a página redesenhou-se (outros gravaram dados): manter o 3D aberto; só se refaz se a carga mudou */
+  if(E.v3 && E.v3.vid===vid){ if(E.v3.sig===sig3 && E.v3.panel && !E.v3.panel.querySelector('[data-morto]')){ $('tp3w').replaceWith(E.v3.panel) } else { $('tp3w').hidden=false; ver3d(g, sig3) } } else E.v3=null;
   if(!X.podeEd()) return;
   svg.querySelectorAll('[data-pk]').forEach(function(el){ el.style.cursor='grab';
     el.addEventListener('pointerdown', function(ev){ ev.preventDefault(); sel=el.dataset.pk; svg.querySelectorAll('.tp-pal').forEach(function(x){ x.classList.toggle('sel', x===el) }); if($('tpRot')) $('tpRot').disabled=false;
@@ -199,9 +210,11 @@ function bindCarga(){ var svg=$('tpSvg'); if(!svg) return; var d=X.dia(), p=X.do
         if(nx!==s.x||ny!==s.y) moveu=true; s.x=nx; s.y=ny; el.setAttribute('transform','translate('+(nx*sc)+','+(ny*sc)+')') };
       var up=function(){ el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); if(moveu){ var k=sel, x=s.x, y=s.y; gravar(function(Lo){ Lo[k].x=x; Lo[k].y=y }) } };
       el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up) }) }) }
-async function ver3d(g){ var box=$('tp3'); if(!box) return; box.innerHTML='<p class="muted small">A carregar o 3D…</p>';
+async function ver3d(g, sig){ var box=$('tp3'); if(!box) return; box.innerHTML='<p class="muted small">A carregar o 3D…</p>';
   try{ await load3() }catch(e){ box.innerHTML='<p class="muted small">Não foi possível carregar o 3D (sem internet?).</p>'; return }
-  box.innerHTML=''; var T=g.T, w=box.clientWidth||800, h=420, sc=new THREE.Scene(); sc.background=new THREE.Color(0xf3f5f3);
+  box=$('tp3'); if(!box) return;
+  try{ desenha3d(box, g); E.v3={vid:E.v3&&E.v3.vid, sig:sig, panel:$('tp3w')} }catch(e){ console.error('FLOW: 3D', e); E.v3=null; box.innerHTML='<p class="muted small">Este computador não conseguiu desenhar o 3D (WebGL desligado ou sem placa gráfica). A vista 2D mostra a mesma arrumação.</p>' } }
+function desenha3d(box, g){ box.innerHTML=''; var T=g.T, w=box.clientWidth||800, h=420, sc=new THREE.Scene(); sc.background=new THREE.Color(0xf3f5f3);
   var cam=new THREE.PerspectiveCamera(40, w/h, 1, 10000); cam.position.set(T.L*0.9, T.H*2.4, T.W*2.6);
   var rd=new THREE.WebGLRenderer({antialias:true}); rd.setSize(w,h); rd.setPixelRatio(Math.min(2, window.devicePixelRatio||1)); box.appendChild(rd.domElement);
   sc.add(new THREE.AmbientLight(0xffffff, .75)); var lz=new THREE.DirectionalLight(0xffffff, .55); lz.position.set(400, 900, 600); sc.add(lz);
@@ -214,7 +227,7 @@ async function ver3d(g){ var box=$('tp3'); if(!box) return; box.innerHTML='<p cl
       bx.position.set(s.x+s.dx/2, y+u.h/2, s.y+s.dy/2); grp.add(bx);
       var ed=new THREE.LineSegments(new THREE.EdgesGeometry(bx.geometry), new THREE.LineBasicMaterial({color:0xffffff})); ed.position.copy(bx.position); grp.add(ed); y+=u.h }) });
   var ctl=new THREE.OrbitControls(cam, rd.domElement); ctl.target.set(0, T.H/3, 0); ctl.update();
-  (function anim(){ if(!document.body.contains(rd.domElement)){ rd.dispose(); return } requestAnimationFrame(anim); rd.render(sc, cam) })() }
+  var fora=0; (function anim(){ if(!document.body.contains(rd.domElement)){ if(++fora>3){ rd.dispose(); box.dataset.morto='1'; return } } else fora=0; requestAnimationFrame(anim); rd.render(sc, cam) })() }
 
 /* ---------- Fluxos entre armazéns ---------- */
 function fluxos(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), CF=ctx.CF, ed=X.podeEd();
@@ -226,8 +239,10 @@ function fluxos(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), CF=ctx.CF,
     '<div class="panel"><h2>Transferências de '+esc(fdate(d))+'</h2>'+((p.transf||[]).length? '<ul class="tp-lst">'+p.transf.map(function(t){ return '<li><b>'+esc((X.local(t.de)||{}).curto||t.de)+' → '+esc((X.local(t.para)||{}).curto||t.para)+'</b> · '+pal(t.pal)+(t.obs?' · '+esc(t.obs):'')+(ed?' <button class="btn sm ghost" data-trx="'+t.id+'">Tirar</button>':'')+'</li>' }).join('')+'</ul>' : '<p class="muted small">Sem transferências. Entram no Planeador como entregas ao armazém de destino.</p>')+'</div>'+
     (cen? '<div class="panel"><h2>Cenários para '+esc(fdate(d))+'</h2>'+A.table(cen.r.map(function(x,i){ return Object.assign({id:'c'+i},x) }),[{l:'Cenário',v:function(x){ return '<b>'+esc(x.n)+'</b>' }},{l:'Viagens',n:1,v:function(x){ return x.v }},{l:'Km',n:1,v:function(x){ return fmt(x.km,0) }},{l:'Custo',n:1,v:function(x){ return fmt(x.c,0)+' €' }},{l:'CO₂',n:1,v:function(x){ return fmt(x.co2,0)+' kg' }},{l:'Ocupação',n:1,v:function(x){ return fmt(x.oc,0)+'%' }}])+'<p class="small muted">Cada cenário é planeado do zero pelo otimizador, com as mesmas regras. Serve para decidir de onde sai a carga; não muda o plano.</p></div>' : '')+
     '<div class="panel"><div id="tpFlx" class="tp-map tall"></div></div>' }
-async function mapaFluxos(){ var el=$('tpFlx'); if(!el) return; try{ await loadL() }catch(e){ return } el=$('tpFlx'); if(!el) return;
-  var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), CF=ctx.CF, m=L.map(el), b=[], ed=X.podeEd();
+async function mapaFluxos(){ var el=$('tpFlx'); if(!el) return; try{ await loadL() }catch(e){ return } if(!$('tpFlx')) return;
+  var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), CF=ctx.CF, b=[], ed=X.podeEd();
+  var sig=JSON.stringify([d, CF.locais, Object.keys(ctx.L).map(function(id){ var l=ctx.L[id]; return [id, l.org, l.pal, l.ponto&&l.ponto.lat, l.ponto&&l.ponto.lon] })]);
+  el=mapaGuardado('tpFlx', sig); if(!el||el==='mesmo') return; var m=L.map(el); E.mapas.tpFlx={sig:sig, el:el, m:m};
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18, attribution:'© OpenStreetMap'}).addTo(m);
   var agg={}; Object.keys(ctx.L).forEach(function(id){ var l=ctx.L[id], pt=l.ponto; if(!pt||pt.lat==null) return; var k=l.org+'|'+(+pt.lat).toFixed(3)+','+(+pt.lon).toFixed(3); (agg[k]=agg[k]||{o:l.org, pt:pt, cli:l.cli, pal:0}).pal+=l.pal||0 });
   Object.keys(agg).forEach(function(k){ var a=agg[k], o=X.local(a.o); if(!o) return; b.push([a.pt.lat,a.pt.lon]);

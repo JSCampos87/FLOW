@@ -13,8 +13,9 @@
 #   .\logistica_sap.ps1 -Ja          lê já
 #   .\logistica_sap.ps1 -Teste       lê da SAP e mostra o resumo, sem enviar
 #   .\logistica_sap.ps1 -Moradas     lê de novo na XD03 as moradas de todos os clientes e dos seus recebedores da mercadoria (demora ~1 h)
+#   .\logistica_sap.ps1 -EnviarMoradas  só envia para o FLOW as moradas já guardadas (sem abrir a SAP)
 #   .\logistica_sap.ps1 -Agendar    cria a tarefa do Windows (de 10 em 10 minutos, das 6h às 21h, só com a sessão aberta)
-param([switch]$Ja, [switch]$Moradas, [int]$NovosPorVez = 40,[switch]$Teste, [switch]$Agendar, [int]$Minutos = 60, [int]$DiasAtras = 60, [int]$DiasFrente = 45)
+param([switch]$Ja, [switch]$Moradas, [switch]$EnviarMoradas,[int]$NovosPorVez = 40,[switch]$Teste, [switch]$Agendar, [int]$Minutos = 60, [int]$DiasAtras = 60, [int]$DiasFrente = 45)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'flow_login.ps1')
@@ -88,16 +89,17 @@ function Enviar([string]$pref, $lista, [string]$agora) {
 # ---------- moradas (XD03): recebedores da mercadoria de cada cliente ----------
 # Cache local %LOCALAPPDATA%\FLOW\moradas.txt (saída acumulada do ler_moradas.vbs): cada leitura normal só lê os clientes
 # ainda não lidos (no máximo $NovosPorVez); -Moradas lê todos de novo.
-function LerMoradas($kunnrs, [switch]$tudo) {
+function LerMoradas($kunnrs, [switch]$tudo, [switch]$soEnviar) {
   $cache = Join-Path $FlowDir 'moradas.txt'; $fc = Join-Path $FlowDir 'sap\clientes.txt'
   $todos = [ordered]@{}
   if (Test-Path -LiteralPath $fc) { foreach ($l in [IO.File]::ReadAllLines($fc)) { $k = ($l.Split("`t")[0]).Trim().TrimStart([char]0xFEFF).TrimStart('0'); if ($k -match '^\d+$') { $todos[$k] = 1 } } }
   foreach ($k in $kunnrs) { $k = ([string]$k).Trim().TrimStart('0'); if ($k -match '^\d+$') { $todos[$k] = 1 } }
   $lidos = @{}; $linhas = New-Object System.Collections.ArrayList
-  if ((Test-Path -LiteralPath $cache) -and -not $tudo) {
+  if ((Test-Path -LiteralPath $cache) -and (-not $tudo -or $soEnviar)) {
     foreach ($l in [IO.File]::ReadAllLines($cache, [Text.Encoding]::Unicode)) { [void]$linhas.Add($l); $c = $l.Split("`t"); if ($c[0] -eq 'C' -or $c[0] -eq 'E') { $lidos[$c[1]] = 1 } } }
   $faltam = @($todos.Keys | Where-Object { -not $lidos.ContainsKey($_) })
   if (-not $tudo) { $faltam = @($faltam | Select-Object -First $NovosPorVez) }
+  if ($soEnviar) { $faltam = @(); $tudo = $true }
   if ($faltam.Count) {
     $li = Join-Path $FlowDir 'moradas_lista.txt'; $so = Join-Path $FlowDir 'moradas_saida.txt'
     [IO.File]::WriteAllLines($li, [string[]]$faltam); if (Test-Path -LiteralPath $so) { Remove-Item -LiteralPath $so -Force }
@@ -115,12 +117,15 @@ function LerMoradas($kunnrs, [switch]$tudo) {
   $rows = New-Object System.Collections.ArrayList
   foreach ($k in $mor.Keys) { $c = $mor[$k]; $cl = if ($cli.ContainsKey($k)) { ($cli[$k] -join ',') } else { '' }
     [void]$rows.Add(@($k, $c[2], $c[3], $c[4], $c[5], $c[6], $cl)) }
+  # a leitura na XD03 pode demorar mais que a validade do token (1 h): pedir um novo antes de enviar
+  $script:H = $null; Ligar
   $n = Enviar 'mor' @{ cols = @('code', 'nome', 'rua', 'cp', 'cidade', 'pais', 'clientes'); rows = $rows } ((Get-Date).ToUniversalTime().ToString('o'))
   Patch '_leitor' @{ partesMor = [int]$n }
   Log ("Moradas: {0} moradas enviadas para o FLOW." -f $rows.Count)
 }
 
 try {
+  if ($EnviarMoradas) { Ligar; LerMoradas @() -soEnviar; return }
   if ($Moradas) {
     Ligar; $kr = @(); $fo = Join-Path $FlowDir 'logistica_saida.txt'
     if (Test-Path -LiteralPath $fo) { $rx = Interpretar $fo; if ($rx['ZSD_REMESSAS']) { $ki = [array]::IndexOf($rx['ZSD_REMESSAS'].cols, 'KUNNR'); if ($ki -ge 0) { $kr = @($rx['ZSD_REMESSAS'].rows | ForEach-Object { $_[$ki] }) } } }

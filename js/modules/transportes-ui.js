@@ -210,21 +210,27 @@ async function mapaPlano(){ var el=$('tpMap'); if(!el) return; try{ await loadL(
   var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), b=[], cor={};
   var sig=JSON.stringify([d, p.viagens, Object.keys(E.geo), Object.keys(ctx.st).map(function(k){ var s=ctx.st[k]; return [k, s.ponto&&s.ponto.lat, s.ponto&&s.ponto.lon, s.linhas.length] }), ctx.CF.locais]);
   el=mapaGuardado('tpMap', sig); if(!el||el==='mesmo') return; if(E.mapas.dPlano!==d){ E.mv=null; E.mapas.dPlano=d }
-  var m=L.map(el); E.mapas.tpMap={sig:sig, el:el, m:m};
+  var m=L.map(el), grp={}, liv=L.layerGroup().addTo(m); E.mapas.tpMap={sig:sig, el:el, m:m, grp:grp, liv:liv};
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18, attribution:'© OpenStreetMap'}).addTo(m);
   ctx.CF.locais.forEach(function(l){ b.push([l.lat,l.lon]); L.marker([l.lat,l.lon],{icon:L.divIcon({className:'', html:'<div class="tp-pinL">'+esc(l.curto)+'</div>', iconSize:[44,22], iconAnchor:[22,11]})}).addTo(m).bindPopup('<b>'+esc(l.nome)+'</b>'+(l.aprox?'<br><i>Posição aproximada: corrija em Fluxos</i>':'')) });
-  p.viagens.forEach(function(v,i){ var r=X.simular(v, ctx), c=X.corHex(i), pts=[];
+  p.viagens.forEach(function(v,i){ var r=X.simular(v, ctx), c=X.corHex(i), pts=[], g=L.layerGroup().addTo(m); grp[v.id]={g:g, b:pts};
     r.orgs.forEach(function(o){ var Lc=X.local(o); if(Lc) pts.push([Lc.lat,Lc.lon]) });
     r.ent.forEach(function(e, j){ cor[e.k]=i; var pt=e.s.ponto; if(!pt||pt.lat==null) return; pts.push([pt.lat,pt.lon]); b.push([pt.lat,pt.lon]);
-      L.marker([pt.lat,pt.lon],{icon:L.divIcon({className:'', html:'<div class="tp-pin" style="background:'+c+'">'+(j+1)+'</div>', iconSize:[24,24], iconAnchor:[12,12]})}).addTo(m).bindPopup('<b>'+esc(v.nome)+' · '+(j+1)+'. '+esc(e.s.cli)+'</b><br>'+hm(e.cheg)+' · '+esc(pt.nome||'')) });
-    if(E.geo[v.id]) L.geoJSON(E.geo[v.id],{style:{color:c, weight:4, opacity:.85}}).addTo(m); else if(pts.length>1) L.polyline(pts,{color:c, weight:3, opacity:.8, dashArray:'6 6'}).addTo(m) });
+      L.marker([pt.lat,pt.lon],{icon:L.divIcon({className:'', html:'<div class="tp-pin" style="background:'+c+'">'+(j+1)+'</div>', iconSize:[24,24], iconAnchor:[12,12]})}).addTo(g).bindPopup('<b>'+esc(nomeV(v))+' · '+(j+1)+'. '+esc(e.s.cli)+'</b><br>'+hm(e.cheg)+' · '+esc(pt.nome||'')) });
+    if(E.geo[v.id]) L.geoJSON(E.geo[v.id],{style:{color:c, weight:4, opacity:.85}}).addTo(g); else if(pts.length>1) L.polyline(pts,{color:c, weight:3, opacity:.8, dashArray:'6 6'}).addTo(g) });
   var naV={}; p.viagens.forEach(function(v){ (v.linhas||[]).forEach(function(id){ naV[id]=1 }) });
   Object.keys(ctx.st).forEach(function(k){ var s=ctx.st[k], pt=s.ponto; if(!pt||pt.lat==null||cor[k]!=null) return; var lv=s.linhas.filter(function(l){ return !naV[l.id] }); if(!lv.length) return; b.push([pt.lat,pt.lon]);
-    var np=lv.reduce(function(t,l){ return t+(l.pal||0) },0), mk=L.circleMarker([pt.lat,pt.lon],{radius:Math.min(16,5+Math.sqrt(np)*1.6), color:'#5a6771', weight:2, fillColor:'#8b979e', fillOpacity:.55}).addTo(m);
+    var np=lv.reduce(function(t,l){ return t+(l.pal||0) },0), mk=L.circleMarker([pt.lat,pt.lon],{radius:Math.min(16,5+Math.sqrt(np)*1.6), color:'#5a6771', weight:2, fillColor:'#8b979e', fillOpacity:.55}).addTo(liv);
     mk.bindPopup('<b>'+esc(s.cli)+'</b><br>'+pal(np)+' por planear'+(X.podeEd()? '<br><button class="btn sm" data-escolhe="1">Escolher para pôr numa viagem</button>' : ''));
     mk.on('popupopen',function(ev){ var bt=ev.popup.getElement().querySelector('[data-escolhe]'); if(bt) bt.onclick=function(){ E.sel={t:'st', id:k}; A.render() } }) });
   if(E.mv) m.setView(E.mv.c, E.mv.z); else if(b.length) m.fitBounds(b,{padding:[20,20], maxZoom:11}); else m.setView([41.08,-8.58], 9);
-  m.on('moveend', function(){ E.mv={c:m.getCenter(), z:m.getZoom()} }); setTimeout(function(){ m.invalidateSize() },120) }
+  m.on('moveend', function(){ if(!E.foco) E.mv={c:m.getCenter(), z:m.getZoom()} }); setTimeout(function(){ m.invalidateSize() },120) }
+/* cursor (ou toque) num cartão de camião: o mapa mostra só a trajetória desse camião; ao sair, volta tudo */
+function focoMapa(vid){ var c=E.mapas.tpMap; if(!c||!c.grp||(E.foco||null)===(vid||null)) return; var m=c.m;
+  if(vid && c.grp[vid]){ if(!E.foco) E.antes={c:m.getCenter(), z:m.getZoom()}; E.foco=vid;
+    Object.keys(c.grp).forEach(function(k){ if(k===vid) c.grp[k].g.addTo(m); else m.removeLayer(c.grp[k].g) }); m.removeLayer(c.liv);
+    if(c.grp[vid].b.length) m.fitBounds(c.grp[vid].b,{padding:[30,30], maxZoom:12}) }
+  else { E.foco=null; Object.keys(c.grp).forEach(function(k){ c.grp[k].g.addTo(m) }); c.liv.addTo(m); if(E.antes) m.setView(E.antes.c, E.antes.z); E.antes=null } }
 function registarReal(vid, k){ var p=X.docDia(), v=p.viagens.filter(function(x){ return x.id===vid })[0]; if(!v) return; var re=(v.real||{})[k]||{};
   A.openForm({title:'Registar chegada e saída', intro:'O tempo de descarga real de cada local ensina o FLOW: com 3 registos passa a usar a mediana em vez do valor por omissão.', values:re,
     fields:[{k:'cheg',l:'Chegada (hh:mm)',ph:'09:15'},{k:'saida',l:'Saída (hh:mm)',ph:'09:55'},{k:'obs',l:'Observações',t:'textarea',rows:2}],
@@ -468,7 +474,13 @@ A.register('transportes',{
         el.addEventListener('dragstart', function(e){ e.dataTransfer.setData('text/x-tp', 'st:'+el.dataset.st) }) });
       r.querySelectorAll('[data-ln]').forEach(function(el){ el.onclick=function(e){ e.stopPropagation(); E.sel={t:'ln', id:el.dataset.ln}; A.render() };
         el.addEventListener('dragstart', function(e){ e.stopPropagation(); e.dataTransfer.setData('text/x-tp', 'ln:'+el.dataset.ln) }) });
+      /* a página redesenhou-se com um camião em destaque: voltar a mostrar todos */
+      if(E.foco) focoMapa(null);
       r.querySelectorAll('.tp-v').forEach(function(el){ var vid=el.dataset.v;
+        el.addEventListener('mouseenter', function(){ focoMapa(vid) }); el.addEventListener('mouseleave', function(){ focoMapa(null) });
+        el.addEventListener('focusin', function(){ focoMapa(vid) });
+        /* no telemóvel não há cursor: tocar no cartão mostra só esse camião; tocar outra vez volta tudo */
+        el.addEventListener('click', function(e){ if(E.sel || e.target.closest('button,select,input,label')) return; if(e.pointerType==='touch' || (window.matchMedia&&matchMedia('(hover: none)').matches)) focoMapa(E.foco===vid? null : vid) });
         el.addEventListener('click', function(e){ if(!E.sel || e.target.closest('button,select,input,label')) return; atribuir(vid, idsDe(E.sel, X.contexto(X.dia()))) });
         el.addEventListener('dragover', function(e){ e.preventDefault(); el.classList.add('over') }); el.addEventListener('dragleave', function(){ el.classList.remove('over') });
         el.addEventListener('drop', function(e){ e.preventDefault(); el.classList.remove('over'); var dd=(e.dataTransfer.getData('text/x-tp')||'').split(':'), t0=dd.shift(), id=dd.join(':'); if(!id) return; atribuir(vid, idsDe({t:t0, id:id}, X.contexto(X.dia()))) }) });

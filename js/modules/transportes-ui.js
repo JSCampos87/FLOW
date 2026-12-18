@@ -145,9 +145,8 @@ function linhaV(v, i, r, ctx, d){ var cl={}; r.ent.forEach(function(e){ cl[e.s.c
     '<span class="tp-esp">'+(v.longo?'<span class="pill mute">longo curso</span>':'')+(nc>1?'<span class="pill info">grupagem '+nc+'</span>':'')+(av?'<span class="pill '+(dura?'bad':'warn')+'">'+av+' aviso'+(av>1?'s':'')+'</span>':'<span class="pill ok">ok</span>')+'</span>'+
     '<span class="tp-esx" aria-hidden="true">'+ic(ab?'up':'dn')+'</span></button>'+(ab? detalheV(v, r, ctx, d) : '')+'</div>' }
 /* ---------- email à PTG Portugalenses: só os camiões «C0x PTG» do dia (transportes nacionais e norte de Espanha por contrato).
-   Transportadoras externas (Fernando Maganinho, XBS…) ficam fora. Um clique com pré-visualização; PDF + texto; mailing list em config/logPtg.
+   Transportadoras externas (Fernando Maganinho, XBS…) ficam fora. Um clique com pré-visualização; email em HTML; mailing list em config/logPtg.
    O envio fica gravado no plano do dia (ptgEnvio): se a SAP mudar depois, a Torre avisa e o botão envia uma «Atualização». ---------- */
-var PDFJS='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
 function pcfg(){ return A.cfg('logPtg')||{} }
 function mails(t){ return String(t||'').split(/[\s,;]+/).map(function(s){ return s.trim() }).filter(function(s){ return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) }) }
 function ehPtg(v){ return /^C\s*0*\d+\s+PTG\b/i.test(v.camSap||'') }
@@ -155,7 +154,7 @@ function curto(n){ return String(n||'').split(/[,(]/)[0].trim() }
 function ptgDados(d){ var p=X.docDia(d), ant=F.tpa; F.tpa='0'; var ctx; try{ ctx=X.contexto(d,p) } finally{ F.tpa=ant }
   var vs=p.viagens.filter(function(v){ return (v.linhas||[]).length && ehPtg(v) }).sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome)) });
   var cams=vs.map(function(v){ var r=X.simular(v, ctx);
-    return {nome:nomeV(v), sap:v.camSap, tipo:r.T.nome, saida:String(v.saida||ctx.CF.saida).slice(0,5), pal:r.carga.pal, kg:r.carga.kg, km:Math.round(v.kmReal||r.km), volta:r.volta? hm(r.volta.cheg).slice(0,5) : '',
+    return {nome:nomeV(v), sap:v.camSap, org:r.orgs.map(function(o){ return (X.local(o)||{}).curto||o }).join(' + '), tipo:r.T.nome, saida:String(v.saida||ctx.CF.saida).slice(0,5), pal:r.carga.pal, kg:r.carga.kg, km:Math.round(v.kmReal||r.km), volta:r.volta? hm(r.volta.cheg).slice(0,5) : '',
       ent:r.ent.map(function(e){ var pt=e.s.ponto||{}, R=X.recs()[pt.rec]||{}, np=e.s.linhas.filter(function(l){ return (v.linhas||[]).indexOf(l.id)>=0 }).reduce(function(t,l){ return t+(l.pal||0) },0);
         return {hora:hm(e.cheg).slice(0,5), cli:curto((e.s.linhas[0]||{}).nomeRec||e.s.cli), loc:cidadeDe(pt), morada:pt.morada||R.morada||'', pal:Math.round(np), est:e.s.linhas.some(function(l){ return l.estimado }), jan:e.jtxt||''} })} });
   var sig=cams.map(function(c){ return c.sap+':'+c.ent.map(function(e){ return e.cli+'/'+e.pal }).join(',') }).join('|');
@@ -172,48 +171,56 @@ function ptgTexto(dd, atual){ var dt=new Date(dd.d+'T12:00:00'), dia=DSEM[dt.get
     c.ent.forEach(function(e){ L.push('  '+e.hora+'  '+e.cli+(e.loc?' · '+e.loc:'')+' · '+e.pal+' pal'+(e.est?' (estimadas)':'')+(e.jan?' · receção '+e.jan:'')) }) });
   L.push('', 'Horas previstas de chegada calculadas pelo FLOW; o detalhe de cada camião segue no PDF em anexo.', '', 'Obrigado,', 'Logística · Graphicsleader');
   return L.join('\n') }
-async function ptgPdf(dd, atual){ if(!(window.jspdf&&window.jspdf.jsPDF)) await js(PDFJS);
-  var doc=new window.jspdf.jsPDF({orientation:'l', unit:'mm', format:'a4', compress:true}), W=297, M=12, y=M, pg=1, lim=210-M;
-  var t=function(s){ return String(s==null?'':s).replace(/[→–—]/g,'-').replace(/[^\x00-\xFF]/g,'') };
-  var novaPag=function(){ doc.addPage(); pg++; y=M; cab() };
-  var cab=function(){ doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(120); doc.text(t('Graphicsleader · Distribuição dos camiões PTG · '+fdate(dd.d)+(atual?' · ATUALIZAÇÃO':'')), M, y); doc.text('Página '+pg, W-M, y, {align:'right'}); y+=7; doc.setTextColor(0) };
-  cab(); doc.setFont('helvetica','bold'); doc.setFontSize(18); doc.text(t((atual?'Atualização · ':'')+'Distribuição dos camiões · '+DSEM[new Date(dd.d+'T12:00:00').getDay()]+', '+fdate(dd.d)), M, y+4); y+=12;
-  var col=[M, M+18, M+105, M+150, M+222, M+240], hd=['Hora','Cliente','Localidade','Morada','Paletes','Receção'];
-  dd.cams.forEach(function(c){ if(y>lim-30) novaPag();
-    doc.setFillColor(235,240,236); doc.rect(M, y-4.5, W-2*M, 7, 'F'); doc.setFont('helvetica','bold'); doc.setFontSize(11);
-    doc.text(t(c.nome+'  ('+c.sap+')  ·  '+c.tipo+'  ·  saída '+c.saida+'  ·  '+fmt(c.pal,0)+' paletes  ·  '+fmt(c.kg/1000,1)+' t'+(c.volta?'  ·  regresso previsto '+c.volta:'')), M+2, y); y+=7;
-    doc.setFontSize(8.5); doc.setTextColor(110); hd.forEach(function(h,i){ doc.text(h, col[i], y) }); doc.setTextColor(0); y+=4.5; doc.setFont('helvetica','normal'); doc.setFontSize(9.5);
-    c.ent.forEach(function(e){ var mor=doc.splitTextToSize(t(e.morada), 70), cli=doc.splitTextToSize(t(e.cli), 84), h=Math.max(mor.length, cli.length)*4.2+1.5; if(y+h>lim) novaPag();
-      doc.text(e.hora, col[0], y); doc.text(cli, col[1], y); doc.text(t(e.loc), col[2], y); doc.text(mor, col[3], y); doc.text(e.pal+(e.est?' (est.)':''), col[4], y); doc.text(doc.splitTextToSize(t(e.jan||'-'), 34), col[5], y);
-      y+=h; doc.setDrawColor(225); doc.line(M, y-3, W-M, y-3) });
-    y+=5 });
-  doc.setFontSize(8); doc.setTextColor(120); if(y>lim-6) novaPag(); doc.text(t('Horas de chegada previstas pelo FLOW (autoestrada e estrada nacional, descarga e pausas do motorista). Paletes da SAP (ZSD_002); «est.» = estimadas.'), M, lim);
-  return doc }
 function ptgLista(depois){ var c=pcfg();
   A.openForm({title:'Mailing list da PTG Portugalenses', intro:'Quem recebe a distribuição dos camiões PTG. Separe os endereços por vírgula ou mudança de linha. O domínio da PTG tem de estar autorizado no Apps Script do email (lista DOMINIOS).',
     values:{to:c.to||'', cc:c.cc||''}, fields:[{k:'to',l:'Para',t:'textarea',rows:3,req:1,full:1,ph:'planeamento@ptg…'},{k:'cc',l:'Cc',t:'textarea',rows:2,full:1,ph:'logistica@graphicsleader.pt'}],
     validate:function(x){ if(!mails(x.to).length) return 'Indique pelo menos um destinatário.' },
     submit:function(x){ return A.put('config','logPtg',Object.assign({}, A.clean(c), {to:mails(x.to).join(', '), cc:mails(x.cc).join(', ')})).then(function(){ if(depois) setTimeout(depois, 60) }) }}) }
-function ptgDialog(d){ var dd=ptgDados(d), c=pcfg(), atual=!!dd.env, tx=ptgTexto(dd, atual), dt=fdate(d), assunto=(atual?'ATUALIZAÇÃO · ':'')+'Graphicsleader · Distribuição dos camiões PTG · '+DSEM[new Date(d+'T12:00:00').getDay()]+' '+dt;
+/* corpo do email em HTML (cores da Hinojosa; estilos em linha porque os clientes de email ignoram CSS externo) */
+function ptgHtml(dd, atual, pedido, intro){ var dt=new Date(dd.d+'T12:00:00'), dia=DSEM[dt.getDay()]+', '+fdate(dd.d), G='#176b3a', GS='#e2f0e7', L='#dde3df', F='#14212b', M='#5a6771';
+  var td='padding:9px 12px;border-bottom:1px solid '+L+';vertical-align:top;font-size:13px;color:'+F;
+  var linhas=dd.cams.map(function(c, ci){ var fundo=ci%2? '#f7f9f8' : '#ffffff';
+    return c.ent.map(function(e, k){ return '<tr style="background:'+fundo+'">'+
+      (k===0? '<td rowspan="'+c.ent.length+'" style="'+td+';border-left:4px solid '+G+';width:150px"><div style="font-weight:700;font-size:14px">'+esc(c.nome)+'</div><div style="color:'+M+';font-size:12px">'+esc(c.tipo)+'</div><div style="color:'+M+';font-size:12px">'+fmt(c.pal,0)+' paletes · '+fmt(c.kg/1000,1)+' t</div></td>' : '')+
+      '<td style="'+td+'"><span style="display:inline-block;min-width:22px;padding:1px 6px;border-radius:10px;background:'+GS+';color:'+G+';font-weight:700;font-size:12px;text-align:center">'+(k+1)+'.ª</span> <b>'+esc(e.cli)+'</b>'+
+        '<div style="color:'+M+';font-size:12px;margin-top:2px">'+esc(e.morada||e.loc||'')+'</div></td>'+
+      '<td style="'+td+';white-space:nowrap;font-weight:700;color:'+G+'">'+esc(e.hora)+'</td>'+
+      '<td style="'+td+';white-space:nowrap">'+e.pal+' pal'+(e.est?' <span style="color:'+M+'">(est.)</span>':'')+'</td>'+
+      (k===0? '<td rowspan="'+c.ent.length+'" style="'+td+';white-space:nowrap">Saída '+esc(c.saida)+'<div style="color:'+M+';font-size:12px">'+esc(c.org||'PTG')+'</div></td>' : '')+'</tr>' }).join('') }).join('');
+  var dif=atual? ptgDif(dd) : [];
+  return '<div style="font-family:Segoe UI,Arial,sans-serif;color:'+F+';max-width:860px">'+
+    '<p style="font-size:14px;line-height:1.5;margin:0 0 14px">'+esc(intro||'').replace(/\n/g,'<br>')+'</p>'+
+    (atual? '<div style="margin:0 0 14px;padding:10px 12px;border-left:4px solid #b7791f;background:#fdf6e7;font-size:13px"><b>Atualização</b> · substitui a distribuição enviada em '+esc(fdate(dd.env.em.slice(0,10)))+(dif.length? '<br>'+dif.map(esc).join('<br>') : '')+'</div>' : '')+
+    '<table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;border:1px solid '+L+'">'+
+    '<tr><td colspan="5" style="background:'+G+';color:#fff;padding:12px 14px"><div style="font-size:17px;font-weight:700">Entregas · '+esc(dia)+'</div>'+
+      '<div style="font-size:12px;opacity:.9">Portugalenses Transportes, Lda. · '+dd.cams.length+' '+(dd.cams.length===1?'camião':'camiões')+' · '+fmt(dd.cams.reduce(function(t,c){ return t+c.pal },0),0)+' paletes'+(pedido? ' · Pedido SAP n.º <b>'+esc(pedido)+'</b>' : '')+'</div></td></tr>'+
+    '<tr style="background:'+GS+'">'+['Transporte','Cliente / local de entrega','Hora prevista','Carga','Estado da carga / local'].map(function(h){ return '<th align="left" style="padding:8px 12px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:'+G+';border-bottom:1px solid '+L+'">'+h+'</th>' }).join('')+'</tr>'+
+    linhas+'</table>'+
+    '<p style="font-size:12px;color:'+M+';margin:10px 0 0">Horas previstas pelo FLOW (estrada, descarga e pausas do motorista). Paletes da SAP; «est.» = estimadas.</p>'+
+    '<p style="font-size:14px;margin:16px 0 0">Obrigado.</p></div>' }
+function ptgDialog(d){ var dd=ptgDados(d), c=pcfg(), atual=!!dd.env, dt=fdate(d), assunto=(atual?'ATUALIZAÇÃO · ':'')+'Entregas dia '+dt.replace(/\//g,'-')+' · Graphicsleader';
   if(!dd.cams.length){ A.toast('Sem camiões PTG neste dia.'); return }
+  var intro0='Boa tarde,\n\n'+(atual? 'Segue a atualização das entregas' : 'Seguem as entregas')+' do dia '+dt+' para a Portugalenses Transportes, Lda.';
   A.showModal('<h2>'+(atual?'Enviar atualização à PTG':'Enviar à PTG Portugalenses')+' · '+esc(dt)+'</h2>'+
     '<p class="small muted" style="margin:-6px 0 8px">Só os camiões «C0x PTG» da SAP ('+dd.cams.length+'). Transportadoras externas ficam fora. Para testar, ponha só o seu email em Para: segue como teste e não conta como enviado. <a href="#" id="ptL">Editar mailing list</a></p>'+
-    (A.mail.ok()? '' : '<div class="banner">O envio de emails não está configurado (Configuração › Email). Pode descarregar o PDF e enviar à mão.</div>')+
+    (A.mail.ok()? '' : '<div class="banner">O envio de emails não está configurado (Configuração › Email).</div>')+
     '<label class="fld"><span>Para</span><input id="ptTo" value="'+esc(c.to||'')+'"></label><label class="fld"><span>Cc</span><input id="ptCc" value="'+esc(c.cc||'')+'"></label>'+
     '<label class="fld"><span>Assunto</span><input id="ptAs" value="'+esc(assunto)+'"></label>'+
-    '<label class="fld"><span>Texto do email</span><textarea id="ptTx" rows="14" class="mono">'+esc(tx)+'</textarea></label><div id="ptS" class="small muted"></div>'+
-    '<div class="foot"><button class="btn" id="ptX">Cancelar</button><button class="btn" id="ptPdf">Ver PDF</button><button class="btn primary" id="ptOk"'+(A.mail.ok()?'':' disabled')+'>Enviar com o PDF</button></div>',
+    '<label class="fld"><span>N.º do pedido SAP</span><input id="ptPed" class="mono" inputmode="numeric" placeholder="4220…" value="'+esc((A.get('log_viagens', d)||{}).pedidoSap||'')+'"></label>'+
+    '<label class="fld"><span>Abertura</span><textarea id="ptIn" rows="3">'+esc(intro0)+'</textarea></label>'+
+    '<div class="small muted" style="margin:4px 0">Pré-visualização</div><div id="ptPv" style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fff"></div><div id="ptS" class="small muted"></div>'+
+    '<div class="foot"><button class="btn" id="ptX">Cancelar</button><button class="btn primary" id="ptOk"'+(A.mail.ok()?'':' disabled')+'>Enviar</button></div>',
   function(){ $('ptX').onclick=A.closeModal; $('ptL').onclick=function(e){ e.preventDefault(); ptgLista(function(){ ptgDialog(d) }) };
-    var nome='Distribuicao_PTG_'+d+(atual?'_atualizacao':'')+'.pdf';
-    $('ptPdf').onclick=async function(){ try{ (await ptgPdf(dd, atual)).save(nome) }catch(e){ $('ptS').textContent='Não foi possível gerar o PDF: '+(e.message||e) } };
-    $('ptOk').onclick=async function(){ var b=this, to=mails($('ptTo').value), cc=mails($('ptCc').value); if(!to.length){ $('ptS').textContent='Indique pelo menos um destinatário.'; return }
-      b.disabled=true; $('ptS').textContent='A gerar o PDF e a enviar…';
-      try{ var pdf=await ptgPdf(dd, atual), b64=pdf.output('datauristring').split(',')[1], j=await A.mail.send(to, cc, $('ptAs').value, $('ptTx').value, [{name:nome, mime:'application/pdf', b64:b64}]);
-        if(!j.anexos) throw new Error('o email seguiu sem o PDF: o Apps Script ainda não aceita anexos');
+    var html=function(){ return ptgHtml(dd, atual, $('ptPed').value.trim(), $('ptIn').value) }, pv=function(){ $('ptPv').innerHTML=html() };
+    pv(); $('ptPed').addEventListener('input', pv); $('ptIn').addEventListener('input', pv);
+    $('ptOk').onclick=async function(){ var b=this, to=mails($('ptTo').value), cc=mails($('ptCc').value), ped=$('ptPed').value.trim(); if(!to.length){ $('ptS').textContent='Indique pelo menos um destinatário.'; return }
+      b.disabled=true; $('ptS').textContent='A enviar…';
+      try{ var txt=$('ptIn').value+'\n\n'+(ped? 'Pedido SAP n.º '+ped+'\n\n' : '')+ptgTexto(dd, atual).split('\n').slice(3).join('\n');
+        await A.mail.send(to, cc, $('ptAs').value, txt, [], {html:html()});
         /* teste (sem nenhum endereço da PTG no Para): segue, mas não conta como enviado à PTG */
         if(!to.some(function(x){ return /@portugalenses\.pt$/i.test(x) })){ A.closeModal(); A.toast('Email de teste enviado para '+to.join(', ')+'. Não conta como envio à PTG.'); return }
-        var old=A.get('log_viagens', d), env={em:new Date().toISOString(), por:S.names[S.uid]||'', sig:dd.sig, n:((dd.env||{}).n||0)+1, to:to.join(', '), resumo:dd.cams.map(function(x){ return {sap:x.sap, cli:x.ent.map(function(e){ return e.cli })} })};
-        await A.put('log_viagens', d, Object.assign({}, old? A.clean(old) : {data:d, viagens:[]}, {ptgEnvio:env}));
+        var old=A.get('log_viagens', d), env={em:new Date().toISOString(), por:S.names[S.uid]||'', sig:dd.sig, n:((dd.env||{}).n||0)+1, to:to.join(', '), pedido:ped, resumo:dd.cams.map(function(x){ return {sap:x.sap, cli:x.ent.map(function(e){ return e.cli })} })};
+        await A.put('log_viagens', d, Object.assign({}, old? A.clean(old) : {data:d, viagens:[]}, {ptgEnvio:env}, ped? {pedidoSap:ped} : {}));
         A.closeModal(); A.toast((atual?'Atualização enviada':'Distribuição enviada')+' à PTG ('+to.length+' destinatário'+(to.length>1?'s':'')+').') }
       catch(e){ b.disabled=false; $('ptS').innerHTML='<span style="color:var(--bad)">Não seguiu: '+esc(e.message||e)+'</span>' } } }) }
 /* botão / estado no cabeçalho do dia na Torre */

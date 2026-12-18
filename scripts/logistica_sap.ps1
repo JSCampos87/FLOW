@@ -9,13 +9,13 @@
 #   flow_log_sap/_pedido          {em}  o FLOW pede uma leitura já ("Ler agora"); este script lê-o de 10 em 10 minutos
 #
 # Uso
-#   .\logistica_sap.ps1              lê se houver pedido ou se a última leitura tem mais de 60 minutos (é o que a tarefa faz)
+#   .\logistica_sap.ps1              lê se houver pedido («Ler a SAP agora») ou às 10h, 15h e 17h (-Horas); é o que a tarefa faz
 #   .\logistica_sap.ps1 -Ja          lê já
 #   .\logistica_sap.ps1 -Teste       lê da SAP e mostra o resumo, sem enviar
 #   .\logistica_sap.ps1 -Moradas     lê de novo na XD03 as moradas de todos os clientes e dos seus recebedores da mercadoria (demora ~1 h)
 #   .\logistica_sap.ps1 -EnviarMoradas  só envia para o FLOW as moradas já guardadas (sem abrir a SAP)
 #   .\logistica_sap.ps1 -Agendar    cria a tarefa do Windows (de 10 em 10 minutos, das 6h às 21h, só com a sessão aberta)
-param([switch]$Ja, [switch]$Moradas, [switch]$EnviarMoradas,[int]$NovosPorVez = 40,[switch]$Teste, [switch]$Agendar, [int]$Minutos = 60, [int]$DiasAtras = 60, [int]$DiasFrente = 45)
+param([switch]$Ja, [switch]$Moradas, [switch]$EnviarMoradas,[int]$NovosPorVez = 40,[switch]$Teste, [switch]$Agendar, [int]$Minutos = 60, [int[]]$Horas = @(10, 15, 17), [int]$DiasAtras = 60, [int]$DiasFrente = 45)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'flow_login.ps1')
@@ -145,14 +145,18 @@ try {
     Ligar
     if (-not $Ja) {
       $visto = Campo '_leitor' 'lidoEm'; $pedido = Campo '_pedido' 'em'
-      $velho = -not $visto -or ((Get-Date) - [datetime]$visto).TotalMinutes -ge $Minutos
+      # leituras a horas certas (pedido do João, 18/12/2026: 10h, 15h e 17h; às 7h ainda não está no PC). Fora disso só com «Ler a SAP agora».
+      # Se o PC estiver desligado à hora certa, lê na primeira volta da tarefa depois disso.
+      $hora = @($Horas | Where-Object { (Get-Date).Hour -ge $_ } | Sort-Object | Select-Object -Last 1)
+      $marco = if ($hora.Count) { (Get-Date).Date.AddHours($hora[0]) } else { $null }
+      $velho = [bool]$marco -and (-not $visto -or ([datetime]$visto).ToLocalTime() -lt $marco)
       $pedeJa = $pedido -and (-not $visto -or [datetime]$pedido -gt [datetime]$visto)
       if (-not ($velho -or $pedeJa)) { return }
     }
     if (-not $sapAberta) { Patch '_leitor' @{ visto = (Get-Date).ToUniversalTime().ToString('o'); estado = 'SAP fechada'; pc = $env:COMPUTERNAME }; Log 'SAP fechada: sem leitura.'; return }
   }
   $de = (Get-Date).AddDays(-$DiasAtras).ToString('dd.MM.yyyy'); $ate = (Get-Date).AddDays($DiasFrente).ToString('dd.MM.yyyy')
-  $deR = (Get-Date).AddDays(-1).ToString('dd.MM.yyyy'); $ateR = (Get-Date).AddDays(10).ToString('dd.MM.yyyy')  # ZSD_REMESSAS lida dia a dia (WADAT), com remessas completas
+  $deR = (Get-Date).ToString('dd.MM.yyyy'); $ateR = (Get-Date).AddDays(7).ToString('dd.MM.yyyy')  # ZSD_REMESSAS lida dia a dia (WADAT), com remessas completas
   $out = Join-Path $FlowDir 'logistica_saida.txt'
   if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
   $r = ComSap { & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_logistica.vbs') $out $de $ate $deR $ateR 2>&1 | Out-String }

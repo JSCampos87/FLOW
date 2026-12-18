@@ -156,7 +156,7 @@ function ptgDados(d){ var p=X.docDia(d), ant=F.tpa; F.tpa='0'; var ctx; try{ ctx
   var cams=vs.map(function(v){ var r=X.simular(v, ctx);
     return {nome:nomeV(v), sap:v.camSap, org:r.orgs.map(function(o){ return (X.local(o)||{}).curto||o }).join(' + '), tipo:r.T.nome, saida:String(v.saida||ctx.CF.saida).slice(0,5), pal:r.carga.pal, kg:r.carga.kg, km:Math.round(v.kmReal||r.km), volta:r.volta? hm(r.volta.cheg).slice(0,5) : '',
       ent:r.ent.map(function(e){ var pt=e.s.ponto||{}, R=X.recs()[pt.rec]||{}, np=e.s.linhas.filter(function(l){ return (v.linhas||[]).indexOf(l.id)>=0 }).reduce(function(t,l){ return t+(l.pal||0) },0);
-        return {hora:hm(e.cheg).slice(0,5), cli:curto((e.s.linhas[0]||{}).nomeRec||e.s.cli), loc:cidadeDe(pt), morada:pt.morada||R.morada||'', pal:Math.round(np), est:e.s.linhas.some(function(l){ return l.estimado }), jan:e.jtxt||''} })} });
+        return {hora:hm(e.cheg).slice(0,5), rec:pt.rec||'', pais:R.pais||pt.pais||'', nomeSap:(e.s.linhas[0]||{}).nomeRec||e.s.cli||'', cli:curto((e.s.linhas[0]||{}).nomeRec||e.s.cli), loc:cidadeDe(pt), morada:pt.morada||R.morada||'', pal:Math.round(np), est:e.s.linhas.some(function(l){ return l.estimado }), jan:e.jtxt||''} })} });
   var sig=cams.map(function(c){ return c.sap+':'+c.ent.map(function(e){ return e.cli+'/'+e.pal }).join(',') }).join('|');
   return {d:d, cams:cams, sig:sig, env:A.get('log_viagens', d)&&A.get('log_viagens', d).ptgEnvio||null} }
 /* o que mudou desde o último envio (por camião: clientes que entraram ou saíram) */
@@ -209,7 +209,31 @@ function ptgHtml(dd, atual, pedido, intro){ var G='#176b3a', GS='#eef5f0', L='#d
 function assinatura(F, M, G){ var c=pcfg(), nome=c.assNome||S.names[S.uid]||'Logística';
   return '<p style="margin:0 0 12px;font-size:14px;line-height:1.45;color:'+F+'">Obrigado,</p><p style="margin:0 0 12px;font-size:13px;line-height:1.45;color:'+F+'"><b>'+esc(nome)+'</b>'+
     (c.assCargo? '<br>'+esc(c.assCargo) : '')+'<br><b style="color:'+G+'">'+esc(c.assEmpresa||'Hinojosa Packaging Graphicsleader')+'</b>'+(c.assTel? '<br><span style="color:'+M+'">Tel. '+esc(c.assTel)+'</span>' : '')+'</p>' }
-function ptgDialog(d){ var dd=ptgDados(d), c=pcfg(), atual=!!dd.env, dt=fdate(d), assunto=(atual?'Atualização · ':'')+'Entregas dia '+dt.replace(/\//g,'-');
+/* ---------- pedido de transporte na SAP (ME21N), como os do Manuel: um pedido por dia, um item por entrega ----------
+   intermédias: 150000221…224 (PT) / 150000226…229 (ES) pela posição; última ou única: código 15* do recebedor (Entregas.material).
+   O PC com a tarefa «FLOW - logistica SAP» lê flow_log_sap/_pedme21 de 10 em 10 minutos e corre o pedido_me21n.vbs.
+   «Ensaio» preenche e verifica na ME21N e fecha sem gravar; gravar só com autorização no próprio PC (me21n_gravar.ok) e logPtg.gravarSap. */
+function ptgPedLinhas(dd){ var dt=dd.d.split('-').reverse().join('.'), out=[];
+  dd.cams.forEach(function(c){ var cam={entregas:c.ent.map(function(e){ return {cod:e.rec, nome:e.nomeSap||e.cli, morada:e.morada, pais:e.pais} })};
+    cam.entregas.forEach(function(e,i){ var m=window.Entregas? window.Entregas.material(cam, e, i) : {mat:'', txt:'', ult:true};
+      out.push({cam:c.nome, sap:c.sap, cli:c.ent[i].cli, mat:m.mat||'', txt:m.ult? '' : String(m.txt||'').slice(0,40), ult:!!m.ult, data:dt}) }) });
+  return out }
+function ptgPedHtml(ls){ return '<table class="t" style="font-size:12px"><thead><tr><th>Camião</th><th>Cliente</th><th>Material</th><th>Texto breve</th></tr></thead><tbody>'+
+  ls.map(function(l,k){ return '<tr><td class="small">'+esc(l.sap||l.cam)+'</td><td>'+esc(l.cli)+'</td><td><input class="mono" data-pm="'+k+'" value="'+esc(l.mat)+'" size="10" inputmode="numeric" aria-label="Material"></td><td class="small muted">'+esc(l.ult? 'texto do material (SAP)' : l.txt)+'</td></tr>' }).join('')+'</tbody></table>' }
+function ptgPedRes(doc){ var r={}; try{ r=JSON.parse(doc.resultado||'{}') }catch(e){}
+  var it=[].concat(r.itens||[]), tot=it.reduce(function(t,x){ return t+(parseFloat(String(x.preco||'0').replace(/\./g,'').replace(',','.'))||0) },0);
+  var h=r.erro? '<div class="banner" style="border-color:var(--bad)">'+esc(r.erro)+'</div>' : '';
+  if(r.numero) h+='<p><b>Pedido criado na SAP: '+esc(r.numero)+'</b></p>';
+  else if(!r.erro) h+='<p class="small"><b>Ensaio feito na ME21N, nada foi gravado.</b> '+esc((r.verif||{}).msg||'')+'</p>';
+  if(it.length) h+='<table class="t" style="font-size:12px"><thead><tr><th>Item</th><th>Material</th><th>Texto (SAP)</th><th class="n">Preço</th></tr></thead><tbody>'+it.map(function(x){ return '<tr><td>'+(x.n*10)+'</td><td class="mono">'+esc(x.mat)+'</td><td>'+esc(x.txt)+'</td><td class="n">'+esc(x.preco)+' €</td></tr>' }).join('')+
+    '<tr><td colspan="3"><b>Total</b></td><td class="n"><b>'+fmt(tot,2)+' €</b></td></tr></tbody></table>';
+  return h }
+function ptgPedir(d, ls, modo){ var cur=A.get('log_sap','_pedme21'), ocup=cur&&(cur.estado==='pedido'||cur.estado==='a correr')&&(Date.now()-new Date(cur.em).getTime()<30*60000);
+  if(ocup) return Promise.reject(new Error('Já há um pedido à espera do PC (feito às '+String(cur.em).slice(11,16)+' UTC).'));
+  var em=new Date().toISOString();
+  return A.put('log_sap','_pedme21',{em:em, por:S.names[S.uid]||'', d:d, modo:modo, estado:'pedido', linhas:JSON.stringify(ls.map(function(l){ return {mat:l.mat, txt:l.txt, data:l.data} }))}).then(function(){ return em }) }
+
+function ptgDialog(d){ var dd=ptgDados(d), c=pcfg(), ls=ptgPedLinhas(dd), atual=!!dd.env, dt=fdate(d), assunto=(atual?'Atualização · ':'')+'Entregas dia '+dt.replace(/\//g,'-');
   if(!dd.cams.length){ A.toast('Sem camiões PTG neste dia.'); return }
   A.showModal('<h2>'+(atual?'Enviar atualização à PTG':'Enviar à PTG Portugalenses')+' · '+esc(dt)+'</h2>'+
     '<p class="small muted" style="margin:-6px 0 8px">Só os camiões «C0x PTG» da SAP ('+dd.cams.length+'). Transportadoras externas ficam fora. Para testar, ponha só o seu email em Para: segue como teste e não conta como enviado. <a href="#" id="ptL">Editar mailing list</a></p>'+
@@ -217,12 +241,25 @@ function ptgDialog(d){ var dd=ptgDados(d), c=pcfg(), atual=!!dd.env, dt=fdate(d)
     '<label class="fld"><span>Para</span><input id="ptTo" value="'+esc(c.to||'')+'"></label><label class="fld"><span>Cc</span><input id="ptCc" value="'+esc(c.cc||'')+'"></label>'+
     '<label class="fld"><span>Assunto</span><input id="ptAs" value="'+esc(assunto)+'"></label>'+
     '<label class="fld"><span>N.º do pedido SAP</span><input id="ptPed" class="mono" inputmode="numeric" placeholder="4220…" value="'+esc((A.get('log_viagens', d)||{}).pedidoSap||'')+'"></label>'+
+    '<details id="ptSapD" class="small" style="margin:0 0 8px"><summary><b>Pedido SAP (ME21N)</b> · '+ls.length+' itens, fornecedor 10001420 Portugalenses</summary><div style="max-height:30vh;overflow:auto;margin:6px 0">'+ptgPedHtml(ls)+'</div>'+
+      '<p class="small muted" style="margin:4px 0">O PC com a SAP aberta faz o pedido em até 10 minutos. O ensaio preenche e verifica na ME21N, mostra os preços e fecha sem gravar: nada fica criado.</p>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" id="ptEns">Ensaiar na SAP (sem gravar)</button>'+(c.gravarSap? '<button type="button" class="btn sm primary" id="ptGrv">Criar pedido na SAP</button>' : '')+'</div><div id="ptSap" style="margin-top:6px"></div></details>'+
     '<label class="fld"><span>Abertura</span><textarea id="ptIn" rows="4">'+esc(ptgIntro(dd, atual, (A.get('log_viagens', d)||{}).pedidoSap||''))+'</textarea></label>'+
     '<div class="small muted" style="margin:4px 0">Pré-visualização</div><div id="ptPv" style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fff"></div><div id="ptS" class="small muted"></div>'+
     '<div class="foot"><button class="btn" id="ptX">Cancelar</button><button class="btn primary" id="ptOk"'+(A.mail.ok()?'':' disabled')+'>Enviar</button></div>',
   function(){ $('ptX').onclick=A.closeModal; $('ptL').onclick=function(e){ e.preventDefault(); ptgLista(function(){ ptgDialog(d) }) };
     var html=function(){ return ptgHtml(dd, atual, $('ptPed').value.trim(), $('ptIn').value) }, pv=function(){ $('ptPv').innerHTML=html() };
-    pv(); $('ptPed').addEventListener('input', function(){ $('ptIn').value=ptgIntro(dd, atual, $('ptPed').value.trim()); pv() }); $('ptIn').addEventListener('input', pv);
+    var meu=null, seg=function(){ var el=$('ptSap'), doc=A.get('log_sap','_pedme21'); if(!el||!meu) return; if(!doc||doc.em!==meu){ setTimeout(seg,4000); return }
+        if(doc.estado==='feito'||doc.estado==='erro'){ el.innerHTML=ptgPedRes(doc); var r={}; try{ r=JSON.parse(doc.resultado||'{}') }catch(e){}
+          if(r.numero){ $('ptPed').value=r.numero; $('ptPed').dispatchEvent(new Event('input')) } meu=null; ['ptEns','ptGrv'].forEach(function(i){ if($(i)) $(i).disabled=false }); return }
+        el.innerHTML='<span class="muted">'+(doc.estado==='a correr'? 'A preencher a ME21N no PC '+esc(doc.pc||'')+'…' : 'À espera do PC com a SAP aberta (até 10 min)…')+'</span>'; setTimeout(seg,4000) };
+      var pedir=function(modo){ ls.forEach(function(l,k){ var v=String((document.querySelector('[data-pm="'+k+'"]')||{}).value||'').replace(/\D/g,''); l.mat=v });
+        var bad=ls.map(function(l,k){ return /^\d{9,10}$/.test(l.mat)? 0 : k+1 }).filter(Boolean); if(bad.length){ $('ptSap').innerHTML='<span style="color:var(--bad)">Material em falta na'+(bad.length>1?'s linhas ':' linha ')+bad.join(', ')+'.</span>'; return }
+        if(modo==='gravar' && !confirm('Criar o pedido na SAP (ME21N) com '+ls.length+' itens? Fica gravado.')) return;
+        ['ptEns','ptGrv'].forEach(function(i){ if($(i)) $(i).disabled=true });
+        ptgPedir(d, ls, modo).then(function(em){ meu=em; seg() }).catch(function(e){ ['ptEns','ptGrv'].forEach(function(i){ if($(i)) $(i).disabled=false }); $('ptSap').innerHTML='<span style="color:var(--bad)">'+esc(e.message||e)+'</span>' }) };
+      $('ptEns').onclick=function(){ pedir('ensaio') }; if($('ptGrv')) $('ptGrv').onclick=function(){ pedir('gravar') };
+      pv(); $('ptPed').addEventListener('input', function(){ $('ptIn').value=ptgIntro(dd, atual, $('ptPed').value.trim()); pv() }); $('ptIn').addEventListener('input', pv);
     $('ptOk').onclick=async function(){ var b=this, to=mails($('ptTo').value), cc=mails($('ptCc').value), ped=$('ptPed').value.trim(); if(!to.length){ $('ptS').textContent='Indique pelo menos um destinatário.'; return }
       b.disabled=true; $('ptS').textContent='A enviar…';
       try{ var txt=$('ptIn').value+'\n\n'+ptgTexto(dd, atual).split('\n').slice(3).join('\n');

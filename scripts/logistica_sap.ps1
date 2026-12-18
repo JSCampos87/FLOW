@@ -67,6 +67,37 @@ function Campo([string]$id, [string]$k) {
   $v = $d.fields.$k; if ($v) { return [string]$v.stringValue } else { return $null }
 }
 
+# ---------- pedido de transporte PTG na ME21N (pedido do FLOW em _pedme21) ----------
+# O FLOW escreve flow_log_sap/_pedme21 {estado:'pedido', modo:'ensaio'|'gravar', d, linhas:'[{mat,txt,data}]'}; aqui corre o pedido_me21n.vbs
+# e devolve {estado:'feito'|'erro', resultado:'{itens,verif,numero,erro}', feitoEm}.
+# «ensaio» preenche e verifica sem gravar. «gravar» só grava se existir neste PC o ficheiro %LOCALAPPDATA%FLOWme21n_gravar.ok
+# (autorização dada à mão no PC, nunca a partir do site); sem ele, faz ensaio.
+function PedidoMe21 {
+  try { $d = Invoke-RestMethod -Method Get -Uri ($script:URL + '_pedme21') -Headers $script:H } catch { return }
+  $f = $d.fields; if (-not $f -or [string]$f.estado.stringValue -ne 'pedido') { return }
+  $modo = [string]$f.modo.stringValue; $pode = Test-Path -LiteralPath (Join-Path $FlowDir 'me21n_gravar.ok')
+  if ($modo -eq 'gravar' -and -not $pode) { $modo = 'ensaio' }
+  if ($modo -ne 'gravar') { $modo = 'ensaio' }
+  Patch '_pedme21' @{ estado = 'a correr'; modoReal = $modo; pc = $env:COMPUTERNAME }
+  $res = @{ itens = @(); verif = $null; numero = ''; erro = ''; modo = $modo }
+  try {
+    if (-not (Get-Process saplogon -ErrorAction SilentlyContinue)) { throw 'SAP fechada neste PC.' }
+    $lin = @([string]$f.linhas.stringValue | ConvertFrom-Json)
+    if (-not $lin.Count) { throw 'Pedido sem linhas.' }
+    $ent = Join-Path $FlowDir 'me21n_entrada.txt'; $sai = Join-Path $FlowDir 'me21n_saida.txt'
+    [IO.File]::WriteAllLines($ent, [string[]]($lin | ForEach-Object { (([string]$_.mat) -replace '\D', '') + "`t" + (([string]$_.txt) -replace '[\t\r\n]', ' ') + "`t" + [string]$_.data }), [Text.Encoding]::Unicode)
+    if (Test-Path -LiteralPath $sai) { Remove-Item -LiteralPath $sai -Force }
+    $r = ComSap { & cscript.exe //nologo (Join-Path $PSScriptRoot 'pedido_me21n.vbs') $ent $sai $modo 2>&1 | Out-String }
+    if (-not (Test-Path -LiteralPath $sai)) { throw ('ME21N: ' + $r.Trim()) }
+    foreach ($l in [IO.File]::ReadAllLines($sai, [Text.Encoding]::Unicode)) { $c = $l.Split("`t")
+      switch ($c[0]) { 'I' { $res.itens += @{ n = [int]$c[1]; mat = $c[2]; txt = $c[3]; preco = $c[4] } } 'V' { $res.verif = @{ tipo = $c[1]; msg = $c[2] } }
+        'N' { $res.numero = $c[1] } 'E' { $res.erro = $c[1] } } }
+  } catch { $res.erro = $_.Exception.Message }
+  $est = if ($res.erro) { 'erro' } else { 'feito' }
+  Patch '_pedme21' @{ estado = $est; resultado = ($res | ConvertTo-Json -Depth 5 -Compress); feitoEm = (Get-Date).ToUniversalTime().ToString('o') }
+  Log ("ME21N {0}: {1} linhas · {2}{3}" -f $modo, $res.itens.Count, $est, $(if ($res.numero) { ' · pedido ' + $res.numero } elseif ($res.erro) { ' · ' + $res.erro } else { '' }))
+}
+
 # ---------- JSON ----------
 function Q([string]$t) { '"' + $t.Replace('\', '\\').Replace('"', '\"').Replace("`r", ' ').Replace("`n", ' ') + '"' }
 
@@ -143,6 +174,7 @@ try {
   $sapAberta = [bool](Get-Process saplogon -ErrorAction SilentlyContinue)
   if (-not $Teste) {
     Ligar
+    PedidoMe21
     if (-not $Ja) {
       $visto = Campo '_leitor' 'lidoEm'; $pedido = Campo '_pedido' 'em'
       # leituras a horas certas (pedido do João, 18/12/2026: 10h, 15h e 17h; às 7h ainda não está no PC). Fora disso só com «Ler a SAP agora».

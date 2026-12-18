@@ -17,7 +17,7 @@
    Proteções: só envia para os domínios da lista DOMINIOS, exige o TOKEN e tem um limite diário. */
 
 const TOKEN = 'TROCAR_POR_UM_CODIGO_SECRETO';
-const DOMINIOS = ['graphicsleader.pt', 'hinojosa.com', 'hinojosa.es', 'hinojosagroup.com'];
+const DOMINIOS = ['graphicsleader.pt', 'hinojosa.com', 'hinojosa.es', 'hinojosagroup.com', 'portugalenses.pt'];   // portugalenses.pt: PTG, distribuição dos camiões (Transportes)
 const NOME = 'FLOW Graphicsleader';
 const MAX_DIA = 90;
 

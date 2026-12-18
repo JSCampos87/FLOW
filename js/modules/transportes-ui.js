@@ -197,7 +197,7 @@ function ptgLista(depois){ var c=pcfg();
 function ptgDialog(d){ var dd=ptgDados(d), c=pcfg(), atual=!!dd.env, tx=ptgTexto(dd, atual), dt=fdate(d), assunto=(atual?'ATUALIZAÇÃO · ':'')+'Graphicsleader · Distribuição dos camiões PTG · '+DSEM[new Date(d+'T12:00:00').getDay()]+' '+dt;
   if(!dd.cams.length){ A.toast('Sem camiões PTG neste dia.'); return }
   A.showModal('<h2>'+(atual?'Enviar atualização à PTG':'Enviar à PTG Portugalenses')+' · '+esc(dt)+'</h2>'+
-    '<p class="small muted" style="margin:-6px 0 8px">Só os camiões «C0x PTG» da SAP ('+dd.cams.length+'). Transportadoras externas ficam fora. <a href="#" id="ptL">Editar mailing list</a></p>'+
+    '<p class="small muted" style="margin:-6px 0 8px">Só os camiões «C0x PTG» da SAP ('+dd.cams.length+'). Transportadoras externas ficam fora. Para testar, ponha só o seu email em Para: segue como teste e não conta como enviado. <a href="#" id="ptL">Editar mailing list</a></p>'+
     (A.mail.ok()? '' : '<div class="banner">O envio de emails não está configurado (Configuração › Email). Pode descarregar o PDF e enviar à mão.</div>')+
     '<label class="fld"><span>Para</span><input id="ptTo" value="'+esc(c.to||'')+'"></label><label class="fld"><span>Cc</span><input id="ptCc" value="'+esc(c.cc||'')+'"></label>'+
     '<label class="fld"><span>Assunto</span><input id="ptAs" value="'+esc(assunto)+'"></label>'+
@@ -210,6 +210,8 @@ function ptgDialog(d){ var dd=ptgDados(d), c=pcfg(), atual=!!dd.env, tx=ptgTexto
       b.disabled=true; $('ptS').textContent='A gerar o PDF e a enviar…';
       try{ var pdf=await ptgPdf(dd, atual), b64=pdf.output('datauristring').split(',')[1], j=await A.mail.send(to, cc, $('ptAs').value, $('ptTx').value, [{name:nome, mime:'application/pdf', b64:b64}]);
         if(!j.anexos) throw new Error('o email seguiu sem o PDF: o Apps Script ainda não aceita anexos');
+        /* teste (sem nenhum endereço da PTG no Para): segue, mas não conta como enviado à PTG */
+        if(!to.some(function(x){ return /@portugalenses\.pt$/i.test(x) })){ A.closeModal(); A.toast('Email de teste enviado para '+to.join(', ')+'. Não conta como envio à PTG.'); return }
         var old=A.get('log_viagens', d), env={em:new Date().toISOString(), por:S.names[S.uid]||'', sig:dd.sig, n:((dd.env||{}).n||0)+1, to:to.join(', '), resumo:dd.cams.map(function(x){ return {sap:x.sap, cli:x.ent.map(function(e){ return e.cli })} })};
         await A.put('log_viagens', d, Object.assign({}, old? A.clean(old) : {data:d, viagens:[]}, {ptgEnvio:env}));
         A.closeModal(); A.toast((atual?'Atualização enviada':'Distribuição enviada')+' à PTG ('+to.length+' destinatário'+(to.length>1?'s':'')+').') }

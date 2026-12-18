@@ -173,9 +173,11 @@ function ptgTexto(dd, atual){ var dt=new Date(dd.d+'T12:00:00'), dia=DSEM[dt.get
   return L.join('\n') }
 function ptgLista(depois){ var c=pcfg();
   A.openForm({title:'Mailing list da PTG Portugalenses', intro:'Quem recebe a distribuição dos camiões PTG. Separe os endereços por vírgula ou mudança de linha. O domínio da PTG tem de estar autorizado no Apps Script do email (lista DOMINIOS).',
-    values:{to:c.to||'', cc:c.cc||''}, fields:[{k:'to',l:'Para',t:'textarea',rows:3,req:1,full:1,ph:'planeamento@ptg…'},{k:'cc',l:'Cc',t:'textarea',rows:2,full:1,ph:'logistica@graphicsleader.pt'}],
+    values:{to:c.to||'', cc:c.cc||'', assNome:c.assNome||'', assCargo:c.assCargo||'', assEmpresa:c.assEmpresa||'', assTel:c.assTel||''},
+    fields:[{k:'to',l:'Para',t:'textarea',rows:3,req:1,full:1,ph:'planeamento@ptg…'},{k:'cc',l:'Cc',t:'textarea',rows:2,full:1,ph:'logistica@graphicsleader.pt'},
+      {k:'assNome',l:'Assinatura · nome',ph:'quem envia'},{k:'assCargo',l:'Cargo'},{k:'assEmpresa',l:'Empresa',ph:'Hinojosa Packaging Graphicsleader'},{k:'assTel',l:'Telefone'}],
     validate:function(x){ if(!mails(x.to).length) return 'Indique pelo menos um destinatário.' },
-    submit:function(x){ return A.put('config','logPtg',Object.assign({}, A.clean(c), {to:mails(x.to).join(', '), cc:mails(x.cc).join(', ')})).then(function(){ if(depois) setTimeout(depois, 60) }) }}) }
+    submit:function(x){ return A.put('config','logPtg',Object.assign({}, A.clean(c), {to:mails(x.to).join(', '), cc:mails(x.cc).join(', '), assNome:x.assNome||'', assCargo:x.assCargo||'', assEmpresa:x.assEmpresa||'', assTel:x.assTel||''})).then(function(){ if(depois) setTimeout(depois, 60) }) }}) }
 /* corpo do email: com ar de email escrito à mão (Outlook), não de relatório. Saudação pela hora, frases simples, tabela limpa;
    a assinatura com o banner do FLOW junta-se no envio (A.mail.send) */
 function saudacao(){ var h=new Date().getHours(); return h<13? 'Bom dia' : h<20? 'Boa tarde' : 'Boa noite' }
@@ -202,7 +204,11 @@ function ptgHtml(dd, atual, pedido, intro){ var G='#176b3a', GS='#eef5f0', L='#d
     linhas+'</table>'+
     (est? '<p style="margin:0 0 12px;font-size:12px;color:'+M+'">* paletes estimadas</p>' : '')+
     par('As horas são previsões; qualquer dúvida, digam.')+
-    par('Obrigado,<br>'+esc(S.names[S.uid]||'Logística')+'<br><span style="color:'+M+'">Logística · Graphicsleader</span>')+'</div>' }
+    assinatura(F, M, G)+'</div>' }
+/* assinatura fixa do email à PTG (config/logPtg, editável na mailing list); sem ela, o nome de quem envia */
+function assinatura(F, M, G){ var c=pcfg(), nome=c.assNome||S.names[S.uid]||'Logística';
+  return '<p style="margin:0 0 12px;font-size:14px;line-height:1.45;color:'+F+'">Obrigado,</p><p style="margin:0 0 12px;font-size:13px;line-height:1.45;color:'+F+'"><b>'+esc(nome)+'</b>'+
+    (c.assCargo? '<br>'+esc(c.assCargo) : '')+'<br><b style="color:'+G+'">'+esc(c.assEmpresa||'Hinojosa Packaging Graphicsleader')+'</b>'+(c.assTel? '<br><span style="color:'+M+'">Tel. '+esc(c.assTel)+'</span>' : '')+'</p>' }
 function ptgDialog(d){ var dd=ptgDados(d), c=pcfg(), atual=!!dd.env, dt=fdate(d), assunto=(atual?'Atualização · ':'')+'Entregas dia '+dt.replace(/\//g,'-');
   if(!dd.cams.length){ A.toast('Sem camiões PTG neste dia.'); return }
   A.showModal('<h2>'+(atual?'Enviar atualização à PTG':'Enviar à PTG Portugalenses')+' · '+esc(dt)+'</h2>'+

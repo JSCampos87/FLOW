@@ -255,9 +255,12 @@ function tabela(lista, P){
   /* uma só tabela, pela ordem do plano (antes agrupava por máquina e a ordem deixava de ser a do plano) */
   return '<div class="tw"><table class="t pp-t"><thead><tr><th aria-label="Já preparado">✓</th><th class="n">#</th><th>OF</th><th>Artigo</th><th class="n">Exemplares</th><th class="n">Folhas</th><th>Cartolina</th><th class="n">Chapas</th><th>Tintas</th><th>Estado</th><th aria-label="Detalhe"></th></tr></thead><tbody>'+
     lista.slice().sort(function(x,y){ return x.i-y.i }).map(function(x){ return linha(x.of, x.i, P) }).join('')+'</tbody></table></div>' }
-/* chapas por preparar, por máquina e formato */
+/* OF da mesma ordem agrupada (Ir para › Rede de ordens): a mãe e as filhas; sem rede, só a própria */
+function grupo(of){ var s=sap(of), R=s&&!s.erro? redeDe(s) : null; if(!R) return [of]; var o=[R.mae].concat(R.filhos.map(function(x){ return x.of }));
+  if(o.indexOf(of)<0) o.push(of); return o.filter(function(x,i){ return x && o.indexOf(x)===i }) }
+/* chapas por preparar, por máquina e formato (uma ordem agrupada conta uma vez: as filhas partilham as chapas da mãe) */
 function resumoChapas(ofs){
-  var g={}; ofs.forEach(function(of){ var e=estado(of); if(e.k!=='por' && e.k!=='ver') return; var a=analisa(sap(of));
+  var g={}, vistas={}; ofs.forEach(function(of){ var e=estado(of); if(e.k!=='por' && e.k!=='ver') return; var gr=grupo(of)[0]; if(vistas[gr]) return; vistas[gr]=1; var a=analisa(sap(of));
     a.chapas.forEach(function(c){ var k=(a.maq||'?')+'|'+c.d; if(!g[k]) g[k]={maq:a.maq, d:c.d, q:0, n:0}; g[k].q+=c.q; g[k].n++ }) });
   var l=Object.keys(g).map(function(k){ return g[k] }).sort(function(a,b){ return (a.maq+a.d)<(b.maq+b.d)? -1 : 1 });
   if(!l.length) return '';
@@ -341,9 +344,11 @@ A.register('prepress',{
       tr.onkeydown=function(e){ if((e.key==='Enter'||e.key===' ') && e.target===tr){ e.preventDefault(); vira() } } });
     r.querySelectorAll('[data-sapx]').forEach(function(b){ b.onclick=function(){ var of=b.getAttribute('data-sapx'); E.sapx[of]=!E.sapx[of]; re() } });
     r.querySelectorAll('[data-reler]').forEach(function(b){ b.onclick=function(){ pedirSap([b.getAttribute('data-reler')]).then(function(){ A.toast('Pedida à SAP.') }).catch(erro) } });
-    r.querySelectorAll('[data-ck]').forEach(function(c){ c.onchange=function(){ var of=c.getAttribute('data-ck'), d=ofDoc(of), s=sap(of);
-      var novo=Object.assign({of:of}, d? A.clean(d) : {}, {prep:c.checked? {por:quem(), em:new Date().toISOString(), h:s&&!s.erro? analisa(s).h : ''} : null});
-      A.put(COL, 'of_'+of, novo).catch(function(e){ c.checked=!c.checked; erro(e) }) } });
+    /* ordem agrupada: o visto numa OF (mãe ou filha) vale para todas as OF da mesma folha (pedido da prepress, 18/12/2026) */
+    r.querySelectorAll('[data-ck]').forEach(function(c){ c.onchange=function(){ var of=c.getAttribute('data-ck'), em=new Date().toISOString();
+      var todas=grupo(of).map(function(o){ var d=ofDoc(o), s=sap(o);
+        return A.put(COL, 'of_'+o, Object.assign({of:o}, d? A.clean(d) : {}, {prep:c.checked? {por:quem(), em:em, h:s&&!s.erro? analisa(s).h : ''} : null})) });
+      Promise.all(todas).then(function(){ if(todas.length>1) A.toast('Ordem agrupada: '+todas.length+' OF marcadas '+(c.checked?'como preparadas':'por preparar')+'.') }).catch(function(e){ c.checked=!c.checked; erro(e) }) } });
   }
 });
 window.Prepress={extrair:extrair, analisa:analisa, nSap:nSap, formato:formato, conferir:conferir};

@@ -79,7 +79,7 @@ function sap(){ var L=A.list('log_sap'); if(_sap.k===L) return _sap.v;
     if(np<=1) linhas.push(Object.assign({id:id0, q:q, pal:nPal, resto:frac>0.02 && frac<0.98? frac : 0}, base));
     else for(var pi=0;pi<np;pi++){ var pp=Math.floor(nPal/np)+(pi<nPal%np?1:0), ult=pi===np-1;
       linhas.push(Object.assign({id:id0+'~'+(pi+1), parte:(pi+1)+'/'+np, q:Math.round(q*pp/nPal), pal:pp, resto:ult && frac>0.02 && frac<0.98? frac : 0}, base)) } });
-  var rem=R.rows.map(function(r){ return {kunnr:g(R,r,'KUNNR').replace(/^0+/,''), nome:g(R,r,'NAME1'), tr:g(R,r,'BOLNR')} });
+  var rem=R.rows.map(function(r){ return {d:iso(g(R,r,'WADAT')), kunnr:g(R,r,'KUNNR').replace(/^0+/,''), nome:g(R,r,'NAME1'), tr:g(R,r,'BOLNR')} });
   /* moradas da XD03 (logistica_sap.ps1 › ler_moradas.vbs): recebedores da mercadoria e de que clientes são */
   var M=tabelaSap('mor'), mor={}, porCli={}, ncliDe={};
   M.rows.forEach(function(r){ var code=g(M,r,'code').replace(/^0+/,''); if(!code) return; var o={code:code, name:g(M,r,'nome'), rua:g(M,r,'rua'), cp:g(M,r,'cp'), cidade:g(M,r,'cidade'), pais:g(M,r,'pais'), sap:true};
@@ -153,23 +153,37 @@ function mudar(fn){ var p=docDia(); if(fn(p)===false) return Promise.resolve(); 
 /* linhas já postas numa viagem de outro dia (não voltam a aparecer por planear) */
 function planeadasFora(d){ var o={}; A.list('log_viagens').forEach(function(doc){ if(doc.id===d) return; (doc.viagens||[]).forEach(function(v){ (v.linhas||[]).forEach(function(id){ o[id]=doc.id }) }) }); return o }
 
-/* entregas do Mapa de entregas do dia (plano colado da SAP pela logística). Quando existe, só esses clientes entram no planeamento.
-   Os planos criados pelo próprio Planeador («Passar ao Mapa de entregas») não contam. */
-function mapaDia(d){ var p=A.get('log_planos', d); if(!p || p.doPlaneador) return null; var es=[];
-  (p.camioes||[]).forEach(function(c){ (c.entregas||[]).forEach(function(e){ es.push({cod:String(e.cod||'').replace(/^0+/,''), nome:e.nome||'', cam:c.nome}) }) }); return es.length? es : null }
-function noMapa(es, l, sp){ var cods=(l.ncli&&sp.porCli[l.ncli])||[];
-  return es.some(function(e){ return (e.cod && (e.cod===l.ncli || cods.indexOf(e.cod)>=0)) || parecido(l.cli, e.nome)>=0.75 }) }
+/* Mapa de entregas do dia = ZSD_REMESSAS (data planeada de saída), lida dia a dia com as remessas completas.
+   Cada recebedor com o transporte da SAP (C01 PTG, C02 PTG… ou transportadora). Ficam de fora os armazéns internos e «TRANSP CLIENTE». */
+var _mp={k:null, v:{}};
+function mapaDia(d){ var sp=sap(); if(_mp.k!==sp){ _mp={k:sp, v:{}} } if(d in _mp.v) return _mp.v[d]; var g={};
+  sp.rem.forEach(function(r){ if(r.d!==d || !r.nome || /^(pg |graphicsleader)/i.test(r.nome) || /transp\s*cliente/i.test(r.tr)) return;
+    var k=r.kunnr+'|'+r.tr, e=g[k]=g[k]||{cod:r.kunnr, nome:r.nome, cam:r.tr, n:0}; e.n++ });
+  var es=Object.keys(g).map(function(k){ return g[k] }); return _mp.v[d]=es.length? es : null }
+/* assinatura do mapa do dia: quando muda na SAP, o plano gravado refaz-se (as viagens fixas ficam) */
+function mapaSig(d){ var es=mapaDia(d); return es? es.map(function(e){ return e.cod+'|'+e.cam+'|'+e.n }).sort().join(';') : '' }
+/* entrada do mapa a que pertence uma linha da ZSD_002: pelo recebedor do cliente (XD03) ou pelo nome */
+function doMapa(es, l, sp){ var cods=(l.ncli&&sp.porCli[l.ncli])||[];
+  return es.filter(function(e){ return e.cod && (e.cod===l.ncli || cods.indexOf(e.cod)>=0) })[0] || es.filter(function(e){ return parecido(l.cli, e.nome)>=0.75 })[0] || null }
+/* «C01 PTG» → camião 1 a sair da PTG; transportadora → o nome dela */
+function camSap(tr){ var m=/^C\s*0*(\d+)\s*(\w+)?/i.exec(String(tr||'').trim()); return m? {nome:'C'+('0'+(+m[1])).slice(-2), org:m[2]&&local(m[2].toUpperCase())? m[2].toUpperCase() : ''} : {nome:String(tr||'').trim(), org:'', ext:true} }
 /* contexto do dia: linhas candidatas (com origem e local de entrega) e paragens */
-function contexto(d, p){ p=p||docDia(d); var CF=cfg(), sp=sap(), fora=planeadasFora(d), ant=+fv('tpa','0')||0, atr=fv('tpr','0')!=='0', L={}, st={}, mp=mapaDia(d), dentro={};
+function contexto(d, p){ p=p||docDia(d); var CF=cfg(), sp=sap(), fora=planeadasFora(d), ant=+fv('tpa','0')||0, atr=fv('tpr','0')!=='0', L={}, st={}, mp=mapaDia(d), dentro={}, usadas={};
   var naViagem={}; (p.viagens||[]).forEach(function(v){ (v.linhas||[]).forEach(function(id){ naViagem[id]=1 }) });
   sp.linhas.forEach(function(l){ if(fora[l.id]) return; if(!naViagem[l.id]){
-      if(mp){ if(!(l.cli in dentro)) dentro[l.cli]=noMapa(mp, l, sp); if(!dentro[l.cli]) return;
+      if(mp){ if(!(l.cli in dentro)) dentro[l.cli]=doMapa(mp, l, sp); if(!dentro[l.cli]) return;
         /* cliente do mapa: as linhas do dia e as que já têm remessa criada (até 5 dias à frente) */
         if(l.d>addDias(d, Math.max(ant, l.rem? 5 : 0))) return; if(l.d<d && !l.rem && (!atr || l.d<addDias(d,-45))) return }
       else { if(l.d>addDias(d, ant)) return; if(l.d<d && (!atr || l.d<addDias(d,-45))) return } }
-    var r=regra(l.cli), ps=pontos(l.cli), pid=(p.ponto||{})[l.id], pt=ps.filter(function(x){ return x.id===pid })[0]||ps[0]||null;
-    var org=(p.origem||{})[l.id] || (r&&r.origem) || CF.origem;
-    L[l.id]=Object.assign({}, l, {ponto:pt, org:org, regra:r, atrasada:l.d<d}) });
+    var e=mp? (l.cli in dentro? dentro[l.cli] : (dentro[l.cli]=doMapa(mp, l, sp))) : null, cs=e? camSap(e.cam) : null; if(e) usadas[e.cod+'|'+e.cam]=1;
+    var r=regra(l.cli), ps=pontos(l.cli), pid=(p.ponto||{})[l.id], pt=ps.filter(function(x){ return x.id===pid })[0]||(e&&ps.filter(function(x){ return x.rec===e.cod })[0])||ps[0]||null;
+    var org=(p.origem||{})[l.id] || (r&&r.origem) || (cs&&cs.org) || CF.origem;
+    L[l.id]=Object.assign({}, l, {ponto:pt, org:org, regra:r, atrasada:l.d<d}, e? {camSap:e.cam} : {}) });
+  /* recebedores do mapa sem nenhuma linha na ZSD_002: entram com uma palete estimada por linha da remessa */
+  if(mp){ var Rc=recs(); mp.forEach(function(e){ var cs=camSap(e.cam), id='rm_'+A.idKey(d+'_'+e.cod+'_'+cs.nome); if(usadas[e.cod+'|'+e.cam] || fora[id] || mp.some(function(x){ return x!==e && x.nome===e.nome && usadas[x.cod+'|'+x.cam] })) return;
+    var ps=Rc[e.cod]? [pontoDe(Rc[e.cod])] : pontos(e.nome), r=regra(e.nome);
+    L[id]={id:id, d:d, cli:e.nome, desc:'Remessa SAP sem linhas na ZSD_002 (paletes estimadas)', q:0, pal:e.n, estimado:true, l:120, w:80, h:Math.round(CF.alturaPal/10), kg:CF.pesoPal, resto:0,
+      ponto:ps[0]||null, org:(p.origem||{})[id] || (r&&r.origem) || cs.org || CF.origem, regra:r, camSap:e.cam} }) }
   /* transferências entre armazéns: entram como linhas com origem e destino nos locais */
   (p.transf||[]).forEach(function(t){ var dst=local(t.para); if(!dst) return;
     L['tr_'+t.id]={id:'tr_'+t.id, transf:true, d:d, cli:'Transferência '+((local(t.de)||{}).curto||t.de)+' → '+dst.curto, desc:t.obs||'', q:0, pal:+t.pal||1, l:120, w:80, h:Math.round(CF.alturaPal/10), kg:CF.pesoPal, resto:0,
@@ -269,6 +283,11 @@ function sugerir(ctx, livres){ var CF=ctx.CF, T=CF.tipos.slice().sort(function(a
      não entra na grupagem: fica num camião completo, marcado para transportadora */
   var longo={}; partes.forEach(function(s){ if(longo[s.key]!=null) return; var v={tipo:T[0].id, linhas:s.linhas.map(function(l){ return l.id }), ordem:[s.key]}; longo[s.key]=simular(v, ctx).min/60>CF.maxH });
   st=partes.filter(function(s){ return !longo[s.key] });
+  /* com o Mapa de entregas da SAP: um camião por transporte (C01 PTG…), como a logística o definiu; o FLOW só ordena e calcula */
+  var camDe=function(s){ return (s.linhas.filter(function(l){ return l.camSap })[0]||{}).camSap||'' }, porCam={};
+  partes.forEach(function(s){ var c=camDe(s); if(c) (porCam[c]=porCam[c]||[]).push(s) });
+  var rotasS=Object.keys(porCam).map(function(c){ var ss=porCam[c]; return {s:ss, a:ss.reduce(function(t,s){ return t+areaDe(s) },0), kg:ss.reduce(function(t,s){ return t+kgDe(s) },0), cam:c} });
+  st=st.filter(function(s){ return !camDe(s) }); partes=partes.filter(function(s){ return !camDe(s) });
   var rotas=st.map(function(s){ return {s:[s], a:areaDe(s), kg:kgDe(s)} });
   var viavel=function(ss, a, kg){ var tt=tiposOk(ss); if(!tt.length) return false; var t=tt[0];
     if(a>t.L*t.W*0.93 || kg>t.kg || ss.length>CF.maxParagens) return false;
@@ -287,10 +306,11 @@ function sugerir(ctx, livres){ var CF=ctx.CF, T=CF.tipos.slice().sort(function(a
     if(viavel(cand,a2,k2) || viavel(cand.slice().reverse(),a2,k2)){ if(!viavel(cand,a2,k2)) cand=cand.reverse(); rotas.splice(rotas.indexOf(rb),1); ra.s=cand; ra.a=a2; ra.kg=k2 } });
   /* cada rota: melhor ordem (2-opt pelos km, sem piorar as janelas) e o camião mais pequeno onde a carga cabe */
   var rotasL=partes.filter(function(s){ return longo[s.key] }).map(function(s){ return {s:[s], a:areaDe(s), kg:kgDe(s), longo:true} });
-  return {semLoc:semLoc, viagens:rotas.concat(rotasL).map(function(r){ var ord=melhorOrdem(r.s, ctx), tt=tiposOk(r.s).slice().reverse(), v=null;
+  return {semLoc:semLoc, viagens:rotasS.concat(rotas, rotasL).map(function(r){ var ord=melhorOrdem(r.s, ctx), tt=tiposOk(r.s).slice().reverse(), v=null;
     for(var i=0;i<tt.length;i++){ v={id:uid(), tipo:tt[i].id, linhas:[].concat.apply([], r.s.map(function(s){ return s.linhas.map(function(l){ return l.id }) })), ordem:ord.map(function(s){ return s.key })};
       var g=simular(v, ctx); if(!g.carga.fora && g.carga.kg<=tt[i].kg) break }
     /* chega tarde a alguma janela: sai mais cedo (até às 03:00) */
+    if(v && r.cam){ var cs=camSap(r.cam); v.camSap=r.cam; v.nome=cs.nome; if(cs.ext) v.transportadora=cs.nome }
     if(v && r.longo){ v.longo=true; return v }
     if(v){ var r2=simular(v, ctx), at=0; r2.ent.forEach(function(e){ if(!e.tarde||!e.jtxt) return; var J=janelaDe(e.s, ctx.d)[dsem(ctx.d)]||[], f=Math.max.apply(null, J.map(function(h){ return h[1] })); at=Math.max(at, e.cheg%1440-f+15) });
       if(at>0){ var s0=minDe(v.saida||CF.saida), s1=Math.max(180, s0-at); v.saida=hm(s1); if(simular(v, ctx).ent.some(function(e){ return e.tarde })) delete v.saida } }
@@ -304,7 +324,7 @@ function melhorOrdem(ss, ctx){ if(ss.length<3) return ss; var CF=ctx.CF, o=local
   while(mudou && n++<30){ mudou=false; for(var i=0;i<seq.length-1;i++) for(var j=i+1;j<seq.length;j++){ var c=seq.slice(0,i).concat(seq.slice(i,j+1).reverse(), seq.slice(j+1)), x=custo(c); if(x<melhor-0.01){ seq=c; melhor=x; mudou=true } } }
   return seq }
 
-window.Transportes={mapaDia:mapaDia, cfg:cfg, sap:sap, janelas:janelas, janelasTxt:janelasTxt, contexto:contexto, simular:simular, planCarga:planCarga, sugerir:sugerir, docDia:docDia, gravarDia:gravarDia, mudar:mudar,
+window.Transportes={mapaDia:mapaDia, mapaSig:mapaSig, camSap:camSap, cfg:cfg, sap:sap, janelas:janelas, janelasTxt:janelasTxt, contexto:contexto, simular:simular, planCarga:planCarga, sugerir:sugerir, docDia:docDia, gravarDia:gravarDia, mudar:mudar,
   pontos:pontos, regra:regra, ckDe:ckDe, local:local, tipo:tipo, PAL:PAL, TIPOS_DEF:TIPOS_DEF, LOCAIS_DEF:LOCAIS_DEF, hm:hm, dur:dur, tConduz:tConduz, minDe:minDe, km:km, corSer:corSer, corHex:corHex, uid:uid, dia:dia,
   podeEd:podeEd, transporteSap:transporteSap, aprendido:aprendido, parecido:parecido, nrm:nrm, recs:recs, paragemDe:paragemDe, aviso:aviso, ordemParagens:ordemParagens, addDias:addDias, amanha:amanha};
 })();

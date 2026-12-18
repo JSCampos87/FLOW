@@ -71,6 +71,51 @@ Function Lista(tr, campo, de, ate, radio)
   WScript.Echo tr & ": " & g.RowCount & " linhas"
 End Function
 
+' ZSD_REMESSAS dia a dia (data planeada de saída), com as remessas completas: cada linha leva a data à frente
+Function ListaDias(de, ate)
+  Dim d0, d1, d, cols, r, i, lin, cab, nl, x
+  On Error Resume Next
+  ListaDias = ""
+  d0 = DateSerial(CInt(Mid(de,7,4)), CInt(Mid(de,4,2)), CInt(Left(de,2)))
+  d1 = DateSerial(CInt(Mid(ate,7,4)), CInt(Mid(ate,4,2)), CInt(Left(ate,2)))
+  out.WriteLine "T" & vbTab & "ZSD_REMESSAS"
+  cab = False : nl = 0
+  For d = d0 To d1
+    If Weekday(d) <> 1 Then
+      x = Right("0" & Day(d), 2) & "." & Right("0" & Month(d), 2) & "." & Year(d)
+      Err.Clear
+      ses.StartTransaction "ZSD_REMESSAS" : Espera
+      ses.FindById("wnd[0]/usr/ctxtS_WADAT-LOW").Text = x
+      ses.FindById("wnd[0]/usr/ctxtS_WADAT-HIGH").Text = x
+      ses.FindById("wnd[0]/usr/chkP_COMP").Selected = True
+      If Err.Number <> 0 Then ListaDias = "ZSD_REMESSAS: ecrã de seleção diferente (" & Err.Description & ")" : Exit Function
+      ses.FindById("wnd[0]/tbar[1]/btn[8]").Press : Espera
+      Err.Clear
+      Set g = Achar(ses.FindById("wnd[0]"))
+      If Not g Is Nothing Then
+        Set cols = g.ColumnOrder
+        If Not cab Then
+          lin = "H" & vbTab & "WADAT=Dt.plan.mov.mercadoria"
+          For i = 0 To cols.Count - 1
+            lin = lin & vbTab & cols(i) & "=" & g.GetDisplayedColumnTitle(cols(i))
+          Next
+          out.WriteLine lin : cab = True
+        End If
+        For r = 0 To g.RowCount - 1
+          If r Mod 20 = 0 Then g.FirstVisibleRow = r : Espera
+          lin = "L" & vbTab & x
+          For i = 0 To cols.Count - 1
+            lin = lin & vbTab & Replace(Replace(g.GetCellValue(r, cols(i)), vbTab, " "), vbCrLf, " ")
+          Next
+          out.WriteLine lin : nl = nl + 1
+        Next
+      End If
+    End If
+  Next
+  WScript.Echo "ZSD_REMESSAS: " & nl & " linhas"
+End Function
+
+
 On Error Resume Next
 If WScript.Arguments.Count < 5 Then WScript.Echo "Uso: ler_logistica.vbs saida de_pend ate_pend de_rem ate_rem" : WScript.Quit 1
 Set app = GetObject("SAPGUI").GetScriptingEngine
@@ -91,7 +136,7 @@ Err.Clear
 Set out = fso.CreateTextFile(WScript.Arguments(0), True, True)
 Dim e1, e2
 e1 = Lista("ZSD_002", "S_EDATU", WScript.Arguments(1), WScript.Arguments(2), "RB_PEN")
-e2 = Lista("ZSD_REMESSAS", "S_WADAT", WScript.Arguments(3), WScript.Arguments(4), "")
+e2 = ListaDias(WScript.Arguments(3), WScript.Arguments(4))
 If e1 <> "" Then Fim "ERRO: " & e1, 1
 If e2 <> "" Then WScript.Echo "AVISO: " & e2
 Fim "OK", 0

@@ -3,7 +3,7 @@
 #
 # Documentos no FLOW
 #   flow_log_sap/pend_0, pend_1…  {json:{cols:[...], rows:[[...]]}, parte, lidoEm}   linhas da ZSD_002 (pendentes)
-#   flow_log_sap/rem_0…           idem, ZSD_REMESSAS (cliente, nome, transporte)
+#   flow_log_sap/rem_0…           idem, ZSD_REMESSAS (data de saída WADAT, recebedor, nome, transporte): é o Mapa de entregas
 #   flow_log_sap/mor_0…           idem, moradas da SAP (XD03) dos recebedores da mercadoria: cols code,nome,rua,cp,cidade,pais,clientes
 #   flow_log_sap/_leitor       {visto, estado, pc, partesPend, partesRem, de, ate}
 #   flow_log_sap/_pedido          {em}  o FLOW pede uma leitura já ("Ler agora"); este script lê-o de 10 em 10 minutos
@@ -143,7 +143,7 @@ try {
     if (-not $sapAberta) { Patch '_leitor' @{ visto = (Get-Date).ToUniversalTime().ToString('o'); estado = 'SAP fechada'; pc = $env:COMPUTERNAME }; Log 'SAP fechada: sem leitura.'; return }
   }
   $de = (Get-Date).AddDays(-$DiasAtras).ToString('dd.MM.yyyy'); $ate = (Get-Date).AddDays($DiasFrente).ToString('dd.MM.yyyy')
-  $deR = (Get-Date).AddDays(-2).ToString('dd.MM.yyyy'); $ateR = (Get-Date).AddDays(14).ToString('dd.MM.yyyy')
+  $deR = (Get-Date).AddDays(-1).ToString('dd.MM.yyyy'); $ateR = (Get-Date).AddDays(10).ToString('dd.MM.yyyy')  # ZSD_REMESSAS lida dia a dia (WADAT), com remessas completas
   $out = Join-Path $FlowDir 'logistica_saida.txt'
   if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
   $r = & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_logistica.vbs') $out $de $ate $deR $ateR 2>&1 | Out-String

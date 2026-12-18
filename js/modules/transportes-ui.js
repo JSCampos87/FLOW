@@ -43,8 +43,9 @@ async function sugerirDia(d, refazer, extra){
   /* só as linhas ainda livres de cada paragem */
   var st2={}; livres.forEach(function(k){ var s=ctx.st[k]; st2[k]=Object.assign({}, s, {linhas:s.linhas.filter(function(l){ return !usados[l.id] })}) }); ctx.st=Object.assign({}, ctx.st, st2);
   var r=X.sugerir(ctx, livres);
-  r.viagens.forEach(function(v){ v.nome=proxNome(p); p.viagens.push(v); (v.linhas||[]).forEach(function(i){ usados[i]=1 }) });
-  if(r.viagens.length || refazer) await X.gravarDia(p);
+  r.viagens.forEach(function(v){ if(!v.camSap || p.viagens.some(function(x){ return x.nome===v.nome })) v.nome=proxNome(p); p.viagens.push(v); (v.linhas||[]).forEach(function(i){ usados[i]=1 }) });
+  var sg=X.mapaSig(d); if(sg) p.mapaSap=sg;
+  if(r.viagens.length || refazer || sg) await X.gravarDia(p);
   return {n:r.viagens.length, semLoc:r.semLoc||0, usados:usados} }
 async function sugerirTudo(refazer, auto){
   X.aviso(auto? 'Dia ainda sem viagens: a sugerir…' : 'A calcular viagens…'); await new Promise(function(r){ setTimeout(r,30) });
@@ -159,6 +160,13 @@ function espelho(){ var ds=diasEspelho();
     '<p class="small muted" style="margin:0 0 8px">Organizei cada dia assim: juntei clientes diferentes no mesmo camião quando ficam no caminho e cabem, e ordenei as entregas pelo caminho mais curto. As horas contam autoestrada e estrada nacional, o regresso e as pausas do motorista (jornada máxima '+X.cfg().maxH+' h). Ajuste e fixe no Planeador.</p>'+
     ds.map(espelhoDia).join('')+'</div>' }
 /* organiza sozinho o dia seguinte de trabalho se ainda não houver plano (uma vez por sessão, só depois de os dados chegarem) */
+/* dias com Mapa de entregas na SAP (ZSD_REMESSAS) cujo plano gravado é de outro mapa: refaz as viagens não fixas, uma vez por sessão */
+function sincMapas(){ if(E.sincA || !X.podeEd() || !S.got_log_viagens || !S.got_log_sap) return; var dias=[];
+  for(var i=0;i<=10;i++){ var d=X.addDias(A.today(), i), doc=A.get('log_viagens', d), sg=X.mapaSig(d); E.sincD=E.sincD||{}; if(sg && doc && doc.mapaSap!==sg && !E.sincD[d+sg]){ E.sincD[d+sg]=1; dias.push(d) } }
+  if(!dias.length) return; E.sincA=1;
+  setTimeout(async function(){ var ant=F.tpa; F.tpa='0'; try{ for(var i=0;i<dias.length;i++){ var r=await sugerirDia(dias[i], true);
+      A.toast('Mapa de entregas da SAP de '+fdate(dias[i])+' atualizado: refiz o plano com '+r.n+' '+(r.n===1?'camião':'camiões')+' (as viagens fixas ficaram).') } }
+    finally{ F.tpa=ant; E.sincA=0 } }, 700) }
 function autoAmanha(){ var d=X.amanha(); if(E.autoA || !X.podeEd() || !S.got_log_viagens || !S.got_log_sap || A.get('log_viagens', d) || !X.sap().linhas.length) return; E.autoA=1; E.auto=E.auto||{}; E.auto[d]=1;
   setTimeout(async function(){ if(A.get('log_viagens', d)) return; var ant=F.tpa; F.tpa='0'; var r; try{ r=await sugerirDia(d, false) } finally{ F.tpa=ant }
     if(r&&r.n) A.toast('Já organizei o dia '+fdate(d)+': '+r.n+' '+(r.n>1?'camiões':'camião')+'. Veja o plano na Torre de controlo.') }, 600) }
@@ -448,7 +456,7 @@ A.register('transportes',{
     bindFilters(r);
     on('tpLer', lerAgora);
     on('tpGeo', function(){ localizarTodos(this) });
-    autoAmanha();
+    autoAmanha(); sincMapas();
     r.querySelectorAll('[data-abrev]').forEach(function(b){ b.onclick=function(){ E.abreV=E.abreV||{}; E.abreV[b.dataset.abrev]=!E.abreV[b.dataset.abrev]; A.render() } });
     r.querySelectorAll('[data-esp]').forEach(function(b){ b.onclick=function(){ F.tpd=b.dataset.d; if(b.dataset.esp==='carga') E.carga=b.dataset.v; S.tabs.tp=b.dataset.esp; A.render() } });
     r.querySelectorAll('[data-orgd]').forEach(function(b){ b.onclick=async function(){ b.disabled=true; b.textContent='A organizar…'; var ant=F.tpa; F.tpa='0'; var x; try{ x=await sugerirDia(b.dataset.orgd, false) } finally{ F.tpa=ant } A.toast(x&&x.n? 'Organizei '+fdate(b.dataset.orgd)+': '+x.n+' '+(x.n===1?'camião':'camiões')+'.' : 'Nada para organizar nesse dia.') } });

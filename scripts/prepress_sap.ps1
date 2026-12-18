@@ -85,6 +85,7 @@ function Interpretar([string]$ficheiro) {
       $d = [ordered]@{}
       foreach ($k in $h.Keys) { $d[$k] = Q $h[$k] }
       $d['ex'] = '[' + ($ex -join ',') + ']'; $d['ops'] = '[' + ($ops -join ',') + ']'; $d['comp'] = '[' + ($comp -join ',') + ']'; $d['rede'] = '[' + ($rede -join ',') + ']'
+      if (-not $erro -and -not $h['material']) { $erro = 'Leitura incompleta (sem material): volta a ler-se.' }   # sessão SAP baralhada devolve tudo vazio
       if ($erro) { $d['erro'] = Q $erro }
       $res[$of] = Obj $d
     }

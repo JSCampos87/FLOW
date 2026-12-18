@@ -117,7 +117,7 @@ function torre(){ var sp=X.sap(), hoje=A.today(), L=sp.linhas, lt=sp.leitor||{};
 /* ---------- espelho dos próximos dias (Torre de controlo): cada camião numa linha; tocar abre o detalhe ---------- */
 function cidadeDe(pt){ var R=X.recs()[(pt||{}).rec]||{}; return R.cidade||'' }
 var DSEM=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
-function diasEspelho(){ var o=[], d=X.amanha(); while(o.length<5){ if(new Date(d+'T12:00:00').getDay()!==0) o.push(d); d=X.addDias(d,1) } return o }
+function diasEspelho(){ var o=[], d=X.amanha(); while(o.length<5){ if(X.util(d)) o.push(d); d=X.addDias(d,1) } return o }
 /* vista de cima da carga, só para consulta */
 function miniCarga(g, r){ var T=g.T, sc=560/T.L, nome={}; r.ent.forEach(function(e,i){ nome[i]=(i+1)+'. '+e.s.cli });
   return '<svg viewBox="-4 -4 '+(T.L*sc+8)+' '+(T.W*sc+8)+'" class="tp-mini" role="img" aria-label="Arrumação no camião, vista de cima"><rect width="'+(T.L*sc)+'" height="'+(T.W*sc)+'" fill="var(--surface)" stroke="var(--fg)"/>'+

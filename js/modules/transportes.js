@@ -143,7 +143,9 @@ function aprendido(){ var L=A.list('log_viagens'); if(_apr.k===L) return _apr.v;
 
 /* ---------- plano do dia ---------- */
 /* o dia seguinte de trabalho (domingo passa para segunda) */
-function amanha(){ var d=addDias(A.today(),1); if(new Date(d+'T12:00:00').getDay()===0) d=addDias(d,1); return d }
+/* dia útil: segunda a sexta; o sábado só conta se a ZSD_REMESSAS tiver entregas a clientes nesse dia */
+function util(d){ var w=new Date(d+'T12:00:00').getDay(); return w>=1&&w<=5 || (w===6 && (mapaDia(d)||[]).length>0) }
+function amanha(){ var d=addDias(A.today(),1); while(!util(d)) d=addDias(d,1); return d }
 function dia(){ var d=fv('tpd', amanha()); return /^\d{4}-\d{2}-\d{2}$/.test(d)? d : A.today() }
 function docDia(d){ var p=A.get('log_viagens', d||dia()); return p? JSON.parse(JSON.stringify(A.clean(p))) : {data:d||dia(), viagens:[], origem:{}, ponto:{}, transf:[]} }
 function gravarDia(p){ p.origem=p.origem||{}; p.ponto=p.ponto||{}; p.transf=p.transf||[];
@@ -336,7 +338,7 @@ function melhorOrdem(ss, ctx){ if(ss.length<3) return ss; var CF=ctx.CF, o=local
   while(mudou && n++<30){ mudou=false; for(var i=0;i<seq.length-1;i++) for(var j=i+1;j<seq.length;j++){ var c=seq.slice(0,i).concat(seq.slice(i,j+1).reverse(), seq.slice(j+1)), x=custo(c); if(x<melhor-0.01){ seq=c; melhor=x; mudou=true } } }
   return seq }
 
-window.Transportes={mapaDia:mapaDia, faturadas:faturadas, mapaSig:mapaSig, camSap:camSap, cfg:cfg, sap:sap, janelas:janelas, janelasTxt:janelasTxt, contexto:contexto, simular:simular, planCarga:planCarga, sugerir:sugerir, docDia:docDia, gravarDia:gravarDia, mudar:mudar,
+window.Transportes={util:util, mapaDia:mapaDia, faturadas:faturadas, mapaSig:mapaSig, camSap:camSap, cfg:cfg, sap:sap, janelas:janelas, janelasTxt:janelasTxt, contexto:contexto, simular:simular, planCarga:planCarga, sugerir:sugerir, docDia:docDia, gravarDia:gravarDia, mudar:mudar,
   pontos:pontos, regra:regra, ckDe:ckDe, local:local, tipo:tipo, PAL:PAL, TIPOS_DEF:TIPOS_DEF, LOCAIS_DEF:LOCAIS_DEF, hm:hm, dur:dur, tConduz:tConduz, minDe:minDe, km:km, corSer:corSer, corHex:corHex, uid:uid, dia:dia,
   podeEd:podeEd, transporteSap:transporteSap, aprendido:aprendido, parecido:parecido, nrm:nrm, recs:recs, paragemDe:paragemDe, aviso:aviso, ordemParagens:ordemParagens, addDias:addDias, amanha:amanha};
 })();

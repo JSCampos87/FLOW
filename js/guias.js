@@ -385,7 +385,7 @@ G['posto-']={s:'Registar a produção desta máquina',
   x:[[OK,'A produzir'],[BAD,'Parada']]};
 A.GUIAS=G;
 
-function aberto(r){ try{ return localStorage.getItem('flow_guia_'+r)!=='0' }catch(e){ return true } }
+function aberto(r){ try{ return localStorage.getItem('flow_guia_'+r)==='1' }catch(e){ return false } }
 function guarda(r,v){ try{ localStorage.setItem('flow_guia_'+r, v?'1':'0') }catch(e){} }
 
 A.guia=function(main, r){
@@ -394,13 +394,19 @@ A.guia=function(main, r){
   var h=main.querySelector('.head, .shero'), sec=A.sectorOf(r), c=(sec&&sec.c)||'var(--brand)';
   var el=document.createElement('details'); el.className='guia'; el.style.setProperty('--c',c); if(aberto(r)) el.open=true;
   el.innerHTML='<summary><span class="q">?</span><span>Como funciona</span><span class="gs">'+esc(g.s||'')+'</span><span class="gt">'+'Guia'+'</span></summary>'+
-    '<div class="guia-b"><div class="guia-steps">'+g.p.map(function(p,i){ return (i?'<span class="guia-arr">'+ARR+'</span>':'')+
-      '<div class="guia-step"><div class="gi"><b></b>'+svg(p[0])+'</div><h4>'+esc(p[1])+'</h4><p>'+esc(p[2])+'</p></div>' }).join('')+'</div>'+
+    /* passos compactos: só o título; o texto de cada passo abre ao clicar */
+    '<div class="guia-b"><p class="guia-dica">Clique num passo para saber como funciona.</p><div class="guia-steps">'+g.p.map(function(p,i){
+      return '<button type="button" class="guia-step" data-i="'+i+'" aria-expanded="false"><b>'+(i+1)+'</b>'+svg(p[0])+'<span>'+esc(p[1])+'</span></button>' }).join('')+'</div>'+
+    '<div class="guia-txt" hidden></div>'+
     (g.x? '<div class="guia-x">'+g.x.map(function(x){ return '<span><i style="background:'+x[0]+'"></i>'+esc(x[1])+'</span>' }).join('')+'</div>' : '')+
     (g.d? '<div class="guia-d">'+g.d+'</div>' : '')+
     '<div class="guia-ok"><button type="button" class="btn sm ghost">Percebi, esconder</button></div></div>';
   el.addEventListener('toggle',function(){ guarda(r, el.open) });
   el.querySelector('.guia-ok button').onclick=function(){ el.open=false };
+  var txt=el.querySelector('.guia-txt');
+  el.querySelectorAll('.guia-step').forEach(function(b){ b.onclick=function(){ var on=b.getAttribute('aria-expanded')!=='true', p=g.p[+b.dataset.i];
+    el.querySelectorAll('.guia-step').forEach(function(x){ x.setAttribute('aria-expanded','false') });
+    if(on){ b.setAttribute('aria-expanded','true'); txt.innerHTML='<h4>'+(+b.dataset.i+1)+'. '+esc(p[1])+'</h4><p>'+esc(p[2])+'</p>'; txt.hidden=false } else txt.hidden=true } });
   if(h) h.after(el); else main.prepend(el);
 };
 })();

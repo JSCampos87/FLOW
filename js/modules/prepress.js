@@ -301,6 +301,11 @@ A.register('prepress',{
     if(!P) return h+cola+'<div class="panel empty">'+(planos().length? 'Ainda sem plano da '+esc(pmAtual())+'. Importe o plano desta máquina.' : 'Ainda sem plano.')+'</div>'+leitorHtml();
     if(!P) return h+cola+'<div class="panel empty">Ainda sem plano. Importe o plano de produção (PDF do SAP, Excel ou texto): o FLOW encontra as OF e vai à SAP buscar os materiais.</div>'+leitorHtml();
     var lista=P.ofs.map(function(of, i){ return {of:of, i:i} });
+    /* ordem agrupada: só a OF mãe tem linha (as filhas são os modelos dela e partilham chapas e preparação: veem-se no detalhe da mãe).
+       Se a mãe não estiver no plano, fica a primeira filha a representar o grupo (pedido da prepress, 18/12/2026) */
+    var noPlano={}, rep={}; lista.forEach(function(x){ noPlano[x.of]=1 });
+    lista=lista.filter(function(x){ var g=grupo(x.of); if(g.length<2) return true; if(noPlano[g[0]]) return x.of===g[0]; if(rep[g[0]]) return false; rep[g[0]]=1; return true })
+      .map(function(x, k){ return {of:x.of, i:k} });
     var est=lista.map(function(x){ return estado(x.of).k }), cont=function(k){ return est.filter(function(e){ return e===k }).length };
     var maqs={}; lista.forEach(function(x){ var s=sap(x.of), a=s&&!s.erro? analisa(s) : null; var m=(a&&a.maq)||(P.maq&&P.maq[x.of]); if(m) maqs[m]=1 });
     var q=E.q.toLowerCase(), vis=lista.filter(function(x){ var e=estado(x.of).k, s=sap(x.of);

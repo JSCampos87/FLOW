@@ -147,12 +147,13 @@ function linhaV(v, i, r, ctx, d){ var cl={}; r.ent.forEach(function(e){ cl[e.s.c
 function espelhoDia(d){ var p=X.docDia(d), ant=F.tpa; F.tpa='0'; var ctx; try{ ctx=X.contexto(d,p) } finally{ F.tpa=ant }
   var vs=p.viagens.filter(function(v){ return (v.linhas||[]).length }), naV={}; p.viagens.forEach(function(v){ (v.linhas||[]).forEach(function(id){ naV[id]=1 }) });
   var livres=0; Object.keys(ctx.L).forEach(function(id){ if(!naV[id]) livres+=ctx.L[id].pal||0 });
-  var dt=new Date(d+'T12:00:00'), tit=DSEM[dt.getDay()]+' '+fdate(d).slice(0,5);
-  if(!vs.length) return '<div class="tp-esdia"><div class="tp-esdh"><h3>'+esc(tit)+'</h3><span class="small muted">'+(livres? 'por organizar · '+pal(livres) : 'sem entregas na SAP')+'</span>'+(livres&&X.podeEd()?'<button class="btn sm primary" data-orgd="'+d+'">Organizar este dia</button>':'')+'</div></div>';
+  var dt=new Date(d+'T12:00:00'), tit=DSEM[dt.getDay()]+' '+fdate(d).slice(0,5), fat=X.faturadas(d);
+  var fatH=fat.length? '<p class="small muted tp-esln">Já faturado na SAP (saiu): '+fat.map(function(n){ return esc(n.split(/[,(]/)[0].trim()) }).join(', ')+'</p>' : '';
+  if(!vs.length) return '<div class="tp-esdia"><div class="tp-esdh"><h3>'+esc(tit)+'</h3><span class="small muted">'+(livres? 'por organizar · '+pal(livres) : fat.length? 'tudo faturado' : 'sem entregas na SAP')+'</span>'+(livres&&X.podeEd()?'<button class="btn sm primary" data-orgd="'+d+'">Organizar este dia</button>':'')+'</div>'+fatH+'</div>';
   var sims=vs.map(function(v){ return X.simular(v, ctx) }), prop=[], lon=[], tp=0, km=0;
   vs.forEach(function(v,i){ (v.longo? lon : prop).push(i); if(!v.longo){ tp+=sims[i].carga.pal; km+=v.kmReal||sims[i].km } });
   var grp=prop.filter(function(i){ var c={}; sims[i].ent.forEach(function(e){ c[e.s.cli]=1 }); return Object.keys(c).length>1 }).length;
-  return '<div class="tp-esdia"><div class="tp-esdh"><h3>'+esc(tit)+'</h3><span class="small muted">'+prop.length+' '+(prop.length===1?'camião':'camiões')+' · '+pal(tp)+' · '+fmt(km,0)+' km'+(grp?' · '+grp+' com grupagem':'')+(livres?' · <b>'+pal(livres)+' ainda por planear</b>':'')+'</span></div>'+
+  return '<div class="tp-esdia"><div class="tp-esdh"><h3>'+esc(tit)+'</h3><span class="small muted">'+prop.length+' '+(prop.length===1?'camião':'camiões')+' · '+pal(tp)+' · '+fmt(km,0)+' km'+(grp?' · '+grp+' com grupagem':'')+(livres?' · <b>'+pal(livres)+' ainda por planear</b>':'')+'</span></div>'+fatH+
     '<div class="tp-esl">'+prop.map(function(i){ return linhaV(vs[i], i, sims[i], ctx, d) }).join('')+'</div>'+
     (lon.length? '<p class="small muted tp-esln">Longo curso, para transportadora: ida e volta não cabe em '+ctx.CF.maxH+' h de jornada, por isso não entra na grupagem.</p><div class="tp-esl">'+lon.map(function(i){ return linhaV(vs[i], i, sims[i], ctx, d) }).join('')+'</div>' : '')+'</div>' }
 function espelho(){ var ds=diasEspelho();

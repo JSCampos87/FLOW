@@ -66,7 +66,7 @@ function tabelaSap(pref){ var cols=null, rows=[];
 function sap(){ var L=A.list('log_sap'); if(_sap.k===L) return _sap.v;
   var P=tabelaSap('pend'), R=tabelaSap('rem'), ix=function(T,c){ return T.cols.indexOf(c) }, g=function(T,r,c){ var i=ix(T,c); return i>=0? String(r[i]||'').trim() : '' };
   var SP=window.Embalamento&&Embalamento.specs? Embalamento.specs() : {}, CF=cfg(), linhas=[];
-  P.rows.forEach(function(r){ if(g(P,r,'ABGRU')) return;
+  P.rows.forEach(function(r){ if(g(P,r,'ABGRU')) return; if(/^85/.test(g(P,r,'VBELN_P').replace(/^0+/,''))) return;   /* guias 0085… não são entregas */
     var d=iso(g(P,r,'EDATU')), q=numSap(g(P,r,'ZZWMENG')), mm=g(P,r,'ZZMATNR').replace(/^0+/,''), enc=g(P,r,'VBELN').replace(/^0+/,''), it=g(P,r,'POSNR');
     if(!d || !(q>0)) return;
     var s=SP[mm]||{}, unP=+s.unPalete||0, pal=numSap(g(P,r,'ZZPALETES')), dim=dimPal(s.palete), alt=+s.alturaPalete||CF.alturaPal;
@@ -157,17 +157,17 @@ function planeadasFora(d){ var o={}; A.list('log_viagens').forEach(function(doc)
 
 /* Mapa de entregas do dia = ZSD_REMESSAS (data planeada de saída), lida dia a dia com as remessas completas.
    Cada recebedor com o transporte da SAP (C01 PTG, C02 PTG… ou transportadora). Ficam de fora os armazéns internos e «TRANSP CLIENTE».
-   Estado da remessa: A em construção, B fechada, C faturada. As faturadas (ESTADO=C: só aparecem com «Exibir remessas completas») já saíram:
-   não se planeiam, mesmo que a ZSD_002 ainda as mostre como pendentes. Dia só com faturadas = mapa vazio (nada a planear). */
+   Só guias 0080… (as 0085… não são entregas). Estado da remessa: A em construção, B fechada, C faturada; as faturadas planeiam-se na mesma
+   (fatura-se antes de a carga sair). */
 function interna(r){ return !r.nome || /^(pg |graphicsleader)/i.test(r.nome) || /transp\s*cliente/i.test(r.tr) }
 function faturadas(d){ var o={}; sap().rem.forEach(function(r){ if(r.d===d && r.est==='C' && !interna(r)) o[r.nome]=1 }); return Object.keys(o) }
 var _mp={k:null, v:{}};
 function mapaDia(d){ var sp=sap(); if(_mp.k!==sp){ _mp={k:sp, v:{}} } if(d in _mp.v) return _mp.v[d]; var g={};
-  var tem=false; sp.rem.forEach(function(r){ if(r.d!==d || interna(r)) return; tem=true; if(r.est==='C') return;
+  var tem=false; sp.rem.forEach(function(r){ if(r.d!==d || interna(r)) return; tem=true;
     var k=r.kunnr+'|'+r.tr, e=g[k]=g[k]||{cod:r.kunnr, nome:r.nome, cam:r.tr, n:0}; e.n++ });
   var es=Object.keys(g).map(function(k){ return g[k] }); return _mp.v[d]=tem? es : null }
 /* assinatura do mapa do dia: quando muda na SAP, o plano gravado refaz-se (as viagens fixas ficam) */
-function mapaSig(d){ var es=mapaDia(d); return es? 'v3;'+es.map(function(e){ return e.cod+'|'+e.cam+'|'+e.n }).sort().join(';') : '' }
+function mapaSig(d){ var es=mapaDia(d); return es? 'v4;'+es.map(function(e){ return e.cod+'|'+e.cam+'|'+e.n }).sort().join(';') : '' }
 /* entradas do mapa a que pode pertencer uma linha da ZSD_002: pelo recebedor do cliente (XD03) ou pelo nome.
    Um cliente em vários transportes (ex.: Lactogal no C01 e no C02) tem várias; as linhas repartem-se pelo n.º de linhas de cada remessa. */
 function doMapa(es, l, sp){ var cods=(l.ncli&&sp.porCli[l.ncli])||[], a=es.filter(function(e){ return e.cod && (e.cod===l.ncli || cods.indexOf(e.cod)>=0) });
@@ -187,7 +187,7 @@ function contexto(d, p){ p=p||docDia(d); var CF=cfg(), sp=sap(), fora=planeadasF
     var cs=e? camSap(e.cam) : null; if(e) usadas[e.cod+'|'+e.cam]=1;
     var r=regra(l.cli), ps=pontos(l.cli), pid=(p.ponto||{})[l.id], pt=ps.filter(function(x){ return x.id===pid })[0]||(e&&ps.filter(function(x){ return x.rec===e.cod })[0])||ps[0]||null;
     var org=(p.origem||{})[l.id] || (r&&r.origem) || (cs&&cs.org) || CF.origem;
-    L[l.id]=Object.assign({}, l, {ponto:pt, org:org, regra:r, atrasada:l.d<d}, e? {camSap:e.cam} : {}) });
+    L[l.id]=Object.assign({}, l, {ponto:pt, org:org, regra:r, atrasada:l.d<d}, e? {camSap:e.cam, nomeRec:e.nome} : {}) });
   /* recebedores do mapa sem nenhuma linha na ZSD_002: entram com uma palete estimada por linha da remessa */
   if(mp){ var Rc=recs(); mp.forEach(function(e){ var cs=camSap(e.cam), id='rm_'+A.idKey(d+'_'+e.cod+'_'+cs.nome); if(usadas[e.cod+'|'+e.cam] || fora[id] || mp.some(function(x){ return x!==e && x.nome===e.nome && usadas[x.cod+'|'+x.cam] })) return;
     var ps=Rc[e.cod]? [pontoDe(Rc[e.cod])] : pontos(e.nome), r=regra(e.nome);

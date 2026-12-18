@@ -136,7 +136,7 @@ function detalheV(v, r, ctx, d){ var CF=ctx.CF, org=r.orgs.map(function(o){ retu
     '<div class="tp-esc"><div>'+miniCarga(r.plan, r)+'<p class="small muted" style="margin:4px 0 0">Vista de cima · cabine à esquerda · cada cor é um cliente (número = ordem de entrega).</p></div>'+
       '<div class="tp-esb"><button class="btn sm" data-esp="plan" data-d="'+d+'" data-v="'+v.id+'">Abrir no Planeador</button><button class="btn sm" data-esp="carga" data-d="'+d+'" data-v="'+v.id+'">Carga 2D / 3D</button></div></div></div>' }
 function linhaV(v, i, r, ctx, d){ var cl={}; r.ent.forEach(function(e){ cl[e.s.cli]=1 }); var nc=Object.keys(cl).length, ab=E.abreV&&E.abreV[v.id], dura=r.viol.filter(function(x){ return x.dura }).length, av=r.viol.length;
-  var rota=r.ent.map(function(e){ var c=cidadeDe(e.s.ponto); return '<b>'+esc(e.s.cli.split(/[,(]/)[0].trim())+'</b>'+(c?' <span class="small muted">'+esc(c)+'</span>':'') }).join(' <span class="muted">→</span> ');
+  var rota=r.ent.map(function(e){ var c=cidadeDe(e.s.ponto); return '<b>'+esc(((e.s.linhas[0]||{}).nomeRec||e.s.cli).split(/[,(]/)[0].trim())+'</b>'+(c?' <span class="small muted">'+esc(c)+'</span>':'') }).join(' <span class="muted">→</span> ');
   return '<div class="tp-es'+(ab?' on':'')+'" style="--vc:'+X.corSer(i)+'"><button type="button" class="tp-esh" data-abrev="'+v.id+'" aria-expanded="'+(ab?'true':'false')+'">'+
     '<span class="tp-esn"><b>'+esc(nomeV(v))+(r.orgs.length? ' <span class="small muted">'+esc(r.orgs.join('+'))+'</span>' : '')+'</b><span class="small muted">'+esc(r.T.nome)+'</span></span>'+
     '<span class="tp-est mono">'+esc(v.saida||ctx.CF.saida)+' → '+(r.volta? hm(r.volta.cheg) : hm(r.fim))+'<span class="small muted">'+X.dur(r.min)+'</span></span>'+
@@ -147,7 +147,7 @@ function linhaV(v, i, r, ctx, d){ var cl={}; r.ent.forEach(function(e){ cl[e.s.c
 function espelhoDia(d){ var p=X.docDia(d), ant=F.tpa; F.tpa='0'; var ctx; try{ ctx=X.contexto(d,p) } finally{ F.tpa=ant }
   var vs=p.viagens.filter(function(v){ return (v.linhas||[]).length }), naV={}; p.viagens.forEach(function(v){ (v.linhas||[]).forEach(function(id){ naV[id]=1 }) });
   var livres=0; Object.keys(ctx.L).forEach(function(id){ if(!naV[id]) livres+=ctx.L[id].pal||0 });
-  var dt=new Date(d+'T12:00:00'), tit=DSEM[dt.getDay()]+' '+fdate(d).slice(0,5), fat=X.faturadas(d);
+  var dt=new Date(d+'T12:00:00'), tit=DSEM[dt.getDay()]+' '+fdate(d).slice(0,5), fat=[];
   var fatH=fat.length? '<p class="small muted tp-esln">Já faturado na SAP (saiu): '+fat.map(function(n){ return esc(n.split(/[,(]/)[0].trim()) }).join(', ')+'</p>' : '';
   if(!vs.length) return '<div class="tp-esdia"><div class="tp-esdh"><h3>'+esc(tit)+'</h3><span class="small muted">'+(livres? 'por organizar · '+pal(livres) : fat.length? 'tudo faturado' : 'sem entregas na SAP')+'</span>'+(livres&&X.podeEd()?'<button class="btn sm primary" data-orgd="'+d+'">Organizar este dia</button>':'')+'</div>'+fatH+'</div>';
   var sims=vs.map(function(v){ return X.simular(v, ctx) }), prop=[], lon=[], tp=0, km=0;

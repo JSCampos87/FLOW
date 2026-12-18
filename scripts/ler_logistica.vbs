@@ -71,7 +71,7 @@ Function Lista(tr, campo, de, ate, radio)
   WScript.Echo tr & ": " & g.RowCount & " linhas"
 End Function
 
-' ZSD_REMESSAS dia a dia (data planeada de saída). Cada dia lê-se duas vezes: sem e com "Exibir remessas completas".
+' ZSD_REMESSAS dia a dia (data planeada de saída), só as guias 0080& (entregas a clientes; as 0085& não contam). Cada dia lê-se duas vezes: sem e com "Exibir remessas completas".
 ' As linhas que só aparecem com as completas são remessas faturadas (estado C): saem com ESTADO=C; as outras (A em construção, B fechada) com ESTADO=AB.
 Function ListaDias(de, ate)
   Dim d0, d1, d, cols, r, i, lin, cab, nl, x, ab, kk, est
@@ -89,6 +89,8 @@ Function ListaDias(de, ate)
       ses.StartTransaction "ZSD_REMESSAS" : Espera
       ses.FindById("wnd[0]/usr/ctxtS_WADAT-LOW").Text = x
       ses.FindById("wnd[0]/usr/ctxtS_WADAT-HIGH").Text = x
+      ses.FindById("wnd[0]/usr/ctxtS_VBELN-LOW").Text = "0080000000"
+      ses.FindById("wnd[0]/usr/ctxtS_VBELN-HIGH").Text = "0080999999"
       ses.FindById("wnd[0]/usr/chkP_COMP").Selected = False
       If Err.Number <> 0 Then ListaDias = "ZSD_REMESSAS: ecrã de seleção diferente (" & Err.Description & ")" : Exit Function
       ses.FindById("wnd[0]/tbar[1]/btn[8]").Press : Espera
@@ -105,6 +107,8 @@ Function ListaDias(de, ate)
       ses.StartTransaction "ZSD_REMESSAS" : Espera
       ses.FindById("wnd[0]/usr/ctxtS_WADAT-LOW").Text = x
       ses.FindById("wnd[0]/usr/ctxtS_WADAT-HIGH").Text = x
+      ses.FindById("wnd[0]/usr/ctxtS_VBELN-LOW").Text = "0080000000"
+      ses.FindById("wnd[0]/usr/ctxtS_VBELN-HIGH").Text = "0080999999"
       ses.FindById("wnd[0]/usr/chkP_COMP").Selected = True
       If Err.Number <> 0 Then ListaDias = "ZSD_REMESSAS: ecrã de seleção diferente (" & Err.Description & ")" : Exit Function
       ses.FindById("wnd[0]/tbar[1]/btn[8]").Press : Espera

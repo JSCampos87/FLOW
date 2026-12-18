@@ -161,7 +161,7 @@ function mapaDia(d){ var sp=sap(); if(_mp.k!==sp){ _mp={k:sp, v:{}} } if(d in _m
     var k=r.kunnr+'|'+r.tr, e=g[k]=g[k]||{cod:r.kunnr, nome:r.nome, cam:r.tr, n:0}; e.n++ });
   var es=Object.keys(g).map(function(k){ return g[k] }); return _mp.v[d]=es.length? es : null }
 /* assinatura do mapa do dia: quando muda na SAP, o plano gravado refaz-se (as viagens fixas ficam) */
-function mapaSig(d){ var es=mapaDia(d); return es? es.map(function(e){ return e.cod+'|'+e.cam+'|'+e.n }).sort().join(';') : '' }
+function mapaSig(d){ var es=mapaDia(d); return es? 'v2;'+es.map(function(e){ return e.cod+'|'+e.cam+'|'+e.n }).sort().join(';') : '' }
 /* entrada do mapa a que pertence uma linha da ZSD_002: pelo recebedor do cliente (XD03) ou pelo nome */
 function doMapa(es, l, sp){ var cods=(l.ncli&&sp.porCli[l.ncli])||[];
   return es.filter(function(e){ return e.cod && (e.cod===l.ncli || cods.indexOf(e.cod)>=0) })[0] || es.filter(function(e){ return parecido(l.cli, e.nome)>=0.75 })[0] || null }
@@ -267,12 +267,15 @@ function simular(v, ctx){ var CF=ctx.CF, T=tipo(v.tipo), ord=ordemParagens(v, ct
 
 /* ---------- otimizador: sugere viagens para as paragens ainda livres ---------- */
 function sugerir(ctx, livres){ var CF=ctx.CF, T=CF.tipos.slice().sort(function(a,b){ return b.L*b.W-a.L*a.W || (+b.custoKm||0)-(+a.custoKm||0) || b.H-a.H }), base=local(CF.origem)||local('GLP');
-  var st=livres.map(function(k){ return ctx.st[k] }).filter(function(s){ return s && s.ponto && s.ponto.lat!=null });
-  var semLoc=livres.length-st.length;
+  var camDe=function(s){ return (s.linhas.filter(function(l){ return l.camSap })[0]||{}).camSap||'' };
+  /* paragens com transporte na SAP entram no seu camião mesmo sem localização (ficam com aviso) */
+  var todas=livres.map(function(k){ return ctx.st[k] }).filter(Boolean), comCam=todas.filter(function(s){ return camDe(s) });
+  var st=todas.filter(function(s){ return !camDe(s) && s.ponto && s.ponto.lat!=null });
+  var semLoc=todas.length-comCam.length-st.length;
   /* área de chão aproximada de cada paragem: pegadas ÷ níveis possíveis */
   var areaDe=function(s){ return s.linhas.reduce(function(t,l){ var nv=Math.min(CF.empilhar, (l.regra&&+l.regra.empilhar)||9, Math.max(1, Math.floor((T[0].H-5)/Math.max(25,l.h||120)))); return t+(l.pal||1)*(l.l||120)*(l.w||80)/nv },0) };
   var kgDe=function(s){ return s.linhas.reduce(function(t,l){ return t+(l.pal||1)*(l.kg||350) },0) };
-  var tiposOk=function(ss){ return T.filter(function(t){ return ss.every(function(s){ var v1=(s.ponto.veiculos||[]), v2=((s.regra||{}).veiculos||[]); return (!v1.length||v1.indexOf(t.id)>=0) && (!v2.length||v2.indexOf(t.id)>=0) }) }) };
+  var tiposOk=function(ss){ return T.filter(function(t){ return ss.every(function(s){ var v1=((s.ponto||{}).veiculos||[]), v2=((s.regra||{}).veiculos||[]); return (!v1.length||v1.indexOf(t.id)>=0) && (!v2.length||v2.indexOf(t.id)>=0) }) }) };
   /* paragem maior do que o maior camião: divide-se pelas linhas (cada parte vai num camião) */
   var cap=T[0].L*T[0].W*0.93, capKg=T[0].kg, partes=[];
   st.forEach(function(s){ if(areaDe(s)<=cap && kgDe(s)<=capKg){ partes.push(s); return }
@@ -284,8 +287,8 @@ function sugerir(ctx, livres){ var CF=ctx.CF, T=CF.tipos.slice().sort(function(a
   var longo={}; partes.forEach(function(s){ if(longo[s.key]!=null) return; var v={tipo:T[0].id, linhas:s.linhas.map(function(l){ return l.id }), ordem:[s.key]}; longo[s.key]=simular(v, ctx).min/60>CF.maxH });
   st=partes.filter(function(s){ return !longo[s.key] });
   /* com o Mapa de entregas da SAP: um camião por transporte (C01 PTG…), como a logística o definiu; o FLOW só ordena e calcula */
-  var camDe=function(s){ return (s.linhas.filter(function(l){ return l.camSap })[0]||{}).camSap||'' }, porCam={};
-  partes.forEach(function(s){ var c=camDe(s); if(c) (porCam[c]=porCam[c]||[]).push(s) });
+  var porCam={};
+  comCam.forEach(function(s){ var c=camDe(s); (porCam[c]=porCam[c]||[]).push(s) });
   var rotasS=Object.keys(porCam).map(function(c){ var ss=porCam[c]; return {s:ss, a:ss.reduce(function(t,s){ return t+areaDe(s) },0), kg:ss.reduce(function(t,s){ return t+kgDe(s) },0), cam:c} });
   st=st.filter(function(s){ return !camDe(s) }); partes=partes.filter(function(s){ return !camDe(s) });
   var rotas=st.map(function(s){ return {s:[s], a:areaDe(s), kg:kgDe(s)} });

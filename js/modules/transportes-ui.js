@@ -136,9 +136,9 @@ function detalheV(v, r, ctx, d){ var CF=ctx.CF, org=r.orgs.map(function(o){ retu
     '<div class="tp-esc"><div>'+miniCarga(r.plan, r)+'<p class="small muted" style="margin:4px 0 0">Vista de cima · cabine à esquerda · cada cor é um cliente (número = ordem de entrega).</p></div>'+
       '<div class="tp-esb"><button class="btn sm" data-esp="plan" data-d="'+d+'" data-v="'+v.id+'">Abrir no Planeador</button><button class="btn sm" data-esp="carga" data-d="'+d+'" data-v="'+v.id+'">Carga 2D / 3D</button></div></div></div>' }
 function linhaV(v, i, r, ctx, d){ var cl={}; r.ent.forEach(function(e){ cl[e.s.cli]=1 }); var nc=Object.keys(cl).length, ab=E.abreV&&E.abreV[v.id], dura=r.viol.filter(function(x){ return x.dura }).length, av=r.viol.length;
-  var rota=r.ent.map(function(e){ var c=cidadeDe(e.s.ponto); return esc(e.s.cli.split(/[,(]/)[0].trim())+(c?' <span class="muted">('+esc(c)+')</span>':'') }).join(' → ');
+  var rota=r.ent.map(function(e){ var c=cidadeDe(e.s.ponto); return '<b>'+esc(e.s.cli.split(/[,(]/)[0].trim())+'</b>'+(c?' <span class="small muted">'+esc(c)+'</span>':'') }).join(' <span class="muted">→</span> ');
   return '<div class="tp-es'+(ab?' on':'')+'" style="--vc:'+X.corSer(i)+'"><button type="button" class="tp-esh" data-abrev="'+v.id+'" aria-expanded="'+(ab?'true':'false')+'">'+
-    '<span class="tp-esn"><b>'+esc(nomeV(v))+'</b><span class="small muted">'+esc(r.T.nome)+'</span></span>'+
+    '<span class="tp-esn"><b>'+esc(nomeV(v))+(r.orgs.length? ' <span class="small muted">'+esc(r.orgs.join('+'))+'</span>' : '')+'</b><span class="small muted">'+esc(r.T.nome)+'</span></span>'+
     '<span class="tp-est mono">'+esc(v.saida||ctx.CF.saida)+' → '+(r.volta? hm(r.volta.cheg) : hm(r.fim))+'<span class="small muted">'+X.dur(r.min)+'</span></span>'+
     '<span class="tp-esr">'+rota+'</span>'+
     '<span class="tp-esm"><b>'+pal(r.carga.pal)+'</b> · '+Math.round(r.carga.area*100)+'%</span>'+

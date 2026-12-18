@@ -18,6 +18,15 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'flow_login.ps1')
 New-Item -ItemType Directory -Force $FlowDir | Out-Null
 $LOG = Join-Path $FlowDir 'sap.log'
+# uma só leitura SAP de cada vez neste PC: os leitores do FLOW (logística, pré-impressão, materiais) abrem cada um uma sessão nova
+# e usam a última aberta; se correrem ao mesmo tempo, um apanha a sessão do outro (ex.: CO03 a dar «OF não encontrada»)
+function ComSap([scriptblock]$Bloco) {
+  $mx = New-Object System.Threading.Mutex($false, 'Global\FLOW_SAP'); $tem = $false
+  try { $tem = $mx.WaitOne([TimeSpan]::FromMinutes(25)) } catch [System.Threading.AbandonedMutexException] { $tem = $true }
+  if (-not $tem) { $mx.Dispose(); throw 'SAP ocupada por outro leitor do FLOW há mais de 25 min.' }
+  try { & $Bloco } finally { $mx.ReleaseMutex(); $mx.Dispose() }
+}
+
 function Log($m) { $l = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $m; Add-Content -LiteralPath $LOG -Value $l -Encoding UTF8; Write-Host $l }
 $inv = [Globalization.CultureInfo]::InvariantCulture
 function Q([string]$t) { '"' + $t.Replace('\', '\\').Replace('"', '\"').Replace("`r", ' ').Replace("`n", ' ').Replace("`t", ' ') + '"' }
@@ -162,7 +171,7 @@ try {
   New-Item -ItemType Directory -Force $Pasta | Out-Null
   if ($SAP) {
     $vbs = Join-Path $PSScriptRoot 'exportar_sap.vbs'
-    $out = & cscript.exe //nologo $vbs $Pasta $Classes 2>&1 | Out-String
+    $out = ComSap { & cscript.exe //nologo $vbs $Pasta $Classes 2>&1 | Out-String }
     if ($LASTEXITCODE -ne 0) { throw ('Exportação da SAP falhou: ' + $out.Trim()) }
     Log ('SAP: ' + ($out.Trim() -replace '\s*\r?\n\s*', ' | '))
     # clientes novos: os n.º das specs que ainda não estão em clientes.txt são lidos na XD03 (só consulta) e acrescentados
@@ -174,7 +183,7 @@ try {
         $novos = @{}; for ($i = $hi + 1; $i -lt $L.Count; $i++) { $v = ($L[$i].Split("`t")[$ci] + '').Trim(); if ($v -match '^\d{5,10}$' -and -not $ja.ContainsKey($v)) { $novos[$v] = 1 } }
         if ($novos.Count) { $tl = Join-Path $Pasta 'clientes_novos.txt'; $ts = Join-Path $Pasta 'clientes_lidos.txt'
           [IO.File]::WriteAllLines($tl, [string[]]$novos.Keys)
-          $o2 = & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_clientes.vbs') $tl $ts 2>&1 | Out-String
+          $o2 = ComSap { & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_clientes.vbs') $tl $ts 2>&1 | Out-String }
           if (Test-Path -LiteralPath $ts) { $add = @([IO.File]::ReadAllLines($ts, [Text.Encoding]::Unicode) | Where-Object { $_.Split("`t").Count -ge 2 -and $_.Split("`t")[1].Trim() })
             if ($add.Count) { [IO.File]::AppendAllLines($fc, [string[]]$add, [Text.Encoding]::Unicode) }
             Log ("Clientes: {0} novos, {1} com nome (XD03)." -f $novos.Count, $add.Count) } else { Log ('Clientes: XD03 falhou: ' + $o2.Trim()) } } } } catch { Log ('Clientes: ' + $_.Exception.Message) } }

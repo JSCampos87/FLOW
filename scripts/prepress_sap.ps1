@@ -18,6 +18,15 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'flow_login.ps1')
 New-Item -ItemType Directory -Force $FlowDir | Out-Null
 $LOG = Join-Path $FlowDir 'prepress.log'
+# uma só leitura SAP de cada vez neste PC: os leitores do FLOW (logística, pré-impressão, materiais) abrem cada um uma sessão nova
+# e usam a última aberta; se correrem ao mesmo tempo, um apanha a sessão do outro (ex.: CO03 a dar «OF não encontrada»)
+function ComSap([scriptblock]$Bloco) {
+  $mx = New-Object System.Threading.Mutex($false, 'Global\FLOW_SAP'); $tem = $false
+  try { $tem = $mx.WaitOne([TimeSpan]::FromMinutes(25)) } catch [System.Threading.AbandonedMutexException] { $tem = $true }
+  if (-not $tem) { $mx.Dispose(); throw 'SAP ocupada por outro leitor do FLOW há mais de 25 min.' }
+  try { & $Bloco } finally { $mx.ReleaseMutex(); $mx.Dispose() }
+}
+
 function Log($m) { $l = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $m; Add-Content -LiteralPath $LOG -Value $l -Encoding UTF8; Write-Host $l }
 
 if ($Agendar) {
@@ -100,7 +109,7 @@ function LerSAP([string[]]$lista) {
   $tmp = Join-Path $FlowDir 'prep_lista.txt'; $out = Join-Path $FlowDir 'prep_saida.txt'
   [IO.File]::WriteAllLines($tmp, $lista)
   if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
-  $r = & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_ofs.vbs') $tmp $out 2>&1 | Out-String
+  $r = ComSap { & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_ofs.vbs') $tmp $out 2>&1 | Out-String }
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $out)) { throw ('SAP: ' + $r.Trim()) }
   Interpretar $out
 }
@@ -127,6 +136,8 @@ try {
     $res = LerSAP $parte
     if ($Teste) { $tj = Join-Path $FlowDir 'prep_teste.json'; [IO.File]::WriteAllText($tj, '{' + (($res.Keys | ForEach-Object { (Q $_) + ':' + $res[$_] }) -join ',') + '}', (New-Object Text.UTF8Encoding($false))); Log "TESTE  resultado em $tj"; $feitas += $res.Count; continue }
     $agora = (Get-Date).ToUniversalTime().ToString('o')
+    $nErr = @($res.Keys | Where-Object { $res[$_] -match '"erro":' }).Count
+    if ($nErr -ge 3 -and $nErr -ge $res.Count / 2) { Log ("AVISO  {0} de {1} OF sem resposta da CO03 (sessão SAP ocupada?): ficam na fila para a próxima leitura." -f $nErr, $res.Count); continue }
     foreach ($k in $res.Keys) { Patch ('of_' + $k) @{ of = $k; sapJson = $res[$k]; lidoEm = $agora }; $feitas++ }
     # tira da fila as OF lidas (a fila pode ter crescido entretanto)
     $resto = @(Fila | Where-Object { -not $res.Contains($_) })

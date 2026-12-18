@@ -21,6 +21,15 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'flow_login.ps1')
 New-Item -ItemType Directory -Force $FlowDir | Out-Null
 $LOG = Join-Path $FlowDir 'logistica.log'
+# uma só leitura SAP de cada vez neste PC: os leitores do FLOW (logística, pré-impressão, materiais) abrem cada um uma sessão nova
+# e usam a última aberta; se correrem ao mesmo tempo, um apanha a sessão do outro (ex.: CO03 a dar «OF não encontrada»)
+function ComSap([scriptblock]$Bloco) {
+  $mx = New-Object System.Threading.Mutex($false, 'Global\FLOW_SAP'); $tem = $false
+  try { $tem = $mx.WaitOne([TimeSpan]::FromMinutes(25)) } catch [System.Threading.AbandonedMutexException] { $tem = $true }
+  if (-not $tem) { $mx.Dispose(); throw 'SAP ocupada por outro leitor do FLOW há mais de 25 min.' }
+  try { & $Bloco } finally { $mx.ReleaseMutex(); $mx.Dispose() }
+}
+
 function Log($m) { $l = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $m; Add-Content -LiteralPath $LOG -Value $l -Encoding UTF8; Write-Host $l }
 
 if ($Agendar) {
@@ -103,7 +112,7 @@ function LerMoradas($kunnrs, [switch]$tudo, [switch]$soEnviar) {
   if ($faltam.Count) {
     $li = Join-Path $FlowDir 'moradas_lista.txt'; $so = Join-Path $FlowDir 'moradas_saida.txt'
     [IO.File]::WriteAllLines($li, [string[]]$faltam); if (Test-Path -LiteralPath $so) { Remove-Item -LiteralPath $so -Force }
-    $r = & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_moradas.vbs') $li $so 2>&1 | Out-String
+    $r = ComSap { & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_moradas.vbs') $li $so 2>&1 | Out-String }
     if (-not (Test-Path -LiteralPath $so)) { Log ('Moradas: XD03 falhou: ' + $r.Trim()); return }
     foreach ($l in [IO.File]::ReadAllLines($so, [Text.Encoding]::Unicode)) { if ($l.Trim()) { [void]$linhas.Add($l) } }
     [IO.File]::WriteAllLines($cache, [string[]]$linhas, [Text.Encoding]::Unicode)
@@ -146,7 +155,7 @@ try {
   $deR = (Get-Date).AddDays(-1).ToString('dd.MM.yyyy'); $ateR = (Get-Date).AddDays(10).ToString('dd.MM.yyyy')  # ZSD_REMESSAS lida dia a dia (WADAT), com remessas completas
   $out = Join-Path $FlowDir 'logistica_saida.txt'
   if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
-  $r = & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_logistica.vbs') $out $de $ate $deR $ateR 2>&1 | Out-String
+  $r = ComSap { & cscript.exe //nologo (Join-Path $PSScriptRoot 'ler_logistica.vbs') $out $de $ate $deR $ateR 2>&1 | Out-String }
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $out)) { throw ('SAP: ' + $r.Trim()) }
   $res = Interpretar $out
   $np = $res['ZSD_002'].rows.Count; $nr = if ($res['ZSD_REMESSAS']) { $res['ZSD_REMESSAS'].rows.Count } else { 0 }

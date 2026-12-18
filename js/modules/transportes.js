@@ -71,6 +71,8 @@ function sap(){ var L=A.list('log_sap'); if(_sap.k===L) return _sap.v;
     if(!d || !(q>0)) return;
     var s=SP[mm]||{}, unP=+s.unPalete||0, pal=numSap(g(P,r,'ZZPALETES')), dim=dimPal(s.palete), alt=+s.alturaPalete||CF.alturaPal;
     var nPal=pal>0? Math.round(pal) : (unP? Math.ceil(q/unP) : 1), frac=unP? (q/unP)%1 : 0;
+    /* tiras / pegas (Lactogal): a SAP conta mal as paletes. Regra da logística: até 799 999 uds = 1 palete; a partir de 800 000 = 2 (e mais 1 por cada 800 000) */
+    var pega=/\b(pegas?|tiras?)\b/i.test(g(P,r,'MAKTX')); if(pega){ nPal=1+Math.floor(q/800000); frac=0; pal=nPal }
     var kgP=+CF.pesos[mm]||CF.pesoPal, id0=A.idKey(enc+'_'+it+'_'+d);
     var base={d:d, enc:enc, it:it, mm:mm, ped:g(P,r,'BSTNK'), desc:g(P,r,'MAKTX'), cli:g(P,r,'NAME1'), rem:g(P,r,'VBELN_P').replace(/^0+/,''),
       lote:g(P,r,'CHARG'), tipoDoc:g(P,r,'AUART'), ncli:String(s.nCliente||'').trim().replace(/^0+/,''), unP:unP, l:dim.l, w:dim.w, h:Math.round(alt/10), kg:kgP, palSap:pal>0, spec:!!(s.unPalete||s.alturaPalete)};

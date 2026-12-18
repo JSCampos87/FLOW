@@ -72,7 +72,7 @@ function paraMapaEntregas(btn){
       entregas:r.ent.map(function(e){ var pt=e.s.ponto||{}, R=X.recs()[pt.rec]||{};
         return {id:X.uid(), cod:pt.rec||'', nome:e.s.cli, morada:pt.morada||R.morada||'', rua:R.rua||'', cp:R.cp||'', cidade:R.cidade||'', pais:R.pais||'', lat:pt.lat==null?null:pt.lat, lon:pt.lon==null?null:pt.lon,
           hora:hm(e.cheg).slice(0,5), notas:e.s.linhas.filter(function(l){ return (v.linhas||[]).indexOf(l.id)>=0 }).reduce(function(t,l){ return t+(l.pal||0) },0)+' paletes'+(pt.armazem?' · '+pt.armazem:'')} })} });
-  return A.put('log_planos', p.data, Object.assign({}, old? A.clean(old) : {}, {data:p.data, camioes:cams})).then(function(){ A.toast(cams.length+' camiões passados para o Mapa de entregas de '+fdate(p.data)+'.'); location.hash='#entregas' }) }
+  return A.put('log_planos', p.data, Object.assign({}, old? A.clean(old) : {}, {data:p.data, camioes:cams, doPlaneador:true})).then(function(){ A.toast(cams.length+' camiões passados para o Mapa de entregas de '+fdate(p.data)+'.'); location.hash='#entregas' }) }
 /* localiza (Nominatim, 1 pedido por segundo) os recebedores da mercadoria da SAP ainda sem coordenadas; guarda no recebedor (log_recx),
    que serve também o Mapa de entregas */
 function semLocal(){ var sp=X.sap(), lim=X.addDias(A.today(),30), vistos={}, out=[];
@@ -199,7 +199,7 @@ function planeador(){ var d=X.dia(), p=X.docDia(d), ctx=X.contexto(d,p), ed=X.po
   var tot=sims.reduce(function(t,r){ t.pal+=r.carga.pal; t.km+=r.km; t.c+=r.custo; t.oc+=r.carga.area; return t },{pal:0,km:0,c:0,oc:0});
   return A.kpis([{v:p.viagens.length,l:'Viagens'},{v:fmt(tot.pal,0),l:'Paletes planeadas'},{v:fmt(totPal,0),l:'Paletes por planear',cls:totPal?'warn':''},{v:p.viagens.length?fmt(tot.oc/p.viagens.length*100,0)+'%':'–',l:'Ocupação média do chão'},{v:fmt(tot.km,0),l:'Km (estimados)'},{v:fmt(tot.c,0)+' €',l:'Custo estimado'}])+
     '<div class="filters"><input type="date" data-f="tpd" value="'+esc(d)+'" aria-label="Dia"><select data-f="tpa" aria-label="Antecipar">'+selOpts([['0','Só entregas deste dia'],['1','+ 1 dia à frente'],['2','+ 2 dias'],['3','+ 3 dias'],['5','+ 5 dias']], fv('tpa','0'))+'</select>'+
-      '<select data-f="tpr" aria-label="Atrasadas">'+selOpts([['1','Com as atrasadas'],['0','Sem as atrasadas']], fv('tpr','1'))+'</select><input type="search" data-f="tpq" value="'+esc(fv('tpq',''))+'" placeholder="Procurar cliente, artigo, encomenda…">'+
+      '<select data-f="tpr" aria-label="Atrasadas">'+selOpts([['1','Com as atrasadas'],['0','Sem as atrasadas']], fv('tpr','0'))+'</select><input type="search" data-f="tpq" value="'+esc(fv('tpq',''))+'" placeholder="Procurar cliente, artigo, encomenda…">'+
       (ed&&semLocal().length? '<button class="btn" id="tpGeo"'+(E.geoP?' disabled':'')+'>'+(E.geoP? esc(E.geoP) : 'Localizar '+semLocal().length+' locais de entrega')+'</button>' : '')+
       (ed? '<button class="btn primary" id="tpSug">Sugerir viagens</button><button class="btn" id="tp5d">Sugerir os próximos 5 dias</button><button class="btn" id="tpRef">Refazer as não fixas</button><button class="btn" id="tpNova">+ Viagem</button>' : '')+
       '<button class="btn" id="tpOsrm">Rotas por estrada</button>'+(ed?'<button class="btn" id="tpMapa">Passar ao Mapa de entregas</button>':'')+'<span class="small muted" id="tpSt" aria-live="polite"></span></div>'+

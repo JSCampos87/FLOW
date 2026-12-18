@@ -153,10 +153,20 @@ function mudar(fn){ var p=docDia(); if(fn(p)===false) return Promise.resolve(); 
 /* linhas já postas numa viagem de outro dia (não voltam a aparecer por planear) */
 function planeadasFora(d){ var o={}; A.list('log_viagens').forEach(function(doc){ if(doc.id===d) return; (doc.viagens||[]).forEach(function(v){ (v.linhas||[]).forEach(function(id){ o[id]=doc.id }) }) }); return o }
 
+/* entregas do Mapa de entregas do dia (plano colado da SAP pela logística). Quando existe, só esses clientes entram no planeamento.
+   Os planos criados pelo próprio Planeador («Passar ao Mapa de entregas») não contam. */
+function mapaDia(d){ var p=A.get('log_planos', d); if(!p || p.doPlaneador) return null; var es=[];
+  (p.camioes||[]).forEach(function(c){ (c.entregas||[]).forEach(function(e){ es.push({cod:String(e.cod||'').replace(/^0+/,''), nome:e.nome||'', cam:c.nome}) }) }); return es.length? es : null }
+function noMapa(es, l, sp){ var cods=(l.ncli&&sp.porCli[l.ncli])||[];
+  return es.some(function(e){ return (e.cod && (e.cod===l.ncli || cods.indexOf(e.cod)>=0)) || parecido(l.cli, e.nome)>=0.75 }) }
 /* contexto do dia: linhas candidatas (com origem e local de entrega) e paragens */
-function contexto(d, p){ p=p||docDia(d); var CF=cfg(), sp=sap(), fora=planeadasFora(d), ant=+fv('tpa','0')||0, atr=fv('tpr','1')!=='0', L={}, st={};
+function contexto(d, p){ p=p||docDia(d); var CF=cfg(), sp=sap(), fora=planeadasFora(d), ant=+fv('tpa','0')||0, atr=fv('tpr','0')!=='0', L={}, st={}, mp=mapaDia(d), dentro={};
   var naViagem={}; (p.viagens||[]).forEach(function(v){ (v.linhas||[]).forEach(function(id){ naViagem[id]=1 }) });
-  sp.linhas.forEach(function(l){ if(fora[l.id]) return; if(!naViagem[l.id]){ if(l.d>addDias(d, ant)) return; if(l.d<d && (!atr || l.d<addDias(d,-45))) return }
+  sp.linhas.forEach(function(l){ if(fora[l.id]) return; if(!naViagem[l.id]){
+      if(mp){ if(!(l.cli in dentro)) dentro[l.cli]=noMapa(mp, l, sp); if(!dentro[l.cli]) return;
+        /* cliente do mapa: as linhas do dia e as que já têm remessa criada (até 5 dias à frente) */
+        if(l.d>addDias(d, Math.max(ant, l.rem? 5 : 0))) return; if(l.d<d && !l.rem && (!atr || l.d<addDias(d,-45))) return }
+      else { if(l.d>addDias(d, ant)) return; if(l.d<d && (!atr || l.d<addDias(d,-45))) return } }
     var r=regra(l.cli), ps=pontos(l.cli), pid=(p.ponto||{})[l.id], pt=ps.filter(function(x){ return x.id===pid })[0]||ps[0]||null;
     var org=(p.origem||{})[l.id] || (r&&r.origem) || CF.origem;
     L[l.id]=Object.assign({}, l, {ponto:pt, org:org, regra:r, atrasada:l.d<d}) });
@@ -166,7 +176,7 @@ function contexto(d, p){ p=p||docDia(d); var CF=cfg(), sp=sap(), fora=planeadasF
       ponto:{id:'loc_'+dst.id, nome:dst.nome, lat:dst.lat, lon:dst.lon, local:true}, org:t.de, regra:null} });
   Object.keys(L).forEach(function(id){ var l=L[id], k=l.ponto? ckDe(l.cli)+'|'+l.ponto.id : 'sem|'+ckDe(l.cli);
     var s=st[k]=st[k]||{key:k, cli:l.cli, ponto:l.ponto, regra:l.regra, linhas:[]}; s.linhas.push(l) });
-  return {d:d, p:p, L:L, st:st, CF:CF} }
+  return {d:d, p:p, L:L, st:st, CF:CF, mapa:mp} }
 function paragemDe(ctx, lid){ var l=ctx.L[lid]; return l? ctx.st[l.ponto? ckDe(l.cli)+'|'+l.ponto.id : 'sem|'+ckDe(l.cli)] : null }
 
 /* ---------- carga: pilhas e arrumação no chão do camião ---------- */
@@ -294,7 +304,7 @@ function melhorOrdem(ss, ctx){ if(ss.length<3) return ss; var CF=ctx.CF, o=local
   while(mudou && n++<30){ mudou=false; for(var i=0;i<seq.length-1;i++) for(var j=i+1;j<seq.length;j++){ var c=seq.slice(0,i).concat(seq.slice(i,j+1).reverse(), seq.slice(j+1)), x=custo(c); if(x<melhor-0.01){ seq=c; melhor=x; mudou=true } } }
   return seq }
 
-window.Transportes={cfg:cfg, sap:sap, janelas:janelas, janelasTxt:janelasTxt, contexto:contexto, simular:simular, planCarga:planCarga, sugerir:sugerir, docDia:docDia, gravarDia:gravarDia, mudar:mudar,
+window.Transportes={mapaDia:mapaDia, cfg:cfg, sap:sap, janelas:janelas, janelasTxt:janelasTxt, contexto:contexto, simular:simular, planCarga:planCarga, sugerir:sugerir, docDia:docDia, gravarDia:gravarDia, mudar:mudar,
   pontos:pontos, regra:regra, ckDe:ckDe, local:local, tipo:tipo, PAL:PAL, TIPOS_DEF:TIPOS_DEF, LOCAIS_DEF:LOCAIS_DEF, hm:hm, dur:dur, tConduz:tConduz, minDe:minDe, km:km, corSer:corSer, corHex:corHex, uid:uid, dia:dia,
   podeEd:podeEd, transporteSap:transporteSap, aprendido:aprendido, parecido:parecido, nrm:nrm, recs:recs, paragemDe:paragemDe, aviso:aviso, ordemParagens:ordemParagens, addDias:addDias, amanha:amanha};
 })();

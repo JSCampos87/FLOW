@@ -178,7 +178,7 @@ function colarSap(){
       if(!Object.keys(recs()).length){ $('spS').innerHTML='<span style="color:var(--bad)">Importe primeiro a base de recebedores (separador Recebedores).</span>'; return }
       this.disabled=true; var subst=$('spR').checked, ord=$('spO').checked, falta=0, dup=0;
       try{
-        await mudar(d, function(p){ if(subst) p.camioes=[];
+        await mudar(d, function(p){ if(subst) p.camioes=[]; delete p.doPlaneador;
           r.rows.forEach(function(x){ var c=p.camioes.filter(function(c){ return c.nome===x.cam })[0]; if(!c){ c=novoCam(p,x.cam); p.camioes.push(c) }
             var rr=x.cod? rec(x.cod) : porNome(x.nome);
             if(rr && c.entregas.some(function(e){ return e.cod===rr.code })){ dup++; return }

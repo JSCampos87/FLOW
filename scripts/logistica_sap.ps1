@@ -153,8 +153,10 @@ try {
   if ($Teste) { Log ("TESTE  ZSD_002: {0} linhas · ZSD_REMESSAS: {1} linhas (não enviado)" -f $np, $nr); return }
   $agora = (Get-Date).ToUniversalTime().ToString('o')
   $pp = Enviar 'pend' $res['ZSD_002'] $agora
-  $pr = if ($res['ZSD_REMESSAS']) { Enviar 'rem' $res['ZSD_REMESSAS'] $agora } else { 0 }
-  Patch '_leitor' @{ visto = $agora; lidoEm = $agora; estado = 'em dia'; pc = $env:COMPUTERNAME; partesPend = [int]$pp; partesRem = [int]$pr; de = $de; ate = $ate }
+  # ZSD_REMESSAS vazia (leitura falhou a meio, ecrã diferente…): mantém a do FLOW em vez de a apagar
+  $lt = @{ visto = $agora; lidoEm = $agora; estado = 'em dia'; pc = $env:COMPUTERNAME; partesPend = [int]$pp; de = $de; ate = $ate }
+  if ($nr -gt 0) { $lt.partesRem = [int](Enviar 'rem' $res['ZSD_REMESSAS'] $agora) } else { Log ('AVISO  ZSD_REMESSAS sem linhas: mantém-se a leitura anterior. ' + $r.Trim()) }
+  Patch '_leitor' $lt
   Log ("OK  ZSD_002: {0} linhas · ZSD_REMESSAS: {1} linhas enviadas para o FLOW." -f $np, $nr)
   # moradas dos clientes novos (recebedores da mercadoria), aos poucos para não prender a SAP
   try { $kr = @(); if ($res['ZSD_REMESSAS']) { $ki = [array]::IndexOf($res['ZSD_REMESSAS'].cols, 'KUNNR'); if ($ki -ge 0) { $kr = @($res['ZSD_REMESSAS'].rows | ForEach-Object { $_[$ki] }) } }

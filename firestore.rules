@@ -117,6 +117,13 @@ service cloud.firestore {
       allow delete: if master() || cap('seguranca');
     }
 
+    // fotografias dos acidentes (seguranca.js): as mesmas regras do acidente
+    match /flow_seg_afotos/{id} {
+      allow read: if segAcid();
+      allow create, update: if segAcid() && nivel() != 'diretor';
+      allow delete: if segAcid() && nivel() != 'diretor';
+    }
+
     // ---------- documentação externa (segext.js): validades e PDF dos documentos das empresas externas (têm dados pessoais, ex.: fichas
     // de aptidão). Só supervisores ou acima e quem tem a permissão "seguranca" leem; escrevem supervisores e Segurança; elimina Segurança.
     match /flow_seg_fdoc/{id} { allow read: if segAcid(); allow create, update: if segAcid() && nivel() != 'diretor'; allow delete: if master() || cap('seguranca'); }
@@ -148,9 +155,9 @@ service cloud.firestore {
 
     // ---------- restantes coleções do FLOW ----------
     match /{col}/{id} {
-      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_seg_fdoc', 'flow_seg_fpdf', 'flow_seg_alert', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && aprovado();
-      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_seg_fdoc', 'flow_seg_fpdf', 'flow_seg_alert', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && altera(col);
-      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_seg_fdoc', 'flow_seg_fpdf', 'flow_seg_alert', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && elimina(col);
+      allow read: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_seg_afotos', 'flow_seg_fdoc', 'flow_seg_fpdf', 'flow_seg_alert', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && aprovado();
+      allow create, update: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_seg_afotos', 'flow_seg_fdoc', 'flow_seg_fpdf', 'flow_seg_alert', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && altera(col);
+      allow delete: if col.matches('flow_.*') && !(col in ['flow_utilizadores', 'flow_config', 'flow_auditoria', 'flow_hist', 'flow_sugestoes', 'flow_seg_acidentes', 'flow_seg_afotos', 'flow_seg_fdoc', 'flow_seg_fpdf', 'flow_seg_alert', 'flow_proj', 'flow_proj_acoes', 'flow_hext', 'flow_escala']) && elimina(col);
     }
 
     // ---------- Auditorias PCM (coleções pcm_): só contas aprovadas no FLOW (login da empresa, 14/12/2026) ----------

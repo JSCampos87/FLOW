@@ -388,8 +388,33 @@ function pillSituacao(a){ var s=situacaoBaixa(a), r=a.regresso||'';
   return s==='Regressou'? '<span class="pill ok">Regressou · '+fdate(r)+'</span>' : s==='De baixa'? '<span class="pill bad">De baixa'+(r?' · regressa '+fdate(r):'')+'</span>' : s? '<span class="pill warn" title="Indique a data de regresso em Editar">Por confirmar</span>' : '<span class="muted">–</span>' }
 /* investigação: Realizada, Não aplicável (não é acidente verdadeiro, a pessoa já saiu…), Rascunho (guardada sem concluir) ou por fazer */
 function estadoInv(a){ if(a.invNA) return 'Não aplicável'; if(a.invEm) return 'Realizada'; if(a.invRascunho) return 'Rascunho'; if(a.importado) return 'Por rever'; var p=prazoInv(a); return p && p<A.today()? 'Atrasada' : 'Por fazer' }
+/* ---------- fotografias do acidente (pedido do João, 21/12/2026) ----------
+   Cada fotografia (até 1600 px) fica em seg_afotos/<acidente>_<id>, lida só ao abrir (coleção reservada, como o acidente);
+   no acidente fica a lista fotosAc [{id, nome, em, por, mini}] com uma miniatura pequena para mostrar sem ler a fotografia. */
+function reduzImg(file, max, q){ return new Promise(function(res, rej){ var rd=new FileReader(); rd.onload=function(){ var im=new Image(); im.onload=function(){
+  var k=Math.min(1, max/Math.max(im.width, im.height)), cv=document.createElement('canvas'); cv.width=Math.round(im.width*k); cv.height=Math.round(im.height*k);
+  cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); res(cv.toDataURL('image/jpeg', q)) }; im.onerror=function(){ rej(new Error('Não foi possível ler a imagem '+file.name)) }; im.src=rd.result }; rd.onerror=rej; rd.readAsDataURL(file) }) }
+function fotosBloco(){ return '<div class="sg-fotos"><b>Fotografias</b> <span class="small muted">da zona, da máquina, dos materiais ou da lesão: ficam só com o acidente (no telemóvel abre a câmara)</span><div class="sg-fg" id="fgL"></div>'+
+  '<label class="btn sm"><input type="file" id="fgIn" accept="image/*" multiple hidden>+ Fotografias</label></div>' }
+function verFoto(acid, f){ var mostrar=function(src){ var d=document.createElement('div'); d.className='sg-ver'; d.innerHTML='<img alt="'+esc(f.nome||'')+'" src="'+src+'"><span class="small">'+esc(f.nome||'')+' · tocar para fechar</span>'; d.onclick=function(){ d.remove() }; document.body.appendChild(d) };
+  if(f.foto) return mostrar(f.foto);
+  S.db.doc('seg_afotos/'+acid+'_'+f.id).get().then(function(d){ if(d && d.foto) mostrar(d.foto); else A.toast('Fotografia não encontrada.') }).catch(function(){ A.toast('Não foi possível abrir a fotografia.') }) }
+function fotosGrelha(acid, L, tirar){ return (L||[]).map(function(f,k){ return '<span class="sg-ft"><img src="'+f.mini+'" alt="'+esc(f.nome||'Fotografia')+'" data-fv="'+k+'" title="'+esc(f.nome||'')+'">'+(tirar?'<button type="button" class="btn sm ghost" data-fx="'+k+'" title="Tirar">×</button>':'')+'</span>' }).join('') }
+function fotosBind(box, acid, L0){ var st={L:(L0||[]).slice(), tirar:[]}, el=box.querySelector('#fgL'), inp=box.querySelector('#fgIn'); if(!el) return null;
+  var draw=function(){ el.innerHTML=fotosGrelha(acid, st.L, 1);
+    el.querySelectorAll('[data-fv]').forEach(function(i){ i.onclick=function(){ verFoto(acid, st.L[+i.dataset.fv]) } });
+    el.querySelectorAll('[data-fx]').forEach(function(b){ b.onclick=function(){ var f=st.L.splice(+b.dataset.fx,1)[0]; if(f && !f.foto) st.tirar.push(f.id); draw() } }) };
+  inp.onchange=async function(){ var fs=Array.prototype.slice.call(inp.files||[]); inp.value='';
+    for(var i=0;i<fs.length;i++){ try{ var foto=await reduzImg(fs[i],1600,0.72); if(foto.length>900000) foto=await reduzImg(fs[i],1200,0.55);
+      st.L.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), nome:fs[i].name, em:A.nowIso(), por:eu(), mini:await reduzImg(fs[i],220,0.6), foto:foto}); draw() }catch(e){ A.toast(e.message||String(e)) } } };
+  draw();
+  return { mudou:function(){ return st.tirar.length || st.L.some(function(f){ return f.foto }) },
+    /* grava as novas, apaga as tiradas e devolve a lista para o acidente */
+    gravar:async function(id){ for(var i=0;i<st.L.length;i++){ var f=st.L[i]; if(f.foto){ await A.put('seg_afotos', id+'_'+f.id, {ref:id, nome:f.nome, foto:f.foto}); delete f.foto } }
+      for(var j=0;j<st.tirar.length;j++) await A.del('seg_afotos', id+'_'+st.tirar[j]).catch(function(){});
+      st.tirar=[]; return st.L.map(function(f){ return {id:f.id, nome:f.nome||'', em:f.em||'', por:f.por||'', mini:f.mini} }) } } }
 function acidForm(a){
-  var edit=!!(a&&a.id), x=Object.assign({data:A.today(), mando:eu(), fotos:'Não', baixa:'Sem baixa', assistencia:'Primeiros socorros na empresa'}, a||{});
+  var fb=null, edit=!!(a&&a.id), x=Object.assign({data:A.today(), mando:eu(), fotos:'Não', baixa:'Sem baixa', assistencia:'Primeiros socorros na empresa'}, a||{});
   A.openForm({title:edit?'Acidente '+x.numero:'Reportar acidente', intro:edit?'':'Só os factos. O FLOW gera o parte interno do grupo (ES / PT / EN / FR) e conta 5 dias para a investigação.',
     values:x,
     fields:[{k:'data',l:'Data',t:'date',req:1},{k:'hora',l:'Hora do acidente',ph:'Ex.: 17h30',req:1},
@@ -397,15 +422,16 @@ function acidForm(a){
       {k:'posto',l:'Posto de trabalho / setor',req:1},{k:'mando',l:'Chefia da pessoa acidentada',req:1},
       {k:'assistencia',l:'Local da assistência',t:'select',o:ASSIST,req:1},{k:'baixa',l:'Baixa médica',t:'select',o:['Sem baixa','Com baixa'],req:1},
       {k:'diasBaixa',l:'Dias de baixa (até agora)',t:'number'},{k:'regresso',l:'Data de regresso (em branco = ainda de baixa)',t:'date'},
-      {k:'fotos',l:'Fotografias da zona / máquina / materiais',t:'select',o:['Sim','Não']},{k:'testemunhas',l:'Testemunhas',ph:'Nomes, ou em branco se não houve'},
-      {k:'descricao',l:'Descrição do ocorrido (só factos, sem opiniões)',t:'textarea',req:1,rows:5}],
-    after:function(box){ var dl=document.createElement('datalist'); dl.id='segOps'; dl.innerHTML=A.operadores().map(function(o){ return '<option value="'+esc(o.nome)+'">' }).join(''); box.appendChild(dl) },
+      {k:'fotos',l:'Foram tiradas fotografias da zona / máquina / materiais?',t:'select',o:['Sim','Não']},{k:'testemunhas',l:'Testemunhas',ph:'Nomes, ou em branco se não houve'},
+      {k:'descricao',l:'Descrição do ocorrido (só factos, sem opiniões)',t:'textarea',req:1,rows:5},{t:'html',html:fotosBloco()}],
+    after:function(box){ var dl=document.createElement('datalist'); dl.id='segOps'; dl.innerHTML=A.operadores().map(function(o){ return '<option value="'+esc(o.nome)+'">' }).join(''); box.appendChild(dl); fb=fotosBind(box, x.id||'', x.fotosAc) },
     del: edit && gestor()? function(){ return A.del('seg_acidentes', x.id) } : null,
     ok: edit? 'Guardar' : 'Registar',
     submit:async function(v){
-      if(edit) return A.put('seg_acidentes', x.id, Object.assign({}, A.clean(x), v, {prazoInv:somaDias(v.data,5)}));
+      if(edit){ var e2=Object.assign({}, A.clean(A.get('seg_acidentes',x.id)||x), v, {prazoInv:somaDias(v.data,5)}); if(fb && fb.mudou()){ e2.fotosAc=await fb.gravar(x.id); if(e2.fotosAc.length) e2.fotos='Sim' } return A.put('seg_acidentes', x.id, e2) }
       var o=Object.assign({numero:prox('seg_acidentes','AT'), prazoInv:somaDias(v.data,5), enviarA:cfg().enviarA}, v);
-      var id=await A.add('seg_acidentes', o); setTimeout(function(){ if(id) acidDetalhe(id) },400) } });
+      var id=await A.add('seg_acidentes', o);
+      if(id && fb && fb.mudou()){ o.fotosAc=await fb.gravar(id); if(o.fotosAc.length) o.fotos='Sim'; await A.put('seg_acidentes', id, o) } setTimeout(function(){ if(id) acidDetalhe(id) },400) } });
 }
 function notificar(a){
   var env=(a.enviarA&&a.enviarA.length? a.enviarA : cfg().enviarA).filter(function(e){ return e[1] }), para=env.map(function(e){ return e[1] });
@@ -513,7 +539,7 @@ function invForm(a){
       o3('iv_repeticao','Possibilidade de repetição',['Baixa','Média','Alta'],i.repeticao)+o3('iv_recorrencia','Recorrência da causa',['Acidente prévio','Comunicado de risco','Não recorrente'],i.recorrencia)+
       o3('iv_revisao','Rever a avaliação de riscos?',['Sim','Não'],i.revisao)+tf('iv_corpo','Parte do corpo',i.corpo)+tf('iv_lesao','Descrição da lesão',i.lesao)+tf('iv_peca','Peça ou equipamento danificado',i.peca)+
       tf('iv_factos','Forma como se produziu (descrição dos factos)',i.factos,5)+tf('iv_causas','Causas',i.causas,3)+
-      espHtml(i.espinha, a)+arvHtml(i.arvore)+clsHtml(i.cls, a)+
+      '<div class="fld full">'+fotosBloco()+'</div>'+espHtml(i.espinha, a)+arvHtml(i.arvore)+clsHtml(i.cls, a)+
       tf('iv_realizado','Realizado por',i.realizado)+tf('iv_revisto1','Revisto · chefe de produção',i.revisto1)+tf('iv_revisto2','Revisto · coordenador de segurança',i.revisto2)+'</div>'+
     '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Medidas corretoras <button type="button" class="btn sm" id="ivSug">Sugerir causas e medidas</button><button type="button" class="btn sm ghost" id="ivAdd">+ Medida</button></h3>'+
     '<p class="small muted" id="ivSt" style="margin:0 0 4px">Cada medida com responsável entra no PDCA e a pessoa é avisada no sino.</p><div id="ivM">'+(i.medidas||[]).map(linhaM).join('')+'</div>'+
@@ -527,10 +553,11 @@ function invForm(a){
     $('ivX').onclick=A.closeModal; $('ivAdd').onclick=function(){ desenhar(ms().concat([{inicio:A.today(), prazo:somaDias(A.today(),30)}])) };
     var redesEsp=bindEsp(box); bindArv(box);
     var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); o.espinha=lerEsp(); o.arvore=lerArv(); o.cls=lerCls(box); return o };
-    bindCls(box, a);
+    bindCls(box, a); var fb=fotosBind(box, a.id, a.fotosAc);
+    var comFotos=async function(o){ if(fb && fb.mudou()){ o.fotosAc=await fb.gravar(a.id); if(o.fotosAc.length) o.fotos='Sim' } return o };
     if($('ivNA')) $('ivNA').onclick=function(){ A.closeModal(); setTimeout(function(){ naForm(a) },50) };
     if($('ivRas')) $('ivRas').onclick=async function(){ var b=this; b.disabled=true;
-      try{ var o=Object.assign({}, A.clean(a), {inv:ler(), invRascunho:A.nowIso(), invRascPor:eu()}); delete o.invNA; await A.put('seg_acidentes', a.id, o); A.closeModal(); A.toast('Rascunho guardado: a investigação continua por realizar e as medidas ainda não entram no PDCA.') }
+      try{ var o=await comFotos(Object.assign({}, A.clean(A.get('seg_acidentes',a.id)||a), {inv:ler(), invRascunho:A.nowIso(), invRascPor:eu()})); delete o.invNA; await A.put('seg_acidentes', a.id, o); A.closeModal(); A.toast('Rascunho guardado: a investigação continua por realizar e as medidas ainda não entram no PDCA.') }
       catch(e){ A.toast(err(e)); b.disabled=false } };
     $('ivSug').onclick=async function(){ var b=this; b.disabled=true; $('ivSt').textContent='A preparar sugestões…'; var cur=ler(), s=null, aviso='';
       var caso={posto:a.posto, descricao:a.descricao, factos:cur.factos, lesao:cur.lesao, parteCorpo:cur.corpo, assistencia:a.assistencia, baixa:a.baixa,
@@ -548,7 +575,7 @@ function invForm(a){
     if($('ivOk')) $('ivOk').onclick=async function(){ var b=this, inv=ler(); b.disabled=true;
       try{
         var orig=a.baixa==='Com baixa'?'Acidente com baixa':'Acidente sem baixa', avisar=[];
-        var fim=Object.assign({}, A.clean(a), {inv:inv, invEm:a.invEm||A.nowIso(), invPor:eu()}); delete fim.invRascunho; delete fim.invRascPor; delete fim.invNA;
+        var fim=await comFotos(Object.assign({}, A.clean(A.get('seg_acidentes',a.id)||a), {inv:inv, invEm:a.invEm||A.nowIso(), invPor:eu()})); delete fim.invRascunho; delete fim.invRascPor; delete fim.invNA;
         await A.put('seg_acidentes', a.id, fim);
         /* medidas → PDCA (uma ação por medida, id fixo: guardar de novo atualiza em vez de duplicar) */
         for(var k=0;k<inv.medidas.length;k++){ var m=inv.medidas[k], id=A.idKey('at_'+a.id+'_'+k), ant=A.get('seg_acoes',id), uids=uidsDe(m.responsavel);
@@ -570,12 +597,13 @@ function acidDetalhe(id){
     '<dl class="detail">'+row('Acidentado',esc((a.empresa?a.empresa+' – ':'')+a.nome))+row('Data',fdate(a.data)+' '+esc(a.hora||''))+row('Posto',esc(a.posto))+row('Chefia',esc(a.mando))+row('Assistência',esc(a.assistencia))+
       (a.baixa==='Com baixa'? row('Situação atual',pillSituacao(a)) : '')+row('Dias de baixa',a.diasBaixa!=null?fmt(a.diasBaixa,0):'')+row('Notificação ao grupo',a.notificadoEm?'Enviada '+fdate(a.notificadoEm)+' por '+esc(a.notificadoPor||''):'<span style="color:var(--warn)">Por enviar (prazo: 4 horas)</span>')+
       row('Investigação',a.invNA? 'Não aplicável · '+esc(a.invNA.motivo)+(a.invNA.nota?' — '+esc(a.invNA.nota):'')+' <span class="small muted">('+esc(a.invNA.por||'')+', '+fdate(a.invNA.em)+')</span>' : a.invEm?'Realizada '+fdate(a.invEm)+' por '+esc(a.invPor||'') : (a.invRascunho? 'Rascunho guardado '+fdate(a.invRascunho)+' por '+esc(a.invRascPor||'')+' · ' : '')+'Prazo '+fdate(prazoInv(a)))+'<div class="full"><dt>Descrição</dt><dd>'+esc(a.descricao)+'</dd></div></dl>'+
+    ((a.fotosAc||[]).length? '<h3 style="margin:10px 0 4px">Fotografias ('+a.fotosAc.length+')</h3><div class="sg-fg" id="adFg">'+fotosGrelha(a.id, a.fotosAc)+'</div>' : '')+
     (a.inv && !Seg.espVazia(a.inv.espinha)? '<h3 style="margin:10px 0 4px">Espinha de peixe (6M)</h3><div class="sg-esp-svg">'+Seg.espinha(a.inv.espinha,'pt')+'</div>' : '')+
     (a.inv && !Seg.arvVazia(a.inv.arvore)? '<h3 style="margin:10px 0 4px">Árvore de causas</h3><div class="sg-esp-svg">'+Seg.arvore(a.inv.arvore,'pt')+'</div>' : '')+
     (acs.length? '<h3 style="margin:10px 0 4px">Medidas no PDCA</h3>'+acs.map(function(x){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(x.acao)+' <span class="muted">· '+esc(x.responsavel||'')+'</span></span><span class="mono">'+semCurta(x.dataFim)+'</span>'+pillEstado(atrasada(x)?'Atrasada':x.estado)+'</div>' }).join('') : '')+
     '<div class="foot">'+(window.Projetos? Projetos.botao('#acidente-'+a.id, 'Acidente '+a.numero) : '')+'<button class="btn" id="adX">Fechar</button>'+(supervisor()?'<button class="btn" id="adEd">Editar</button>':'')+'<button class="btn" id="adN">PDF notificação</button>'+(supervisor()?'<button class="btn" id="adEnv">Enviar notificação ao grupo</button>':'')+
       (a.inv?'<button class="btn" id="adIp">PDF investigação</button>':'')+(supervisor()?'<button class="btn primary" id="adInv">'+(a.invEm?'Abrir investigação':a.inv?'Continuar investigação':'Fazer investigação')+'</button>':'')+'</div>',
-  function(){ $('adX').onclick=A.closeModal; if($('adEd')) $('adEd').onclick=function(){ acidForm(a) };
+  function(){ $('adX').onclick=A.closeModal; if($('adFg')) $('adFg').querySelectorAll('[data-fv]').forEach(function(i){ i.onclick=function(){ verFoto(a.id, a.fotosAc[+i.dataset.fv]) } }); if($('adEd')) $('adEd').onclick=function(){ acidForm(a) };
     $('adN').onclick=function(){ Seg.gerar({titulo:a.numero+' · notificação', textos:Seg.doc.notificacaoTextos(a), rotulos:{posto:'Posto de trabalho',testemunhas:'Testemunhas',descricao:'Descrição do ocorrido'},
       paginas:function(l,tr){ return [Seg.doc.notificacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro((a.empresa?a.empresa+' - ':'')+a.nome+' AT '+fdate(a.data).replace(/\//g,'-')+' notificacao '+l.toUpperCase()) }}) };
     if($('adEnv')) $('adEnv').onclick=function(){ notificar(a) };

@@ -132,7 +132,7 @@ async function formForm(acaoId, fid){
     '<label class="fld">Duração<input id="ffDu" placeholder="Ex.: 15 min" value="'+esc(f.duracao||'')+'"'+(ro?' disabled':'')+'></label>'+
     '<label class="fld full">Local<input id="ffL" value="'+esc(f.local||'')+'"'+(ro?' disabled':'')+'></label>'+
     '<label class="fld full">Conteúdo transmitido<textarea id="ffC" rows="4" placeholder="O que foi explicado: riscos, regras, procedimento, o que mudou, como fazer em segurança"'+(ro?' disabled':'')+'>'+esc(f.conteudo||'')+'</textarea></label></div>'+
-    '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Formandos'+(ro?'':' <button type="button" class="btn sm" id="ffAdd">+ Formando</button>')+'</h3><p class="small muted" style="margin:0 0 6px">Cada formando assina no quadro com o dedo (telemóvel ou tablet) ou com o rato.</p><div id="ffL2"></div>'+
+    '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Formandos'+(ro?'':' <button type="button" class="btn sm" id="ffAdd">+ Formando</button>')+'</h3><p class="small muted" style="margin:0 0 6px">Cada formando assina no quadro com o dedo (telemóvel ou tablet) ou com o rato. Quando todos tiverem assinado, a ação fica Realizado no PDCA.</p><div id="ffL2"></div>'+
     '<h3 style="margin:12px 0 4px">Formador</h3>'+quadroAss('ffAss','Assinatura do formador',f.assFormador)+
     '<div class="foot"><button class="btn" id="ffX">Fechar</button>'+(fid?'<button class="btn" id="ffPdf">PDF da ficha</button>':'')+(ro?'':'<button class="btn primary" id="ffOk">Guardar ficha</button>')+'</div>',
   function(box){ dlPessoas(box); var L=(f.formandos||[]).slice(), Q={};
@@ -152,8 +152,11 @@ async function formForm(acaoId, fid){
         formandos:fo, assFormador:Q.F && !Q.F.vazio()? Q.F.png() : (f.assFormador||''), por:f.por||eu(), em:f.em||A.nowIso()};
       try{ var id=fid||A.idKey('fo_'+acaoId+'_'+Date.now().toString(36)); await A.put('seg_form', id, doc);
         var res={id:id, data:doc.data, tema:doc.tema, tipo:doc.tipo, n:fo.length, assinadas:fo.length-semAss}, cur=A.get('seg_acoes', acaoId)||ac;
-        await A.put('seg_acoes', acaoId, Object.assign({}, A.clean(cur), {formacoes:formacoesDe(cur).filter(function(x){ return x.id!==id }).concat([res])}));
-        A.closeModal(); A.toast('Ficha de formação guardada'+(semAss? ': faltam '+semAss+' assinatura'+(semAss>1?'s':'') : ' com todas as assinaturas')+'.') }
+        /* todos os formandos assinaram: a formação está dada, a ação fecha no PDCA (pedido do João, 21/12/2026) */
+        var fecha=!semAss && cur.estado!=='Realizado', na=Object.assign({}, A.clean(cur), {formacoes:formacoesDe(cur).filter(function(x){ return x.id!==id }).concat([res])});
+        if(fecha){ na.estado='Realizado'; na.realizadoEm=doc.data||A.today(); na.fechoPor='Ficha de formação assinada' }
+        await A.put('seg_acoes', acaoId, na);
+        A.closeModal(); A.toast('Ficha de formação guardada'+(semAss? ': faltam '+semAss+' assinatura'+(semAss>1?'s':'')+'. A ação fecha quando todos assinarem.' : fecha? ' com todas as assinaturas: ação fechada no PDCA (Realizado).' : ' com todas as assinaturas.')) }
       catch(e){ A.toast(err(e)); b.disabled=false } };
   });
 }

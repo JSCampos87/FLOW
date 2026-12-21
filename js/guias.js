@@ -245,6 +245,7 @@ var G={
     d:'O botão “PDF” gera o comunicado em português, espanhol, inglês ou francês e deixa escolher a pasta.'},
   acidentes:{s:'Reportar, investigar em 5 dias e seguir as medidas',
     p:[['alert','Reportar','“+ Reportar acidente”: só os factos. Gera o parte interno do grupo (anexo 1).'],
+       ['calendar','Situação da baixa','A coluna «Situação atual» diz quem ainda está de baixa: «De baixa» até à data de regresso, «Regressou» depois dela. Quando a pessoa voltar, abra o acidente, “Editar” e preencha a data de regresso. Nos antigos sem data aparece «Por confirmar».'],
        ['mail','Notificar','“Enviar notificação ao grupo” manda o PDF à lista “Enviar a” (prazo: 4 horas).'],
        ['search','Investigar','“Fazer investigação”: os dados já vêm preenchidos e, na primeira vez, o FLOW sugere logo causas, espinha de peixe, avaliações e medidas para aceitar ou corrigir (“Sugerir causas e medidas” repete).'],
        ['history','Importar antigos','“Importar antigos”: escolha os relatórios antigos (PDF, fotografias ou Word). Cada acidente passa para o formato do FLOW, com a investigação pré-preenchida; reveja a lista e importe. Ficam «Histórico» na notificação e «Por rever» na investigação.'],

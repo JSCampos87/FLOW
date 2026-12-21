@@ -370,6 +370,10 @@ A.registerPrefix('risco-',{html:riscosHtml, bind:function(r){ riscosBind(r); var
 /* ======================= ACIDENTES ======================= */
 function acidentes(){ return A.list('seg_acidentes') }
 function prazoInv(a){ return a.prazoInv || (a.data? somaDias(a.data,5) : '') }
+/* situação atual da baixa (pedido do João, 21/12/2026): de baixa até à data de regresso */
+function situacaoBaixa(a){ if(a.baixa!=='Com baixa') return ''; var r=a.regresso||''; if(r && r<=A.today()) return 'Regressou'; if(r) return 'De baixa'; return a.importado? 'Por confirmar' : 'De baixa' }
+function pillSituacao(a){ var s=situacaoBaixa(a), r=a.regresso||'';
+  return s==='Regressou'? '<span class="pill ok">Regressou · '+fdate(r)+'</span>' : s==='De baixa'? '<span class="pill bad">De baixa'+(r?' · regressa '+fdate(r):'')+'</span>' : s? '<span class="pill warn" title="Indique a data de regresso em Editar">Por confirmar</span>' : '<span class="muted">–</span>' }
 function estadoInv(a){ if(a.invEm) return 'Feita'; if(a.importado) return 'Por rever'; var p=prazoInv(a); return p && p<A.today()? 'Atrasada' : 'Por fazer' }
 function acidForm(a){
   var edit=!!(a&&a.id), x=Object.assign({data:A.today(), mando:eu(), fotos:'Não', baixa:'Sem baixa', assistencia:'Primeiros socorros na empresa'}, a||{});
@@ -379,7 +383,7 @@ function acidForm(a){
       {k:'nome',l:'Nome da pessoa acidentada',req:1,list:'segOps'},{k:'empresa',l:'Empresa (se for de ETT)',ph:'Ex.: Randstad'},
       {k:'posto',l:'Posto de trabalho / setor',req:1},{k:'mando',l:'Chefia da pessoa acidentada',req:1},
       {k:'assistencia',l:'Local da assistência',t:'select',o:ASSIST,req:1},{k:'baixa',l:'Baixa médica',t:'select',o:['Sem baixa','Com baixa'],req:1},
-      {k:'diasBaixa',l:'Dias de baixa (até agora)',t:'number'},{k:'regresso',l:'Data de regresso',t:'date'},
+      {k:'diasBaixa',l:'Dias de baixa (até agora)',t:'number'},{k:'regresso',l:'Data de regresso (em branco = ainda de baixa)',t:'date'},
       {k:'fotos',l:'Fotografias da zona / máquina / materiais',t:'select',o:['Sim','Não']},{k:'testemunhas',l:'Testemunhas',ph:'Nomes, ou em branco se não houve'},
       {k:'descricao',l:'Descrição do ocorrido (só factos, sem opiniões)',t:'textarea',req:1,rows:5}],
     after:function(box){ var dl=document.createElement('datalist'); dl.id='segOps'; dl.innerHTML=A.operadores().map(function(o){ return '<option value="'+esc(o.nome)+'">' }).join(''); box.appendChild(dl) },
@@ -494,7 +498,7 @@ function acidDetalhe(id){
   var ei=estadoInv(a), acs=Seg.acoesDe(a.id), row=function(l,v){ return v==null||v===''? '' : '<div><dt>'+esc(l)+'</dt><dd>'+v+'</dd></div>' };
   A.showModal('<h2><span class="mono">'+esc(a.numero)+'</span> '+(a.baixa==='Com baixa'?'<span class="pill bad">Com baixa</span>':'<span class="pill warn">Sem baixa</span>')+' '+pillEstado(ei==='Feita'?'Realizado':ei==='Atrasada'?'Atrasada':'Pendente').replace(/>[^<]+</,'>Investigação '+ei.toLowerCase()+'<')+'</h2>'+
     '<dl class="detail">'+row('Acidentado',esc((a.empresa?a.empresa+' – ':'')+a.nome))+row('Data',fdate(a.data)+' '+esc(a.hora||''))+row('Posto',esc(a.posto))+row('Chefia',esc(a.mando))+row('Assistência',esc(a.assistencia))+
-      row('Dias de baixa',a.diasBaixa!=null?fmt(a.diasBaixa,0):'')+row('Notificação ao grupo',a.notificadoEm?'Enviada '+fdate(a.notificadoEm)+' por '+esc(a.notificadoPor||''):'<span style="color:var(--warn)">Por enviar (prazo: 4 horas)</span>')+
+      (a.baixa==='Com baixa'? row('Situação atual',pillSituacao(a)) : '')+row('Dias de baixa',a.diasBaixa!=null?fmt(a.diasBaixa,0):'')+row('Notificação ao grupo',a.notificadoEm?'Enviada '+fdate(a.notificadoEm)+' por '+esc(a.notificadoPor||''):'<span style="color:var(--warn)">Por enviar (prazo: 4 horas)</span>')+
       row('Investigação',a.invEm?'Feita '+fdate(a.invEm)+' por '+esc(a.invPor||''):'Prazo '+fdate(prazoInv(a)))+'<div class="full"><dt>Descrição</dt><dd>'+esc(a.descricao)+'</dd></div></dl>'+
     (a.inv && !Seg.espVazia(a.inv.espinha)? '<h3 style="margin:10px 0 4px">Espinha de peixe (6M)</h3><div class="sg-esp-svg">'+Seg.espinha(a.inv.espinha,'pt')+'</div>' : '')+
     (acs.length? '<h3 style="margin:10px 0 4px">Medidas no PDCA</h3>'+acs.map(function(x){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(x.acao)+' <span class="muted">· '+esc(x.responsavel||'')+'</span></span><span class="mono">'+semCurta(x.dataFim)+'</span>'+pillEstado(atrasada(x)?'Atrasada':x.estado)+'</div>' }).join('') : '')+
@@ -546,11 +550,12 @@ function acidHtml(){
   var porInv=L.filter(function(a){ return !a.invEm }), atr=porInv.filter(function(a){ return estadoInv(a)==='Atrasada' });
   var acA=acoes().filter(function(a){ return /^Acidente/.test(a.origem||'') && a.estado!=='Realizado' });
   return head+A.kpis([{v:cb.length,l:'Com baixa em '+ano,cls:cb.length?'bad':''},{v:x.length-cb.length,l:'Sem baixa em '+ano},{v:fmt(x.reduce(function(s,a){ return s+(+a.diasBaixa||0) },0),0),l:'Dias perdidos em '+ano},
-      {v:dias==null?'–':dias,l:'Dias sem acidentes com baixa'},{v:porInv.length,l:'Investigações por fazer',cls:atr.length?'bad':porInv.length?'warn':''},{v:acA.length,l:'Medidas em aberto',cls:acA.some(atrasada)?'bad':''}])+
+      {v:L.filter(function(a){ return situacaoBaixa(a)==='De baixa' }).length,l:'De baixa agora',cls:L.some(function(a){ return situacaoBaixa(a)==='De baixa' })?'bad':''},{v:dias==null?'–':dias,l:'Dias sem acidentes com baixa'},{v:porInv.length,l:'Investigações por fazer',cls:atr.length?'bad':porInv.length?'warn':''},{v:acA.length,l:'Medidas em aberto',cls:acA.some(atrasada)?'bad':''}])+
     A.tabs('seg_a',[['reg','Registos'],['ind','Indicadores']],t)+
     (t==='ind'? indicadores() : A.table(L.slice().sort(A.by('data',-1)),[{l:'N.º',v:function(a){ return '<b class="mono">'+esc(a.numero)+'</b>' }},{l:'Data',v:function(a){ return '<span class="mono small">'+fdate(a.data)+' '+esc(a.hora||'')+'</span>' }},
       {l:'Acidentado',v:function(a){ return esc((a.empresa?a.empresa+' – ':'')+a.nome) }},{l:'Posto',v:function(a){ return esc(a.posto||'–') }},
       {l:'Baixa',v:function(a){ return a.baixa==='Com baixa'?'<span class="pill bad">Com baixa'+(a.diasBaixa?' · '+a.diasBaixa+' d':'')+'</span>':'<span class="pill mute">Sem baixa</span>' }},
+      {l:'Situação atual',v:pillSituacao},
       {l:'Notificação',v:function(a){ return a.importado && !a.notificadoEm? '<span class="pill mute">Histórico</span>' : a.notificadoEm?'<span class="pill ok">Enviada</span>':'<span class="pill warn">Por enviar</span>' }},
       {l:'Investigação',v:function(a){ var e=estadoInv(a); return e==='Feita'?'<span class="pill ok">Feita</span>':'<span class="pill '+(e==='Atrasada'?'bad':'warn')+'">'+e+' · '+fdate(prazoInv(a))+'</span>' }},
       {l:'Medidas',n:1,v:function(a){ var s=Seg.acoesDe(a.id); return s.length? s.filter(function(m){ return m.estado==='Realizado' }).length+' de '+s.length : '–' }}],{click:1,empty:'Ainda sem acidentes registados.'}));

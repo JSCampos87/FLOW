@@ -68,6 +68,11 @@ var T={
   espEfeito:['Efeito','Efecto','Effect','Effet'], espRaiz:['Causa raiz','Causa raíz','Root cause','Cause racine'],
   m6_maoobra:['Mão de obra','Mano de obra','Manpower','Main-d’œuvre'], m6_metodo:['Método','Método','Method','Méthode'], m6_maquina:['Máquina','Máquina','Machine','Machine'],
   m6_material:['Material','Material','Material','Matière'], m6_ambiente:['Meio ambiente','Entorno','Environment','Milieu'], m6_medicao:['Medição','Medición','Measurement','Mesure'],
+  arvTit:['Análise de causas · árvore de causas','Análisis de causas · árbol de causas','Cause analysis · cause tree','Analyse des causes · arbre des causes'],
+  arvAcid:['Acidente','Accidente','Accident','Accident'],
+  arv_atos:['Atos inseguros','Actos inseguros','Unsafe acts','Actes dangereux'], arv_condicoes:['Condições inseguras','Condiciones inseguras','Unsafe conditions','Conditions dangereuses'],
+  arv_pessoais:['Fatores pessoais','Factores personales','Personal factors','Facteurs personnels'], arv_lideranca:['Fatores de liderança','Factores de liderazgo','Leadership factors','Facteurs de leadership'],
+  arv_organizacionais:['Fatores organizacionais','Factores organizativos','Organisational factors','Facteurs organisationnels'],
   realiz:['Realizado','Realizado','Prepared by','Réalisé par'], revis:['Revisto','Revisado','Reviewed by','Révisé par'], chefe:['Chefe de produção','Jefe de Producción','Production manager','Responsable de production'], coord:['Coordenador de segurança','Coordinador Seguridad','Safety coordinator','Coordinateur sécurité'],
   dataAss:['Data e assinatura','Fecha y firma','Date and signature','Date et signature'],
   medidas:['Medidas corretoras a adotar','Medidas correctoras a adoptar','Corrective measures','Mesures correctives'], descr:['Descrição','Descripción','Description','Description'], verif:['Verificação','Verificación','Verification','Vérification'],
@@ -96,25 +101,59 @@ Seg.t=t; Seg.v=v; Seg.T=T; Seg.V=V;
    As cores vêm das variáveis do tema já resolvidas, porque o html2canvas não lê var() dentro do SVG. */
 Seg.M6=['maoobra','metodo','maquina','material','ambiente','medicao'];
 Seg.espVazia=function(esp){ return !esp || !Seg.M6.some(function(k){ return (esp.c&&esp.c[k]||[]).length }) };
+/* parte o texto em linhas de até n caracteres (palavras muito longas partem-se a meio) */
+Seg.quebra=function(x, n, max){ var lin=[], u=''; String(x||'').trim().split(/\s+/).filter(Boolean).forEach(function(w){
+    while(w.length>n){ if(u){ lin.push(u); u='' } lin.push(w.slice(0,n)); w=w.slice(n) }
+    if(!u) u=w; else if((u+' '+w).length<=n) u+=' '+w; else { lin.push(u); u=w } });
+  if(u) lin.push(u); if(max && lin.length>max){ lin=lin.slice(0,max); lin[max-1]=lin[max-1].replace(/.?$/,'…') } return lin };
+function cores(){ var cs=getComputedStyle(document.documentElement), cv=function(n,d){ return cs.getPropertyValue(n).trim()||d };
+  return {fg:cv('--fg','#1d2327'), mu:cv('--muted','#5a6771'), li:cv('--line','#dde3df'), ac:cv('--c-seg','#b42318'), sf:cv('--surface-2','#f1f4f2')} }
+/* linhas de texto centradas verticalmente em y */
+function textoSvg(lin, x, y, o){ var lh=o.lh||14, y0=y-(lin.length-1)*lh/2+(o.fs||12)*0.35;
+  return '<text x="'+x+'" y="'+y0+'" font-size="'+(o.fs||12)+'" text-anchor="'+(o.anchor||'middle')+'" fill="'+o.fill+'"'+(o.bold?' font-weight="bold"':'')+'>'+
+    lin.map(function(t,k){ return '<tspan x="'+x+'"'+(k?' dy="'+lh+'"':'')+'>'+esc(t)+'</tspan>' }).join('')+'</text>' }
 Seg.espinha=function(esp, l, tr){
-  esp=esp||{}; var c=esp.c||{}, cs=getComputedStyle(document.documentElement), cv=function(n,d){ return cs.getPropertyValue(n).trim()||d };
-  var fg=cv('--fg','#1d2327'), mu=cv('--muted','#5a6771'), li=cv('--line','#dde3df'), ac=cv('--c-seg','#b42318'), sf=cv('--surface-2','#f1f4f2');
-  var curto=function(x,n){ x=String(x||''); return x.length>n? x.slice(0,n-1)+'…' : x };
-  var W=1080, H=480, yS=240, xH=870, xs=[330,590,850], o=[];
+  esp=esp||{}; var c=esp.c||{}, K=cores(), fg=K.fg, mu=K.mu, ac=K.ac, sf=K.sf;
+  /* causas em várias linhas (sem cortar): a altura do desenho cresce com o texto */
+  var LH=13, N=30, cz=function(k){ return (c[k]||[]).slice(0,6).map(function(x,j){ var t=tr&&tr['e_'+k+'_'+j]!=null? tr['e_'+k+'_'+j] : x; return Seg.quebra(t,N,5) }) };
+  var precisa=function(k){ return cz(k).reduce(function(s,L){ return s+L.length*LH+10 },0)+30 };
+  var lenC=Math.max(190, precisa('maoobra'), precisa('metodo'), precisa('maquina')), lenB=Math.max(190, precisa('material'), precisa('ambiente'), precisa('medicao'));
+  var W=1180, yS=50+lenC, H=yS+lenB+50, xH=960, xs=[400,670,940], o=[];
   o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;font-family:Arial,Helvetica,sans-serif" role="img" aria-label="'+esc(t('espTit',l))+'">');
   o.push('<line x1="30" y1="'+yS+'" x2="'+xH+'" y2="'+yS+'" stroke="'+fg+'" stroke-width="3"/><polygon points="'+xH+','+(yS-9)+' '+(xH+14)+','+yS+' '+xH+','+(yS+9)+'" fill="'+fg+'"/>');
-  var ef=String(tr&&tr.espEfeito!=null? tr.espEfeito : esp.efeito||''), pal=ef.split(/\s+/), lin=[''];
-  pal.forEach(function(w){ var u=lin[lin.length-1]; if((u+' '+w).trim().length>22 && u) lin.push(w); else lin[lin.length-1]=(u+' '+w).trim() }); lin=lin.slice(0,6);
-  o.push('<rect x="'+(xH+18)+'" y="'+(yS-70)+'" width="'+(W-xH-22)+'" height="140" rx="8" fill="'+sf+'" stroke="'+ac+'" stroke-width="2"/>');
-  o.push('<text x="'+(xH+28)+'" y="'+(yS-50)+'" font-size="12" fill="'+mu+'" font-weight="bold">'+esc(t('espEfeito',l).toUpperCase())+'</text>');
-  lin.forEach(function(x,k){ o.push('<text x="'+(xH+28)+'" y="'+(yS-30+k*17)+'" font-size="14" fill="'+fg+'">'+esc(x)+'</text>') });
-  Seg.M6.forEach(function(k,n){ var cima=n<3, x=xs[n%3], yE=cima? 50 : H-50, x0=x-130, l2=(c[k]||[]).slice(0,6);
+  var ef=String(tr&&tr.espEfeito!=null? tr.espEfeito : esp.efeito||''), lin=Seg.quebra(ef,24,8), hE=Math.max(140, lin.length*17+44);
+  o.push('<rect x="'+(xH+18)+'" y="'+(yS-hE/2)+'" width="'+(W-xH-22)+'" height="'+hE+'" rx="8" fill="'+sf+'" stroke="'+ac+'" stroke-width="2"/>');
+  o.push('<text x="'+(xH+28)+'" y="'+(yS-hE/2+20)+'" font-size="12" fill="'+mu+'" font-weight="bold">'+esc(t('espEfeito',l).toUpperCase())+'</text>');
+  o.push(textoSvg(lin, xH+28, yS+10, {fs:14, lh:17, anchor:'start', fill:fg}));
+  Seg.M6.forEach(function(k,n){ var cima=n<3, x=xs[n%3], len=cima? lenC : lenB, yE=cima? yS-len : yS+len, x0=x-140, L=cz(k);
     o.push('<line x1="'+x+'" y1="'+yS+'" x2="'+x0+'" y2="'+yE+'" stroke="'+fg+'" stroke-width="2"/>');
     o.push('<rect x="'+(x0-70)+'" y="'+(cima? yE-34 : yE+4)+'" width="140" height="28" rx="6" fill="'+ac+'"/><text x="'+x0+'" y="'+(cima? yE-15 : yE+23)+'" font-size="14" font-weight="bold" fill="#fff" text-anchor="middle">'+esc(t('m6_'+k,l))+'</text>');
-    l2.forEach(function(cz,j){ var f=(j+1)/(l2.length+1), yy=cima? yE+(yS-yE)*f : yE-(yE-yS)*f, xx=x0+(x-x0)*(cima? f : f), txt=tr&&tr['e_'+k+'_'+j]!=null? tr['e_'+k+'_'+j] : cz, raiz=esp.raiz && esp.raiz===k+'_'+j;
+    var tot=L.reduce(function(s,q){ return s+q.length*LH+10 },0), d=(len-tot)/2;   /* distância desde a ponta da espinha */
+    L.forEach(function(q,j){ var h=q.length*LH+10, dm=d+h/2; d+=h; var f=dm/len, yy=cima? yE+len*f : yE-len*f, xx=x0+(x-x0)*f, raiz=esp.raiz && esp.raiz===k+'_'+j;
+      if(raiz) q=q.slice(0,-1).concat([q[q.length-1]+' ★']);
       o.push('<line x1="'+(xx-12)+'" y1="'+yy+'" x2="'+xx+'" y2="'+yy+'" stroke="'+mu+'" stroke-width="1.2"/>');
-      o.push('<text x="'+(xx-16)+'" y="'+(yy+4)+'" font-size="12" text-anchor="end" fill="'+(raiz? ac : fg)+'"'+(raiz?' font-weight="bold"':'')+'>'+esc(curto(txt,28))+(raiz?' ★':'')+'</text>') });
+      o.push(textoSvg(q, xx-16, yy, {fs:11.5, lh:LH, anchor:'end', fill:raiz? ac : fg, bold:raiz})) });
     if((c[k]||[]).length>6) o.push('<text x="'+(x0+10)+'" y="'+(cima? yE+16 : yE-8)+'" font-size="11" fill="'+mu+'">+'+((c[k]||[]).length-6)+'</text>') });
+  o.push('</svg>'); return o.join('');
+};
+
+/* ---------- árvore de causas (modelo do grupo) ----------
+   arv = {atos:[causa, porquê, porquê], condicoes:[…], pessoais, lideranca, organizacionais}: ACIDENTE → 5 fatores → até 3 níveis. */
+Seg.ARV=['atos','condicoes','pessoais','lideranca','organizacionais'];
+Seg.arvVazia=function(arv){ return !arv || !Seg.ARV.some(function(k){ return (arv[k]||[]).some(function(x){ return String(x||'').trim() }) }) };
+Seg.arvore=function(arv, l, tr){
+  arv=arv||{}; var K=cores(), fg=K.fg, ac=K.ac, o=[], W=1080, xA=6, wA=118, xC=158, wC=160, xs=[360,600,840], wN=210, G=12, LH=15;
+  var txA=function(k,j){ return tr&&tr['a_'+k+'_'+j]!=null? tr['a_'+k+'_'+j] : (arv[k]||[])[j] };
+  var rows=Seg.ARV.map(function(k){ var cat=Seg.quebra(t('arv_'+k,l).toUpperCase(),17,3), niv=[0,1,2].map(function(j){ return Seg.quebra(txA(k,j),28,8) });
+    var n=Math.max(cat.length, Math.max.apply(null, niv.map(function(q){ return q.length }))); return {k:k, cat:cat, niv:niv, h:Math.max(56, n*LH+20)} });
+  var y=8; rows.forEach(function(r){ r.y=y; r.c=y+r.h/2; y+=r.h+G }); var H=y-G+8, yM=H/2;
+  var caixa=function(x,y0,w,h){ return '<rect x="'+x+'" y="'+y0+'" width="'+w+'" height="'+h+'" rx="9" fill="#fff" stroke="'+fg+'" stroke-width="2.4"/>' };
+  o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;font-family:Arial,Helvetica,sans-serif" role="img" aria-label="'+esc(t('arvTit',l))+'">');
+  rows.forEach(function(r){ o.push('<line x1="'+(xA+wA)+'" y1="'+yM+'" x2="'+xC+'" y2="'+r.c+'" stroke="'+fg+'" stroke-width="2.4"/>');
+    o.push('<line x1="'+(xC+wC)+'" y1="'+r.c+'" x2="'+xs[2]+'" y2="'+r.c+'" stroke="'+fg+'" stroke-width="2.4"/>') });
+  o.push(caixa(xA, yM-32, wA, 64)+textoSvg([t('arvAcid',l).toUpperCase()], xA+wA/2, yM, {fs:13, bold:1, fill:ac}));
+  rows.forEach(function(r){ o.push(caixa(xC, r.y, wC, r.h)+textoSvg(r.cat, xC+wC/2, r.c, {fs:12.5, lh:LH, bold:1, fill:ac}));
+    r.niv.forEach(function(q,j){ o.push(caixa(xs[j], r.y, wN, r.h)+(q.length? textoSvg(q, xs[j]+wN/2, r.c, {fs:12, lh:LH, bold:1, fill:fg}) : '')) }) });
   o.push('</svg>'); return o.join('');
 };
 
@@ -199,7 +238,8 @@ Seg.doc.investigacao=function(a, l, tr){
       (m.length? m.map(function(x,k){ return '<tr><td>'+tx(tr&&tr['m'+k]!=null? tr['m'+k] : x.descricao)+'</td><td>'+tx(x.responsavel)+'</td><td>'+(x.prazo?fdate(x.prazo):'')+'</td><td>'+tx(x.verificacao)+'</td></tr>' }).join('') : '<tr><td colspan="4">&nbsp;</td></tr>')+'</table>'+
     '<table class="f"><tr><td class="l">'+esc(t('acid',l))+'</td><td>'+tx(a.nome)+'</td><td class="l">'+esc(t('setor',l))+'</td><td>'+tx(txt(a,tr,'posto'))+'</td></tr></table>'+
     rodape(t('invTit',l))+'</div>'+
-    (Seg.espVazia(i.espinha)? '' : Seg.doc.espinha(a, l, tr));
+    (Seg.espVazia(i.espinha)? '' : Seg.doc.espinha(a, l, tr))+
+    (Seg.arvVazia(i.arvore)? '' : Seg.doc.arvore(a, l, tr));
 };
 Seg.doc.espinha=function(a, l, tr){ var e=a.inv.espinha, c=e.c||{}, rz=e.raiz? String(e.raiz).split('_') : null, txE=function(k,j){ return tr&&tr['e_'+k+'_'+j]!=null? tr['e_'+k+'_'+j] : c[k][j] };
   return '<div class="pg">'+cab(t('invTit',l), t('espTit',l), a.numero)+'<div style="margin:6px 0 10px">'+Seg.espinha(e, l, tr)+'</div>'+
@@ -207,8 +247,11 @@ Seg.doc.espinha=function(a, l, tr){ var e=a.inv.espinha, c=e.c||{}, rz=e.raiz? S
     '<table class="f">'+Seg.M6.filter(function(k){ return (c[k]||[]).length }).map(function(k){ return linha(t('m6_'+k,l), c[k].map(function(x,j){ return '• '+tx(txE(k,j)) }).join('<br>')) }).join('')+'</table>'+
     rodape(t('invTit',l))+'</div>';
 };
+Seg.doc.arvore=function(a, l, tr){
+  return '<div class="pg">'+cab(t('invTit',l), t('arvTit',l), a.numero)+'<div style="margin:6px 0 10px">'+Seg.arvore(a.inv.arvore, l, tr)+'</div>'+rodape(t('invTit',l))+'</div>' };
 Seg.doc.investigacaoTextos=function(a){ var i=a.inv||{}, o={posto:a.posto, formacao:i.formacao, corpo:i.corpo, lesao:i.lesao, peca:i.peca, factos:i.factos, causas:i.causas}, e=i.espinha;
   (i.medidas||[]).forEach(function(x,k){ o['m'+k]=x.descricao });
+  if(!Seg.arvVazia(i.arvore)) Seg.ARV.forEach(function(k){ (i.arvore[k]||[]).forEach(function(x,j){ if(String(x||'').trim()) o['a_'+k+'_'+j]=x }) });
   if(!Seg.espVazia(e)){ o.espEfeito=e.efeito; Seg.M6.forEach(function(k){ ((e.c||{})[k]||[]).forEach(function(x,j){ o['e_'+k+'_'+j]=x }) }) }
   return o };
 

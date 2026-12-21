@@ -952,7 +952,9 @@ p .es-p{display:inline-flex}
 .sg-esp-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
 .sg-esp-svg{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:6px;margin:8px 0;overflow-x:auto}
 .sg-esp-svg svg{min-width:640px}
-@media (max-width:760px){ .sg-esp-g{grid-template-columns:1fr 1fr} }
+.sg-arv-g{display:grid;grid-template-columns:150px repeat(3,minmax(0,1fr));gap:6px 8px;align-items:center;margin:8px 0}
+.sg-arv-g textarea{width:100%}
+@media (max-width:760px){ .sg-esp-g{grid-template-columns:1fr 1fr} .sg-arv-g{grid-template-columns:1fr} .sg-arv-g b{margin-top:6px} }
 
 /* ---------- Oficina › Preparação do plano (prepress.js) ---------- */
 .pp-maq{font:600 18px var(--f-display);margin:18px 0 8px;color:var(--c-ofi)}

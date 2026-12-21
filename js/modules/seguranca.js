@@ -437,6 +437,19 @@ function bindEsp(box){ var sel=$('es_raiz'); if(!sel) return; var guardada=sel.d
     var l=[]; Seg.M6.forEach(function(k){ (e.c[k]||[]).forEach(function(x,j){ l.push('- '+M6L[k]+': '+x+(e.raiz===k+'_'+j?' (causa raiz)':'')) }) });
     var ta=$('iv_causas'), ja=ta.value.trim(); ta.value=(ja? ja+'\n' : '')+l.filter(function(x){ return ja.indexOf(x)<0 }).join('\n'); A.toast('Causas passadas para o campo "Causas".') };
   desenhar(); return desenhar }
+/* árvore de causas (modelo do grupo, pedido do João 21/12/2026): ACIDENTE → 5 fatores → causa e dois "porquê?" */
+var ARVL={atos:'Atos inseguros', condicoes:'Condições inseguras', pessoais:'Fatores pessoais', lideranca:'Fatores de liderança', organizacionais:'Fatores organizacionais'};
+var ARVA={atos:'O que a pessoa fez (ex.: mão na zona de entalamento)', condicoes:'Estado da máquina, do posto ou da zona', pessoais:'Perceção do risco, formação, experiência, fadiga',
+  lideranca:'Acompanhamento, exemplo, cumprimento dos procedimentos', organizacionais:'Procedimentos, organização e métodos de trabalho'};
+function arvHtml(r){ r=r||{};
+  return '<details class="fld full sg-esp sg-arv"'+(Seg.arvVazia(r)?'':' open')+'><summary><b>Análise de causas · árvore de causas</b> <span class="small muted">modelo pedido pelo grupo: em cada fator, a causa e, à direita, o porquê dela</span></summary>'+
+    '<div class="sg-arv-g">'+Seg.ARV.map(function(k){ var v=r[k]||[]; return '<b class="small">'+esc(ARVL[k])+'</b>'+[0,1,2].map(function(j){
+      return '<textarea data-arv="'+k+'" data-j="'+j+'" rows="2" aria-label="'+esc(ARVL[k]+' · nível '+(j+1))+'" placeholder="'+esc(j? 'Porquê?' : ARVA[k])+'">'+esc(v[j]||'')+'</textarea>' }).join('') }).join('')+'</div>'+
+    '<div id="ar_svg" class="sg-esp-svg"></div></details>' }
+function lerArv(){ var box=document.querySelector('.sg-arv'); if(!box) return null; var r={};
+  Seg.ARV.forEach(function(k){ var v=[0,1,2].map(function(j){ var t=box.querySelector('[data-arv="'+k+'"][data-j="'+j+'"]'); return t? t.value.trim() : '' }); while(v.length && !v[v.length-1]) v.pop(); if(v.length) r[k]=v });
+  return Seg.arvVazia(r)? null : r }
+function bindArv(box){ var d=function(){ $('ar_svg').innerHTML=Seg.arvore(lerArv()||{},'pt') }; box.querySelectorAll('[data-arv]').forEach(function(t){ t.addEventListener('input', d) }); if($('ar_svg')) d() }
 function invForm(a){
   var i=Object.assign({factos:a.descricao||'', realizado:a.mando||eu(), medidas:[]}, a.inv||{}), so=!supervisor();
   var linhaM=function(x,k){ return '<div class="sg-m" data-m="'+k+'"><textarea rows="2" data-mk="descricao" placeholder="Medida">'+esc(x.descricao||'')+'</textarea><input data-mk="responsavel" list="segUsers" placeholder="Responsável" value="'+esc(x.responsavel||'')+'">'+
@@ -449,7 +462,7 @@ function invForm(a){
       o3('iv_repeticao','Possibilidade de repetição',['Baixa','Média','Alta'],i.repeticao)+o3('iv_recorrencia','Recorrência da causa',['Acidente prévio','Comunicado de risco','Não recorrente'],i.recorrencia)+
       o3('iv_revisao','Rever a avaliação de riscos?',['Sim','Não'],i.revisao)+tf('iv_corpo','Parte do corpo',i.corpo)+tf('iv_lesao','Descrição da lesão',i.lesao)+tf('iv_peca','Peça ou equipamento danificado',i.peca)+
       tf('iv_factos','Forma como se produziu (descrição dos factos)',i.factos,5)+tf('iv_causas','Causas',i.causas,3)+
-      espHtml(i.espinha, a)+
+      espHtml(i.espinha, a)+arvHtml(i.arvore)+
       tf('iv_realizado','Realizado por',i.realizado)+tf('iv_revisto1','Revisto · chefe de produção',i.revisto1)+tf('iv_revisto2','Revisto · coordenador de segurança',i.revisto2)+'</div>'+
     '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Medidas corretoras <button type="button" class="btn sm" id="ivSug">Sugerir causas e medidas</button><button type="button" class="btn sm ghost" id="ivAdd">+ Medida</button></h3>'+
     '<p class="small muted" id="ivSt" style="margin:0 0 4px">Cada medida com responsável entra no PDCA e a pessoa é avisada no sino.</p><div id="ivM">'+(i.medidas||[]).map(linhaM).join('')+'</div>'+
@@ -461,8 +474,8 @@ function invForm(a){
     var desenhar=function(l){ $('ivM').innerHTML=l.map(linhaM).join(''); box.querySelectorAll('[data-mdel]').forEach(function(b){ b.onclick=function(){ var l2=ms(); l2.splice(+b.dataset.mdel,1); desenhar(l2) } }) };
     desenhar(i.medidas||[]);
     $('ivX').onclick=A.closeModal; $('ivAdd').onclick=function(){ desenhar(ms().concat([{prazo:somaDias(A.today(),30)}])) };
-    var redesEsp=bindEsp(box);
-    var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); o.espinha=lerEsp(); return o };
+    var redesEsp=bindEsp(box); bindArv(box);
+    var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); o.espinha=lerEsp(); o.arvore=lerArv(); return o };
     $('ivSug').onclick=async function(){ var b=this; b.disabled=true; $('ivSt').textContent='A preparar sugestões…'; var cur=ler(), s=null, aviso='';
       var caso={posto:a.posto, descricao:a.descricao, factos:cur.factos, lesao:cur.lesao, parteCorpo:cur.corpo, assistencia:a.assistencia, baixa:a.baixa,
         anteriores:acidentes().filter(function(x){ return x.id!==a.id && x.inv }).slice(-5).map(function(x){ return {posto:x.posto, descricao:String(x.descricao||'').slice(0,300), medidas:(x.inv.medidas||[]).map(function(m){ return m.descricao })} })};
@@ -501,6 +514,7 @@ function acidDetalhe(id){
       (a.baixa==='Com baixa'? row('Situação atual',pillSituacao(a)) : '')+row('Dias de baixa',a.diasBaixa!=null?fmt(a.diasBaixa,0):'')+row('Notificação ao grupo',a.notificadoEm?'Enviada '+fdate(a.notificadoEm)+' por '+esc(a.notificadoPor||''):'<span style="color:var(--warn)">Por enviar (prazo: 4 horas)</span>')+
       row('Investigação',a.invEm?'Feita '+fdate(a.invEm)+' por '+esc(a.invPor||''):'Prazo '+fdate(prazoInv(a)))+'<div class="full"><dt>Descrição</dt><dd>'+esc(a.descricao)+'</dd></div></dl>'+
     (a.inv && !Seg.espVazia(a.inv.espinha)? '<h3 style="margin:10px 0 4px">Espinha de peixe (6M)</h3><div class="sg-esp-svg">'+Seg.espinha(a.inv.espinha,'pt')+'</div>' : '')+
+    (a.inv && !Seg.arvVazia(a.inv.arvore)? '<h3 style="margin:10px 0 4px">Árvore de causas</h3><div class="sg-esp-svg">'+Seg.arvore(a.inv.arvore,'pt')+'</div>' : '')+
     (acs.length? '<h3 style="margin:10px 0 4px">Medidas no PDCA</h3>'+acs.map(function(x){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(x.acao)+' <span class="muted">· '+esc(x.responsavel||'')+'</span></span><span class="mono">'+semCurta(x.dataFim)+'</span>'+pillEstado(atrasada(x)?'Atrasada':x.estado)+'</div>' }).join('') : '')+
     '<div class="foot">'+(window.Projetos? Projetos.botao('#acidente-'+a.id, 'Acidente '+a.numero) : '')+'<button class="btn" id="adX">Fechar</button>'+(supervisor()?'<button class="btn" id="adEd">Editar</button>':'')+'<button class="btn" id="adN">PDF notificação</button>'+(supervisor()?'<button class="btn" id="adEnv">Enviar notificação ao grupo</button>':'')+
       (a.inv?'<button class="btn" id="adIp">PDF investigação</button>':'')+(supervisor()?'<button class="btn primary" id="adInv">'+(a.inv?'Abrir investigação':'Fazer investigação')+'</button>':'')+'</div>',
@@ -509,7 +523,8 @@ function acidDetalhe(id){
       paginas:function(l,tr){ return [Seg.doc.notificacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro((a.empresa?a.empresa+' - ':'')+a.nome+' AT '+fdate(a.data).replace(/\//g,'-')+' notificacao '+l.toUpperCase()) }}) };
     if($('adEnv')) $('adEnv').onclick=function(){ notificar(a) };
     if($('adIp')) $('adIp').onclick=function(){ Seg.gerar({titulo:a.numero+' · investigação', textos:Seg.doc.investigacaoTextos(a), rotulos:Object.assign({posto:'Setor',formacao:'Formação',corpo:'Parte do corpo',lesao:'Lesão',peca:'Peça danificada',factos:'Descrição dos factos',causas:'Causas',espEfeito:'Espinha de peixe · efeito'},
-      a.inv && a.inv.espinha && a.inv.espinha.c? [].concat.apply([], Seg.M6.map(function(k){ return (a.inv.espinha.c[k]||[]).map(function(x,j){ return ['e_'+k+'_'+j, 'Espinha · '+M6L[k]+' '+(j+1)] }) })).reduce(function(o,x){ o[x[0]]=x[1]; return o },{}) : {}),
+      a.inv && a.inv.espinha && a.inv.espinha.c? [].concat.apply([], Seg.M6.map(function(k){ return (a.inv.espinha.c[k]||[]).map(function(x,j){ return ['e_'+k+'_'+j, 'Espinha · '+M6L[k]+' '+(j+1)] }) })).reduce(function(o,x){ o[x[0]]=x[1]; return o },{}) : {},
+      a.inv && a.inv.arvore? [].concat.apply([], Seg.ARV.map(function(k){ return (a.inv.arvore[k]||[]).map(function(x,j){ return ['a_'+k+'_'+j, 'Árvore · '+ARVL[k]+' '+(j+1)] }) })).reduce(function(o,x){ o[x[0]]=x[1]; return o },{}) : {}),
       paginas:function(l,tr){ return [Seg.doc.investigacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro('Investigacion de accidentes - '+a.nome+' '+l.toUpperCase()) }}) };
     if($('adInv')) $('adInv').onclick=function(){ invForm(a) } });
 }

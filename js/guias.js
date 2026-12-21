@@ -250,6 +250,7 @@ var G={
        ['search','Investigar','“Fazer investigação”: os dados já vêm preenchidos e, na primeira vez, o FLOW sugere logo causas, espinha de peixe, avaliações e medidas para aceitar ou corrigir (“Sugerir causas e medidas” repete).'],
        ['history','Importar antigos','“Importar antigos”: escolha os relatórios antigos (PDF, fotografias ou Word). Cada acidente passa para o formato do FLOW, com a investigação pré-preenchida; reveja a lista e importe. Ficam «Histórico» na notificação e «Por rever» na investigação.'],
        ['shield','Espinha de peixe','Na investigação, abra “Análise de causas · espinha de peixe (6M)”: uma causa por linha em cada categoria (mão de obra, método, máquina, material, meio ambiente, medição). O diagrama desenha-se enquanto escreve; escolha a causa raiz e use “Passar para Causas”. O diagrama sai numa página própria do PDF da investigação.'],
+       ['shield','Árvore de causas','Modelo pedido pelo grupo. Na investigação, abra “Análise de causas · árvore de causas”: em cada fator (atos inseguros, condições inseguras, fatores pessoais, de liderança e organizacionais) escreva a causa e, nas caixas à direita, o porquê dela. O esquema desenha-se enquanto escreve e sai numa página própria do PDF.'],
        ['list','Medidas','Cada medida com responsável entra no PDCA e a pessoa é avisada no sino.'],
        ['chart','Indicadores','Separador “Indicadores”: com e sem baixa, dias perdidos, IF e IG por ano.']],
     x:[[BAD,'Com baixa / atrasado'],[WARN,'Por fazer'],[OK,'Feito']],

@@ -643,6 +643,39 @@ function mesesAnos(L){ var anos=Array.from(new Set(L.map(function(a){ return Str
   return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Acidentes por mês, ano a ano</h2></div>'+A.table(linhas,[{l:'Ano',v:function(r){ return '<b>'+r.ano+'</b>' }}].concat(M.map(function(m,k){ return {l:m,n:1,v:function(r){ return r[k]||'–' }} })).concat([{l:'Total',n:1,v:function(r){ return '<b>'+r.t+'</b>' }}]))+'</div>'+
     (anos[0]? '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+anos[0]+' por setor</h2></div>'+A.table(Object.keys(set).sort(function(a,b){ return set[b].d-set[a].d || set[b].n-set[a].n }).map(function(k){ return {id:k, k:k, n:set[k].n, cb:set[k].cb, d:set[k].d} }),
       [{l:'Setor',v:function(r){ return esc(r.k) }},{l:'Acidentes',n:1,v:function(r){ return r.n }},{l:'Com baixa',n:1,v:function(r){ return r.cb||'–' }},{l:'Dias de baixa',n:1,v:function(r){ return r.d||'–' }}])+'</div>' : '') }
+/* ---------- aba Gráficos (pedido do João, 21/12/2026): os mesmos dados dos indicadores, para análise ---------- */
+function graficos(){
+  var L=acidentes().filter(function(a){ return !a.invNA }), anos=Array.from(new Set(L.map(function(a){ return String(a.data||'').slice(0,4) }).filter(Boolean))).sort();
+  if(!anos.length || !window.Charts) return '<div class="panel empty">Ainda sem acidentes registados.</div>';
+  var ano=F('clsAno','')||anos[anos.length-1], ant=String(+ano-1), X=L.filter(function(a){ return String(a.data).slice(0,4)===ano }), cl=function(a){ return (a.inv&&a.inv.cls)||{} }, h=cfg().horas;
+  var M=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'], doMes=function(y,f){ return M.map(function(m,k){ return L.filter(function(a){ return String(a.data).slice(0,7)===y+'-'+('0'+(k+1)).slice(-2) && (!f||f(a)) }).reduce(function(s,a){ return s+(f&&f.soma? f.soma(a) : 1) },0) }) };
+  var cb=function(a){ return a.baixa==='Com baixa' };
+  var conta=function(f, ordem){ var g={}; X.forEach(function(a){ var k=f(a); if(k) g[k]=(g[k]||0)+1 }); var ks=ordem? ordem.filter(function(k){ return g[k] }) : Object.keys(g).sort(function(a,b){ return g[b]-g[a] }); return ks.map(function(k){ return {l:k, v:g[k], s:pct(g[k],X.length)} }) };
+  var painel=function(t, nota, corpo){ return '<div class="panel sg-gr"><div class="ph"><h2>'+esc(t)+'</h2>'+(nota?'<span class="small muted">'+nota+'</span>':'')+'</div>'+corpo+'</div>' };
+  var hb=function(t, f, ordem, cor){ return painel(t+' · '+ano, '', Charts.hbars({rows:conta(f, ordem), unit:'', color:cor||'var(--s1)', empty:'Sem dados classificados em '+ano+'.'})) };
+  var DIA=['Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo'], DS=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+  var dias=function(a){ return +a.diasBaixa||0 }; dias.soma=dias;
+  var porAno=anos.slice(-6);
+  return '<div class="ph" style="margin:0 0 10px;display:flex;gap:10px;align-items:center"><span class="small muted">Ano em análise</span>'+sel('clsAno', anos.slice().reverse(), 'Ano')+'<span class="small muted">Sem os acidentes marcados como não aplicáveis. Passe o rato sobre as barras para ver os valores.</span></div>'+
+    '<div class="sg-gr-g">'+
+    painel('Acidentes por mês', ano+' comparado com '+ant, Charts.bars({cats:M, series:[{name:ano, vals:doMes(ano)},{name:ant, vals:doMes(ant)}], unit:'acid.', min:4, label:'Acidentes por mês'}))+
+    painel('Com e sem baixa por ano', '', Charts.bars({cats:porAno, stacked:1, series:[{name:'Com baixa', vals:porAno.map(function(y){ return L.filter(function(a){ return String(a.data).slice(0,4)===y && cb(a) }).length })},{name:'Sem baixa', vals:porAno.map(function(y){ return L.filter(function(a){ return String(a.data).slice(0,4)===y && !cb(a) }).length })}], unit:'acid.', min:4, label:'Com e sem baixa por ano'}))+
+    painel('Dias de baixa por mês', ano, Charts.bars({cats:M, series:[{name:'Dias de baixa', vals:doMes(ano, dias), color:'var(--s3)'}], unit:'dias', min:4, label:'Dias de baixa por mês'}))+
+    painel('Índice de frequência (IF) por ano', 'acidentes com baixa × 1 000 000 ÷ horas trabalhadas', porAno.some(function(y){ return +h[y] })? Charts.bars({cats:porAno, dec:1, series:[{name:'IF', vals:porAno.map(function(y){ return +h[y]? L.filter(function(a){ return String(a.data).slice(0,4)===y && cb(a) }).length*1e6/h[y] : 0 }), color:'var(--s4)'}], label:'IF por ano'}) : '<div class="cht-empty">Indique as horas trabalhadas em “Configurar”.</div>')+
+    hb('Por área funcional', function(a){ return cl(a).area || a.posto })+
+    hb('Por tipo de acidente', function(a){ return cl(a).tipo })+
+    hb('Por parte do corpo atingida', function(a){ return cl(a).parte })+
+    hb('Por agente material', function(a){ return cl(a).agente })+
+    hb('Por horário praticado', function(a){ return cl(a).horario }, CLS[4][2], 'var(--s2)')+
+    hb('Por antiguidade (anos de casa)', antigDe, ANTIG, 'var(--s2)')+
+    hb('Por hora do acidente', horaDe, ['06:00 - 14:00','14:00 - 22:00','22:00 - 06:00'], 'var(--s2)')+
+    hb('Por dia da semana', function(a){ return a.data? DS[new Date(a.data+'T12:00:00').getDay()] : '' }, DIA, 'var(--s2)')+
+    hb('Por idade', function(a){ return cl(a).idade }, CLS[1][2], 'var(--s2)')+
+    hb('Por tempo perdido', perdidoDe, ['Sem baixa (inferior a 1 dia)','1 a 3 dias','4 a 30 dias','Superior a 30 dias de baixa'], 'var(--s2)')+
+    hb('Atos inseguros', function(a){ return cl(a).atos })+
+    hb('Condições perigosas', function(a){ return cl(a).condicoes })+
+    '</div>';
+}
 function indicadores(){
   var L=acidentes(), anos=Array.from(new Set(L.map(function(a){ return String(a.data||'').slice(0,4) }).filter(Boolean))).sort().reverse(), h=cfg().horas;
   if(!anos.length) return '<div class="panel empty">Ainda sem acidentes registados.</div>';
@@ -681,8 +714,8 @@ function acidHtml(){
   var acA=acoes().filter(function(a){ return /^Acidente/.test(a.origem||'') && a.estado!=='Realizado' });
   return head+A.kpis([{v:cb.length,l:'Com baixa em '+ano,cls:cb.length?'bad':''},{v:x.length-cb.length,l:'Sem baixa em '+ano},{v:fmt(x.reduce(function(s,a){ return s+(+a.diasBaixa||0) },0),0),l:'Dias perdidos em '+ano},
       {v:L.filter(function(a){ return situacaoBaixa(a)==='De baixa' }).length,l:'De baixa agora',cls:L.some(function(a){ return situacaoBaixa(a)==='De baixa' })?'bad':''},{v:dias==null?'–':dias,l:'Dias sem acidentes com baixa'},{v:porInv.length,l:'Investigações por fazer',cls:atr.length?'bad':porInv.length?'warn':''},{v:acA.length,l:'Medidas em aberto',cls:acA.some(atrasada)?'bad':''}])+
-    A.tabs('seg_a',[['reg','Registos'],['ind','Indicadores']],t)+
-    (t==='ind'? indicadores() : A.table(L.slice().sort(A.by('data',-1)),[{l:'N.º',v:function(a){ return '<b class="mono">'+esc(a.numero)+'</b>' }},{l:'Data',v:function(a){ return '<span class="mono small">'+fdate(a.data)+' '+esc(a.hora||'')+'</span>' }},
+    A.tabs('seg_a',[['reg','Registos'],['ind','Indicadores'],['gra','Gráficos']],t)+
+    (t==='gra'? graficos() : t==='ind'? indicadores() : A.table(L.slice().sort(A.by('data',-1)),[{l:'N.º',v:function(a){ return '<b class="mono">'+esc(a.numero)+'</b>' }},{l:'Data',v:function(a){ return '<span class="mono small">'+fdate(a.data)+' '+esc(a.hora||'')+'</span>' }},
       {l:'Acidentado',v:function(a){ return esc((a.empresa?a.empresa+' – ':'')+a.nome) }},{l:'Posto',v:function(a){ return esc(a.posto||'–') }},
       {l:'Baixa',v:function(a){ return a.baixa==='Com baixa'?'<span class="pill bad">Com baixa'+(a.diasBaixa?' · '+a.diasBaixa+' d':'')+'</span>':'<span class="pill mute">Sem baixa</span>' }},
       {l:'Situação atual',v:pillSituacao},
@@ -753,7 +786,7 @@ function importarAcid(){
           usados[ano]++; await A.add('seg_acidentes', Object.assign({numero:'AT-'+ano+'-'+('00'+usados[ano]).slice(-3)}, p.rec)); p.sel=false; n++ }
         A.closeModal(); A.toast(n+' acidente(s) importado(s). Abra cada um em «Investigação» para rever e guardar (as medidas passam ao PDCA).') }
       catch(e){ A.toast(err(e)); b.disabled=false } } }) }
-function acidBind(r){ bindF(r); A.bindRows(r, acidDetalhe); if($('atNew')) $('atNew').onclick=function(){ acidForm(null) }; if($('atImp')) $('atImp').onclick=importarAcid; if($('segCfg')) $('segCfg').onclick=cfgForm }
+function acidBind(r){ bindF(r); if(window.Charts) Charts.bind(r); A.bindRows(r, acidDetalhe); if($('atNew')) $('atNew').onclick=function(){ acidForm(null) }; if($('atImp')) $('atImp').onclick=importarAcid; if($('segCfg')) $('segCfg').onclick=cfgForm }
 A.register('acidentes',{html:acidHtml, bind:acidBind});
 A.registerPrefix('acidente-',{html:acidHtml, bind:function(r){ acidBind(r); var id=A.routeArg(); if(S._aAberto!==id && A.get('seg_acidentes',id)){ S._aAberto=id; setTimeout(function(){ acidDetalhe(id) },50) } }});
 

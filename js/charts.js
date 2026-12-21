@@ -60,7 +60,7 @@ function bars(o){
   if(!o.cats.length || !tot) return '<div class="cht-empty">'+(o.empty||'Ainda sem dados para o gráfico.')+'</div>';
   var W=760, H=o.h||230, ml=44, mr=12, mt=12, mb=o.rot?54:28, n=o.cats.length, k=o.stacked?1:o.series.length;
   var mx=0; o.cats.forEach(function(c,i){ if(o.stacked){ var s=0; o.series.forEach(function(se){ s+=se.vals[i]||0 }); mx=Math.max(mx,s) } else o.series.forEach(function(se){ mx=Math.max(mx,se.vals[i]||0) }) });
-  var ny=nice(0,mx,4), Y=function(v){ return mt+(ny.hi-v)/(ny.hi-ny.lo)*(H-mt-mb) };
+  var ny=nice(0,Math.max(mx,o.min||0),4), Y=function(v){ return mt+(ny.hi-v)/(ny.hi-ny.lo)*(H-mt-mb) };   /* min: contagens pequenas sem eixo em décimas */
   var bw=(W-ml-mr)/n, gw=Math.min(bw*0.72, 18*k+6*(k-1)+8), w=o.stacked? gw : (gw-2*(k-1))/k;
   var id='c'+(++N), s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'gráfico de barras')+'">', pts=[];
   ny.ticks.forEach(function(t){ s+='<line x1="'+ml+'" x2="'+(W-mr)+'" y1="'+Y(t)+'" y2="'+Y(t)+'" stroke="#e7ece9"/><text x="'+(ml-8)+'" y="'+(Y(t)+4)+'" text-anchor="end" font-size="11" fill="#5a6771" font-family="IBM Plex Mono,monospace">'+fmt(t,ny.step<1?1:0)+'</text>' });

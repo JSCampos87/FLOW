@@ -1,6 +1,6 @@
 /* Graphicsleader Operações — núcleo: estado, base de dados, perfis, navegação, formulários e tabelas. */
 (function(){
-var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_mat','log_sap','log_viagens','log_regras','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp','emb_cortreg','emb_fichas','seg_riscos','seg_acoes','seg_acidentes','seg_forn','seg_fdoc','seg_aut','seg_alert','proj','proj_acoes','prep'];
+var COLS = ['producao','aliases','ferramentas','recfor','emb_mm','emb_mmx','emb_cort','emb_cortx','emb_mapas','emb_planos','emb_pdfs','maquinas','operadores','verniz','rv_lib','rv_libx','rv_arm','imp_tec','op_folhas','op_linhas','op_rolos','densidades','cauchos','cauchos_req','cau_stock','cau_inv','intervencoes','aguas','mat_cat','requisicoes','incidencias','cartolinactrl','cartolinas','ensaios','log_planos','log_rec','log_recx','log_eq','log_mat','log_sap','log_viagens','log_regras','config','utilizadores','kpi_horas','kpi_corr','kpi_idx','kpi_imp','emb_cortreg','emb_fichas','seg_riscos','seg_acoes','seg_acidentes','seg_forn','seg_fdoc','seg_aut','seg_alert','proj','proj_acoes','prep'];
 var S = { hist:{fii:[],fiq:[],rf:[],mm:[],cort:null,sap:[],ok:false}, db:null, user:null, uid:null, admin:false, live:false, data:{}, names:{}, route:'inicio', views:{}, tabs:{} };
 COLS.forEach(function(c){ S.data[c] = [] });
 
@@ -81,7 +81,7 @@ function uname(id){ return S.names[id] || (id? 'Utilizador' : '–') }
 
 /* ---------- escrita ---------- */
 /* registo de alterações (auditoria): quem mudou o quê e quando. Coleção 'auditoria', um documento por escrita. */
-var NO_AUDIT={seg_fpdf:1,seg_afotos:1,seg_form:1,auditoria:1,emb_planos:1,kpi_sem:1,kpi_fac:1,emb_fichasx:1};
+var NO_AUDIT={log_eqrec:1,log_eqfotos:1,seg_fpdf:1,seg_afotos:1,seg_form:1,auditoria:1,emb_planos:1,kpi_sem:1,kpi_fac:1,emb_fichasx:1};
 function resumo(obj){ var o={}; Object.keys(obj||{}).forEach(function(k){ var v=obj[k]; if(k==='criadoEm'||k==='alteradoEm'||k==='criadoPor') return; if(v==null||v==='') return; if(typeof v==='object') return; o[k]=String(v).slice(0,80) }); return o }
 function difs(a,b){ var o={}; a=a||{}; b=b||{}; Object.keys(Object.assign({},a,b)).forEach(function(k){ if(k==='alteradoEm'||k==='id') return; var x=a[k], y=b[k]; if(typeof x==='object'||typeof y==='object'){ if(JSON.stringify(x)!==JSON.stringify(y)) o[k]='(alterado)'; return } if(String(x==null?'':x)!==String(y==null?'':y)) o[k]=String(x==null?'':x).slice(0,60)+' → '+String(y==null?'':y).slice(0,60) }); return o }
 function audit(c, id, acao, det){
@@ -201,7 +201,7 @@ var SECTORS=[
   {id:'corte-vinco',nome:'Corte e Vinco',c:'var(--c-cv)',desc:'Ferramentas de pré-corte e vinco, cofres de corte e intervenções.',tools:['intervencoes-cv','pcv']},
   {id:'colagem',nome:'Colagem',c:'var(--c-col)',desc:'Linhas de colagem: arranques, parâmetros e registos.',tools:['requisicoes']},
   {id:'embalamento',nome:'Embalamento',c:'var(--c-emb)',desc:'Mapa de cargas, distribuição de pessoas e specs de paletização.',tools:['cargas','specs']},
-  {id:'logistica',nome:'Logística',c:'var(--c-log)',desc:'Entregas, matérias-primas, obsoletos, forecasting e cargas.',tools:['transportes','entregas','contador']},
+  {id:'logistica',nome:'Logística',c:'var(--c-log)',desc:'Entregas, matérias-primas, obsoletos, forecasting e cargas.',tools:['transportes','entregas','equipamentos','contador']},
   {id:'qualidade',nome:'Qualidade',c:'var(--c-qual)',desc:'Incidências internas, reclamações de clientes e de fornecedores, controlo de matérias-primas.',tools:['incidencias','fornecedores','laboratorio','auditorias']},
   {id:'manutencao',nome:'Manutenção',c:'var(--c-man)',desc:'Pedidos de intervenção, preventivas e histórico de equipamentos.',tools:[]},
   {id:'oficina',nome:'Oficina Técnica',curto:'Oficina',c:'var(--c-ofi)',desc:'Preparação do plano de produção (chapas, cartolina, tintas e exemplares por SKU) e apoio técnico.',tools:['prepress']},
@@ -219,7 +219,7 @@ var TOOLS={'producao-imp':'Produção e OEE','producao-cv':'Produção e OEE','p
   cargas:'Plano de cargas',specs:'Specs de embalamento',incidencias:'FII / FIQ',fornecedores:'Reclamações a fornecedores',cartolina:'Controlo de cartolina',ensaios:'Laboratório',laboratorio:'Laboratório',
   painel:'Painel geral','ind-qualidade':'Indicadores de qualidade',kpi:'Indicadores de produção','kpi-oee':'OEE','kpi-op':'Uptime por operador','kpi-qual':'Qualidade por operador','kpi-perf':'Performance dos operadores','kpi-sap':'Importar SAP e validar','kpi-horas':'Registo de horas',dados:'Dados mestre',maquinas:'Máquinas','horas-extra':'Horas extra',escala:'Escala de fim de semana',perfis:'Perfis',email:'Email',ferramentas:'Ferramentas externas',
   projetos:'Projetos (PDCA)',riscos:'Comunicados de risco',acidentes:'Acidentes de trabalho',pdca:'PDCA de segurança','seg-externos':'Documentação externa','seg-aut':'Autorizações especiais de trabalho',
-  prepress:'Preparação do plano',transportes:'Planeamento de transportes',entregas:'Mapa de entregas',pcv:'PCV Ferramentas',auditorias:'Auditorias PCM',contador:'Contador de Folhas'};
+  prepress:'Preparação do plano',transportes:'Planeamento de transportes',entregas:'Mapa de entregas',equipamentos:'Receção de equipamentos',pcv:'PCV Ferramentas',auditorias:'Auditorias PCM',contador:'Contador de Folhas'};
 /* apps da Graphicsleader que correm dentro do FLOW, cada uma no seu repositório. No Firebase Hosting (14/12/2026) são publicadas
    no mesmo site, em /pcv/, /auditorias/ e /contador/ (scripts/publicar_firebase.ps1): mesmo endereço que o FLOW, por isso a app embutida
    pode ler o perfil do FLOW (window.parent). Fora do Firebase (desenvolvimento local) abrem do GitHub Pages. */
@@ -461,7 +461,7 @@ A.EXPORT={
   'corte-vinco':[['producao','Produção'],['intervencoes','Intervenções']],
   'colagem':[['producao','Produção'],['requisicoes','Requisições de materiais'],['mat_cat','Catálogo de materiais']],
   'embalamento':[['emb_planos','Planos do dia'],['emb_mmx','Specs (alterações)'],['emb_cortx','Velocidades (alterações)'],['emb_cortreg','Medições por cortante'],['emb_pdfs','PDFs de paletização'],['emb_mapas','Mapas de entregas']],
-  'logistica':[['log_viagens','Planeamento de transportes (viagens)'],['log_regras','Regras dos clientes'],['log_planos','Mapa de entregas (planos)'],['log_recx','Recebedores (alterações)']],
+  'logistica':[['log_viagens','Planeamento de transportes (viagens)'],['log_regras','Regras dos clientes'],['log_planos','Mapa de entregas (planos)'],['log_recx','Recebedores (alterações)'],['log_eq','Equipamentos (renting)']],
   'qualidade':[['incidencias','FII-FIQ (FLOW)'],['recfor','Rec. fornecedores (FLOW)'],['cartolinactrl','Controlo de cartolina'],['ensaios','Ensaios de laboratório']],
   'config':null   /* null = todas as coleções */
 };

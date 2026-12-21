@@ -117,6 +117,7 @@ function assinatura(el){ /* quadro para assinar com o dedo ou o rato; devolve {v
     png:function(){ if(!riscou) return ''; if(!medido) return cv.toDataURL('image/png'); var o=document.createElement('canvas'); o.width=Math.round(cv.width/2); o.height=Math.round(cv.height/2); o.getContext('2d').drawImage(cv,0,0,o.width,o.height); return o.toDataURL('image/png') } } }
 function quadroAss(id, rot, png){ return '<div class="sg-ass" id="'+id+'"><div class="sg-ass-h"><span class="small">'+esc(rot)+'</span><button type="button" class="btn sm ghost" data-limpar>Limpar</button></div>'+
   (png? '<img alt="Assinatura" src="'+png+'"><canvas hidden></canvas>' : '<canvas aria-label="'+esc(rot)+': assine com o dedo"></canvas>')+'</div>' }
+Seg.assinatura=assinatura; Seg.quadroAss=quadroAss; Seg.reduzImg=reduzImg;   /* também na receção de equipamentos (equipamentos.js) */
 function formacoesDe(acao){ return (acao&&acao.formacoes)||[] }
 async function formForm(acaoId, fid){
   var ac=A.get('seg_acoes', acaoId); if(!ac){ A.toast('Guarde primeiro a investigação: a medida ainda não está no PDCA.'); return }

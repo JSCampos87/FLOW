@@ -386,7 +386,8 @@ function prazoInv(a){ return a.prazoInv || (a.data? somaDias(a.data,5) : '') }
 function situacaoBaixa(a){ if(a.baixa!=='Com baixa') return ''; var r=a.regresso||''; if(r && r<=A.today()) return 'Regressou'; if(r) return 'De baixa'; return a.importado? 'Por confirmar' : 'De baixa' }
 function pillSituacao(a){ var s=situacaoBaixa(a), r=a.regresso||'';
   return s==='Regressou'? '<span class="pill ok">Regressou · '+fdate(r)+'</span>' : s==='De baixa'? '<span class="pill bad">De baixa'+(r?' · regressa '+fdate(r):'')+'</span>' : s? '<span class="pill warn" title="Indique a data de regresso em Editar">Por confirmar</span>' : '<span class="muted">–</span>' }
-function estadoInv(a){ if(a.invEm) return 'Feita'; if(a.importado) return 'Por rever'; var p=prazoInv(a); return p && p<A.today()? 'Atrasada' : 'Por fazer' }
+/* investigação: Realizada, Não aplicável (não é acidente verdadeiro, a pessoa já saiu…), Rascunho (guardada sem concluir) ou por fazer */
+function estadoInv(a){ if(a.invNA) return 'Não aplicável'; if(a.invEm) return 'Realizada'; if(a.invRascunho) return 'Rascunho'; if(a.importado) return 'Por rever'; var p=prazoInv(a); return p && p<A.today()? 'Atrasada' : 'Por fazer' }
 function acidForm(a){
   var edit=!!(a&&a.id), x=Object.assign({data:A.today(), mando:eu(), fotos:'Não', baixa:'Sem baixa', assistencia:'Primeiros socorros na empresa'}, a||{});
   A.openForm({title:edit?'Acidente '+x.numero:'Reportar acidente', intro:edit?'':'Só os factos. O FLOW gera o parte interno do grupo (ES / PT / EN / FR) e conta 5 dias para a investigação.',
@@ -462,6 +463,43 @@ function lerArv(){ var box=document.querySelector('.sg-arv'); if(!box) return nu
   Seg.ARV.forEach(function(k){ var v=[0,1,2].map(function(j){ var t=box.querySelector('[data-arv="'+k+'"][data-j="'+j+'"]'); return t? t.value.trim() : '' }); while(v.length && !v[v.length-1]) v.pop(); if(v.length) r[k]=v });
   return Seg.arvVazia(r)? null : r }
 function bindArv(box){ var d=function(){ $('ar_svg').innerHTML=Seg.arvore(lerArv()||{},'pt') }; box.querySelectorAll('[data-arv]').forEach(function(t){ t.addEventListener('input', d) }); if($('ar_svg')) d() }
+/* ---------- classificação do acidente (modelo do grupo: «Registo_Classif Acidentes Trabalho»), base dos indicadores ---------- */
+var CLS=[
+  ['sexo','Sexo',['Masculino','Feminino']],
+  ['idade','Idade',['0 - 17 anos','De 18 a 29 anos','De 30 a 49 anos','De 50 a 64 anos','65 e mais anos']],
+  ['habilitacao','Nível de habilitação',['Inferior ao 1.º ciclo do ensino básico','1.º ciclo do ensino básico','2.º ciclo do ensino básico','3.º ciclo do ensino básico','Ensino secundário','Ensino superior de índole profissional','Ensino superior politécnico','Ensino superior universitário','Outros']],
+  ['vinculo','Vínculo contratual',['Contrato sem termo','Com contrato a termo certo','Com contrato a termo incerto','Outros']],
+  ['horario','Horário praticado',['Horário normal','Horário de turno fixo','Horário de turno rotativo','Horário noturno','Outro horário']],
+  ['local','Tipo de local',['Local de produção nas instalações (excluindo meios de transporte)','Fora das instalações da empresa (excluindo meios de transporte)','Nos meios de transporte','In itinere (no percurso casa/trabalho e vice-versa)']],
+  ['area','Área funcional (secção do local do acidente)',['Área Administrativa','Serviços Sociais','Pré-Impressão','Corte Papel','Impressão','Estampagem','Contra-colagem','Corte / Vinco','Fecho / colagem','QR / Janelas','Embalamento','Expedição','Manutenção','Logística','IOBOX','Vira-Pilhas','In itinere']],
+  ['experiencia','Experiência na atividade',['Habitualmente exercida','Ocasionalmente exercida','Outra (acidentes no trajeto)']],
+  ['agente','Agente material',['Veículo','Equipamento','Escadas','Pavimento','Material manipulado','Outro']],
+  ['tipo','Tipo de acidente',['Corte','Projeção de materiais','Esforço excessivo','Movimentos em falso','Entaladela','Exposição ou contacto c/ substâncias nocivas','Choque contra objetos','Atingido por objetos','Queda em altura','Queda ao mesmo nível','Outros','In itinere']],
+  ['lesaoT','Tipo de lesão',['Luxação','Entorse / distensão','Ferida','Amputação','Fratura','Queimadura','Contusão','Esmagamento / compressão','Lesões provocadas no trajeto','Outro']],
+  ['parte','Parte do corpo atingida',['Cabeça','Olho(s)','Face','Costas, incluindo coluna e vértebras','Braço, incluindo cotovelo','Mão(s) / dedo(s)','Tronco','Pescoço','Cóccix / nádegas','Ombros','Peito','Perna, incluindo joelho','Pé(s)','Múltiplas']],
+  ['condicoes','Condições perigosas',['Limpeza deficiente','Arrumação deficiente','Equipamento mal concebido','Avaria no equipamento','Ausência de EPI','Inexistente','Outro']],
+  ['atos','Atos inseguros',['Não utilização de EPI','EPI inadequados','Distração / imprudência','Falta de formação','Trabalhar c/ equipamento em movimento','Inexistente','Outro']]];
+var ANTIG=['Até 1 ano','Mais de 1 até 2 anos','Mais de 2 até 5 anos','Mais de 5 até 10 anos','Mais de 10 até 15 anos','Mais de 15 anos'];
+/* anos de casa à data do acidente (pela data de admissão) */
+function anosCasa(a){ var c=(a.inv&&a.inv.cls)||{}, d=c.admissao; if(!d || !a.data) return null; return (new Date(a.data+'T12:00:00')-new Date(d+'T12:00:00'))/(365.25*864e5) }
+function antigDe(a){ var n=anosCasa(a); if(n==null||n<0) return ''; return n<=1? ANTIG[0] : n<=2? ANTIG[1] : n<=5? ANTIG[2] : n<=10? ANTIG[3] : n<=15? ANTIG[4] : ANTIG[5] }
+function horaDe(a){ var m=/(\d{1,2})\s*[h:]/.exec(a.hora||''); if(!m) return ''; var x=+m[1]; return x>=6&&x<14? '06:00 - 14:00' : x>=14&&x<22? '14:00 - 22:00' : '22:00 - 06:00' }
+function perdidoDe(a){ if(a.baixa!=='Com baixa') return 'Sem baixa (inferior a 1 dia)'; var d=+a.diasBaixa||0; return d<=3? '1 a 3 dias' : d<=30? '4 a 30 dias' : 'Superior a 30 dias de baixa' }
+function clsHtml(c, a){ c=c||{}; var op=A.operadores().filter(function(o){ return temNome(a.nome, o.nome) })[0]||{};
+  var v=Object.assign({local:/itinere/i.test(a.posto||'')? CLS[5][2][3] : CLS[5][2][0]}, c);
+  return '<details class="fld full sg-esp sg-cls" open><summary><b>Classificação do acidente</b> <span class="small muted">modelo do grupo (Registo e classificação de acidentes de trabalho): é a base dos indicadores</span></summary><div class="form">'+
+    CLS.map(function(x){ return '<label class="fld">'+esc(x[1])+'<select data-cls="'+x[0]+'"><option value="">—</option>'+x[2].map(function(o){ return '<option'+(o===v[x[0]]?' selected':'')+'>'+esc(o)+'</option>' }).join('')+'</select></label>' }).join('')+
+    '<label class="fld">Data de admissão<input type="date" data-cls="admissao" value="'+esc(v.admissao||op.admissao||'')+'"><small id="clsAnt" class="muted"></small></label></div></details>' }
+function lerCls(box){ var c={}; box.querySelectorAll('[data-cls]').forEach(function(el){ if(el.value) c[el.dataset.cls]=el.value }); return c }
+function bindCls(box, a){ var el=box.querySelector('[data-cls="admissao"]'); if(!el) return; var f=function(){ var x={data:a.data, inv:{cls:{admissao:el.value}}}, n=anosCasa(x);
+  $('clsAnt').textContent=n==null||n<0? '' : fmt(n,1)+' anos de casa · '+antigDe(x) }; el.addEventListener('input', f); f() }
+function naForm(a){
+  A.openForm({title:'Investigação não aplicável · '+a.numero, intro:'Use quando se decide não avançar com a investigação: não foi um acidente de trabalho, a pessoa já não trabalha na empresa, etc. Deixa de contar como investigação por fazer.',
+    values:Object.assign({motivo:'Não é um acidente de trabalho'}, a.invNA||{}),
+    fields:[{k:'motivo',l:'Motivo',t:'select',o:['Não é um acidente de trabalho','A pessoa já não trabalha na empresa','Outro motivo'],req:1,full:1},{k:'nota',l:'Explicação',t:'textarea',rows:3,req:1,full:1}],
+    ok:'Marcar como não aplicável',
+    submit:function(v){ return A.put('seg_acidentes', a.id, Object.assign({}, A.clean(a), {invNA:{motivo:v.motivo, nota:v.nota, em:A.nowIso(), por:eu()}})) } });
+}
 function invForm(a){
   var i=Object.assign({factos:a.descricao||'', realizado:a.mando||eu(), medidas:[]}, a.inv||{}), so=!supervisor();
   var linhaM=function(x,k){ return '<div class="sg-m" data-m="'+k+'"><textarea rows="2" data-mk="descricao" placeholder="Medida">'+esc(x.descricao||'')+'</textarea><input data-mk="responsavel" list="segUsers" placeholder="Responsável" value="'+esc(x.responsavel||'')+'">'+
@@ -475,12 +513,12 @@ function invForm(a){
       o3('iv_repeticao','Possibilidade de repetição',['Baixa','Média','Alta'],i.repeticao)+o3('iv_recorrencia','Recorrência da causa',['Acidente prévio','Comunicado de risco','Não recorrente'],i.recorrencia)+
       o3('iv_revisao','Rever a avaliação de riscos?',['Sim','Não'],i.revisao)+tf('iv_corpo','Parte do corpo',i.corpo)+tf('iv_lesao','Descrição da lesão',i.lesao)+tf('iv_peca','Peça ou equipamento danificado',i.peca)+
       tf('iv_factos','Forma como se produziu (descrição dos factos)',i.factos,5)+tf('iv_causas','Causas',i.causas,3)+
-      espHtml(i.espinha, a)+arvHtml(i.arvore)+
+      espHtml(i.espinha, a)+arvHtml(i.arvore)+clsHtml(i.cls, a)+
       tf('iv_realizado','Realizado por',i.realizado)+tf('iv_revisto1','Revisto · chefe de produção',i.revisto1)+tf('iv_revisto2','Revisto · coordenador de segurança',i.revisto2)+'</div>'+
     '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Medidas corretoras <button type="button" class="btn sm" id="ivSug">Sugerir causas e medidas</button><button type="button" class="btn sm ghost" id="ivAdd">+ Medida</button></h3>'+
     '<p class="small muted" id="ivSt" style="margin:0 0 4px">Cada medida com responsável entra no PDCA e a pessoa é avisada no sino.</p><div id="ivM">'+(i.medidas||[]).map(linhaM).join('')+'</div>'+
     '<label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="ivMail" checked> Avisar os responsáveis por email</label>'+
-    '<div class="foot"><button class="btn" id="ivX">Cancelar</button>'+(so?'':'<button class="btn primary" id="ivOk">Guardar investigação</button>')+'</div>',
+    '<div class="foot"><button class="btn" id="ivX">Cancelar</button>'+(so?'':(a.invEm? '' : '<button class="btn ghost" id="ivNA" title="Não avançar com a investigação">Não aplicável</button><button class="btn" id="ivRas" title="Guarda sem concluir: continua por fazer">Guardar rascunho</button>')+'<button class="btn primary" id="ivOk">Guardar investigação</button>')+'</div>',
   function(box){
     dlPessoas(box);
     var ms=function(){ return Array.prototype.map.call(box.querySelectorAll('.sg-m'),function(d){ var o={}; d.querySelectorAll('[data-mk]').forEach(function(el){ o[el.dataset.mk]=el.value.trim() }); return o }).filter(function(m){ return m.descricao }) };
@@ -488,7 +526,12 @@ function invForm(a){
     desenhar(i.medidas||[]);
     $('ivX').onclick=A.closeModal; $('ivAdd').onclick=function(){ desenhar(ms().concat([{inicio:A.today(), prazo:somaDias(A.today(),30)}])) };
     var redesEsp=bindEsp(box); bindArv(box);
-    var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); o.espinha=lerEsp(); o.arvore=lerArv(); return o };
+    var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); o.espinha=lerEsp(); o.arvore=lerArv(); o.cls=lerCls(box); return o };
+    bindCls(box, a);
+    if($('ivNA')) $('ivNA').onclick=function(){ A.closeModal(); setTimeout(function(){ naForm(a) },50) };
+    if($('ivRas')) $('ivRas').onclick=async function(){ var b=this; b.disabled=true;
+      try{ var o=Object.assign({}, A.clean(a), {inv:ler(), invRascunho:A.nowIso(), invRascPor:eu()}); delete o.invNA; await A.put('seg_acidentes', a.id, o); A.closeModal(); A.toast('Rascunho guardado: a investigação continua por realizar e as medidas ainda não entram no PDCA.') }
+      catch(e){ A.toast(err(e)); b.disabled=false } };
     $('ivSug').onclick=async function(){ var b=this; b.disabled=true; $('ivSt').textContent='A preparar sugestões…'; var cur=ler(), s=null, aviso='';
       var caso={posto:a.posto, descricao:a.descricao, factos:cur.factos, lesao:cur.lesao, parteCorpo:cur.corpo, assistencia:a.assistencia, baixa:a.baixa,
         anteriores:acidentes().filter(function(x){ return x.id!==a.id && x.inv }).slice(-5).map(function(x){ return {posto:x.posto, descricao:String(x.descricao||'').slice(0,300), medidas:(x.inv.medidas||[]).map(function(m){ return m.descricao })} })};
@@ -505,7 +548,8 @@ function invForm(a){
     if($('ivOk')) $('ivOk').onclick=async function(){ var b=this, inv=ler(); b.disabled=true;
       try{
         var orig=a.baixa==='Com baixa'?'Acidente com baixa':'Acidente sem baixa', avisar=[];
-        await A.put('seg_acidentes', a.id, Object.assign({}, A.clean(a), {inv:inv, invEm:a.invEm||A.nowIso(), invPor:eu()}));
+        var fim=Object.assign({}, A.clean(a), {inv:inv, invEm:a.invEm||A.nowIso(), invPor:eu()}); delete fim.invRascunho; delete fim.invRascPor; delete fim.invNA;
+        await A.put('seg_acidentes', a.id, fim);
         /* medidas → PDCA (uma ação por medida, id fixo: guardar de novo atualiza em vez de duplicar) */
         for(var k=0;k<inv.medidas.length;k++){ var m=inv.medidas[k], id=A.idKey('at_'+a.id+'_'+k), ant=A.get('seg_acoes',id), uids=uidsDe(m.responsavel);
           if(!ant || ant.responsavel!==m.responsavel) avisar=avisar.concat(uids);
@@ -522,15 +566,15 @@ function invForm(a){
 function acidDetalhe(id){
   var a=A.get('seg_acidentes',id); if(!a){ A.toast('Acidente não encontrado.'); return }
   var ei=estadoInv(a), acs=Seg.acoesDe(a.id), row=function(l,v){ return v==null||v===''? '' : '<div><dt>'+esc(l)+'</dt><dd>'+v+'</dd></div>' };
-  A.showModal('<h2><span class="mono">'+esc(a.numero)+'</span> '+(a.baixa==='Com baixa'?'<span class="pill bad">Com baixa</span>':'<span class="pill warn">Sem baixa</span>')+' '+pillEstado(ei==='Feita'?'Realizado':ei==='Atrasada'?'Atrasada':'Pendente').replace(/>[^<]+</,'>Investigação '+ei.toLowerCase()+'<')+'</h2>'+
+  A.showModal('<h2><span class="mono">'+esc(a.numero)+'</span> '+(a.baixa==='Com baixa'?'<span class="pill bad">Com baixa</span>':'<span class="pill warn">Sem baixa</span>')+' '+pillEstado(ei==='Realizada'?'Realizado':ei==='Não aplicável'?'Rejeitado':ei==='Atrasada'?'Atrasada':'Pendente').replace(/>[^<]+</,'>Investigação '+ei.toLowerCase()+'<')+'</h2>'+
     '<dl class="detail">'+row('Acidentado',esc((a.empresa?a.empresa+' – ':'')+a.nome))+row('Data',fdate(a.data)+' '+esc(a.hora||''))+row('Posto',esc(a.posto))+row('Chefia',esc(a.mando))+row('Assistência',esc(a.assistencia))+
       (a.baixa==='Com baixa'? row('Situação atual',pillSituacao(a)) : '')+row('Dias de baixa',a.diasBaixa!=null?fmt(a.diasBaixa,0):'')+row('Notificação ao grupo',a.notificadoEm?'Enviada '+fdate(a.notificadoEm)+' por '+esc(a.notificadoPor||''):'<span style="color:var(--warn)">Por enviar (prazo: 4 horas)</span>')+
-      row('Investigação',a.invEm?'Feita '+fdate(a.invEm)+' por '+esc(a.invPor||''):'Prazo '+fdate(prazoInv(a)))+'<div class="full"><dt>Descrição</dt><dd>'+esc(a.descricao)+'</dd></div></dl>'+
+      row('Investigação',a.invNA? 'Não aplicável · '+esc(a.invNA.motivo)+(a.invNA.nota?' — '+esc(a.invNA.nota):'')+' <span class="small muted">('+esc(a.invNA.por||'')+', '+fdate(a.invNA.em)+')</span>' : a.invEm?'Realizada '+fdate(a.invEm)+' por '+esc(a.invPor||'') : (a.invRascunho? 'Rascunho guardado '+fdate(a.invRascunho)+' por '+esc(a.invRascPor||'')+' · ' : '')+'Prazo '+fdate(prazoInv(a)))+'<div class="full"><dt>Descrição</dt><dd>'+esc(a.descricao)+'</dd></div></dl>'+
     (a.inv && !Seg.espVazia(a.inv.espinha)? '<h3 style="margin:10px 0 4px">Espinha de peixe (6M)</h3><div class="sg-esp-svg">'+Seg.espinha(a.inv.espinha,'pt')+'</div>' : '')+
     (a.inv && !Seg.arvVazia(a.inv.arvore)? '<h3 style="margin:10px 0 4px">Árvore de causas</h3><div class="sg-esp-svg">'+Seg.arvore(a.inv.arvore,'pt')+'</div>' : '')+
     (acs.length? '<h3 style="margin:10px 0 4px">Medidas no PDCA</h3>'+acs.map(function(x){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(x.acao)+' <span class="muted">· '+esc(x.responsavel||'')+'</span></span><span class="mono">'+semCurta(x.dataFim)+'</span>'+pillEstado(atrasada(x)?'Atrasada':x.estado)+'</div>' }).join('') : '')+
     '<div class="foot">'+(window.Projetos? Projetos.botao('#acidente-'+a.id, 'Acidente '+a.numero) : '')+'<button class="btn" id="adX">Fechar</button>'+(supervisor()?'<button class="btn" id="adEd">Editar</button>':'')+'<button class="btn" id="adN">PDF notificação</button>'+(supervisor()?'<button class="btn" id="adEnv">Enviar notificação ao grupo</button>':'')+
-      (a.inv?'<button class="btn" id="adIp">PDF investigação</button>':'')+(supervisor()?'<button class="btn primary" id="adInv">'+(a.inv?'Abrir investigação':'Fazer investigação')+'</button>':'')+'</div>',
+      (a.inv?'<button class="btn" id="adIp">PDF investigação</button>':'')+(supervisor()?'<button class="btn primary" id="adInv">'+(a.invEm?'Abrir investigação':a.inv?'Continuar investigação':'Fazer investigação')+'</button>':'')+'</div>',
   function(){ $('adX').onclick=A.closeModal; if($('adEd')) $('adEd').onclick=function(){ acidForm(a) };
     $('adN').onclick=function(){ Seg.gerar({titulo:a.numero+' · notificação', textos:Seg.doc.notificacaoTextos(a), rotulos:{posto:'Posto de trabalho',testemunhas:'Testemunhas',descricao:'Descrição do ocorrido'},
       paginas:function(l,tr){ return [Seg.doc.notificacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro((a.empresa?a.empresa+' - ':'')+a.nome+' AT '+fdate(a.data).replace(/\//g,'-')+' notificacao '+l.toUpperCase()) }}) };
@@ -541,6 +585,36 @@ function acidDetalhe(id){
       paginas:function(l,tr){ return [Seg.doc.investigacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro('Investigacion de accidentes - '+a.nome+' '+l.toUpperCase()) }}) };
     if($('adInv')) $('adInv').onclick=function(){ invForm(a) } });
 }
+/* indicadores do modelo do grupo: uma tabela por variável (Designação · N.º · %), como no Excel «Registo_Classif Acidentes Trabalho» */
+function classif(L){
+  var anos=Array.from(new Set(L.map(function(a){ return String(a.data||'').slice(0,4) }).filter(Boolean))).sort().reverse(), ano=F('clsAno','')||anos[0]||A.today().slice(0,4);
+  var X=L.filter(function(a){ return String(a.data).slice(0,4)===ano && !a.invNA }), n=X.length, cl=function(a){ return (a.inv&&a.inv.cls)||{} };
+  var MES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'], DIA=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+  var V=[['Sexo',CLS[0][2],function(a){ return cl(a).sexo }],['Idade',CLS[1][2],function(a){ return cl(a).idade }],['Nível de habilitação',CLS[2][2],function(a){ return cl(a).habilitacao }],
+    ['Vínculo contratual',CLS[3][2],function(a){ return cl(a).vinculo }],['Antiguidade ao serviço',ANTIG,antigDe],['Horário praticado',CLS[4][2],function(a){ return cl(a).horario }],
+    ['Hora do acidente',['06:00 - 14:00','14:00 - 22:00','22:00 - 06:00'],horaDe],['Dia do acidente',DIA,function(a){ return a.data? DIA[new Date(a.data+'T12:00:00').getDay()] : '' }],
+    ['Mês do acidente',MES,function(a){ return a.data? MES[+a.data.slice(5,7)-1] : '' }]].concat(CLS.slice(5).map(function(x){ return [x[1],x[2],function(a){ return cl(a)[x[0]] }] }))
+    .concat([['Tempo perdido',['Sem baixa (inferior a 1 dia)','1 a 3 dias','4 a 30 dias','Superior a 30 dias de baixa'],perdidoDe]]);
+  var tab=function(v){ var g={}, sem=0; X.forEach(function(a){ var k=v[2](a); if(k) g[k]=(g[k]||0)+1; else sem++ });
+    var ls=v[1].map(function(o){ return {id:o, k:o, n:g[o]||0} });
+    return '<div class="panel sg-cl"><div class="ph"><h2>'+esc(v[0])+'</h2>'+(sem?'<span class="small muted">'+sem+' sem classificação</span>':'')+'</div>'+
+      A.table(ls,[{l:'Designação',v:function(r){ return esc(r.k) }},{l:'N.º',n:1,v:function(r){ return r.n||'–' }},{l:'%',n:1,v:function(r){ return r.n? pct(r.n,n-sem) : '–' }}])+'</div>' };
+  var anosC=X.map(anosCasa).filter(function(x){ return x!=null }), cfx=X.filter(function(a){ return cl(a).horario==='Horário de turno fixo' }).length, crt=X.filter(function(a){ return cl(a).horario==='Horário de turno rotativo' }).length;
+  var semCls=X.filter(function(a){ return !Object.keys(cl(a)).length }).length;
+  return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Classificação dos acidentes (modelo do grupo)</h2>'+sel('clsAno', anos.length? anos : [ano], 'Ano')+'</div>'+
+    (semCls? '<p class="small muted" style="margin:0 0 6px">'+semCls+' de '+n+' acidentes ainda sem classificação: preencha «Classificação do acidente» na investigação.</p>' : '')+
+    kpiBox([[n,'Acidentes em '+ano+(L.some(function(a){ return a.invNA && String(a.data).slice(0,4)===ano })?' (sem os não aplicáveis)':'')],
+      [anosC.filter(function(x){ return x>3 }).length+' de '+anosC.length,'Com mais de 3 anos de casa'],[anosC.filter(function(x){ return x>20 }).length+' de '+anosC.length,'Com mais de 20 anos de casa'],
+      [cfx,'Em turno fixo'],[crt,'Em turno rotativo']])+
+    '<div class="sg-cls-g">'+V.map(tab).join('')+'</div></div>'+mesesAnos(L);
+}
+/* acidentes por mês, ano a ano (folha «2026» do Excel do grupo) e dias de baixa por setor */
+function mesesAnos(L){ var anos=Array.from(new Set(L.map(function(a){ return String(a.data||'').slice(0,4) }).filter(Boolean))).sort().reverse().slice(0,5);
+  var M=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'], linhas=anos.map(function(y){ var r={id:y, ano:y, t:0}; M.forEach(function(m,k){ var c=L.filter(function(a){ return !a.invNA && String(a.data).slice(0,7)===y+'-'+('0'+(k+1)).slice(-2) }).length; r[k]=c; r.t+=c }); return r });
+  var set={}; L.filter(function(a){ return !a.invNA && String(a.data).slice(0,4)===anos[0] }).forEach(function(a){ var k=((a.inv&&a.inv.cls&&a.inv.cls.area)||a.posto||'(não indicado)'); set[k]=set[k]||{n:0,d:0,cb:0}; set[k].n++; set[k].d+=(+a.diasBaixa||0); if(a.baixa==='Com baixa') set[k].cb++ });
+  return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Acidentes por mês, ano a ano</h2></div>'+A.table(linhas,[{l:'Ano',v:function(r){ return '<b>'+r.ano+'</b>' }}].concat(M.map(function(m,k){ return {l:m,n:1,v:function(r){ return r[k]||'–' }} })).concat([{l:'Total',n:1,v:function(r){ return '<b>'+r.t+'</b>' }}]))+'</div>'+
+    (anos[0]? '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+anos[0]+' por setor</h2></div>'+A.table(Object.keys(set).sort(function(a,b){ return set[b].d-set[a].d || set[b].n-set[a].n }).map(function(k){ return {id:k, k:k, n:set[k].n, cb:set[k].cb, d:set[k].d} }),
+      [{l:'Setor',v:function(r){ return esc(r.k) }},{l:'Acidentes',n:1,v:function(r){ return r.n }},{l:'Com baixa',n:1,v:function(r){ return r.cb||'–' }},{l:'Dias de baixa',n:1,v:function(r){ return r.d||'–' }}])+'</div>' : '') }
 function indicadores(){
   var L=acidentes(), anos=Array.from(new Set(L.map(function(a){ return String(a.data||'').slice(0,4) }).filter(Boolean))).sort().reverse(), h=cfg().horas;
   if(!anos.length) return '<div class="panel empty">Ainda sem acidentes registados.</div>';
@@ -553,9 +627,9 @@ function indicadores(){
   var por=function(t,f,rot){ var g={}; LA.forEach(function(a){ var k=f(a)||'(não indicado)'; g[k]=(g[k]||0)+1 }); return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+ano+' '+t+'</h2></div>'+
     A.table(Object.keys(g).sort(function(a,b){ return g[b]-g[a] }).map(function(k){ return {id:k, k:k, n:g[k]} }),[{l:rot,v:function(r){ return esc(r.k) }},{l:'Acidentes',n:1,v:function(r){ return r.n }},{l:'%',n:1,v:function(r){ return pct(r.n,LA.length) }}],{empty:'Sem acidentes este ano.'})+'</div>' };
   var DS=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
-  var turno=function(a){ var m=/(d{1,2})s*[h:]/.exec(a.hora||''); if(!m) return ''; var x=+m[1]; return x>=6&&x<14? 'Manhã (6–14h)' : x>=14&&x<22? 'Tarde (14–22h)' : 'Noite (22–6h)' };
+  var turno=function(a){ var m=/(\d{1,2})\s*[h:]/.exec(a.hora||''); if(!m) return ''; var x=+m[1]; return x>=6&&x<14? 'Manhã (6–14h)' : x>=14&&x<22? 'Tarde (14–22h)' : 'Noite (22–6h)' };
   var segue='<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Seguimento</h2></div>'+
-      kpiBox([[invOk.length+' de '+L.length,'Acidentes investigados'],[pct(invPrazo,invOk.length),'Investigações dentro dos 5 dias'],[pct(L.filter(function(a){ return a.notificadoEm }).length,L.length),'Notificados ao grupo'],
+      kpiBox([[invOk.length+' de '+L.filter(function(a){ return !a.invNA }).length,'Acidentes investigados'+(L.some(function(a){ return a.invNA })? ' ('+L.filter(function(a){ return a.invNA }).length+' não aplicáveis)' : '')],[pct(invPrazo,invOk.length),'Investigações dentro dos 5 dias'],[pct(L.filter(function(a){ return a.notificadoEm }).length,L.length),'Notificados ao grupo'],
        [cm.n,'Medidas de acidentes'],[cm.r+' ('+pct(cm.r,cm.n)+')','Medidas realizadas','ok'],[cm.c+cm.p,'Medidas em curso / pendentes'],[cm.at,'Medidas atrasadas',cm.at?'bad':'']])+'</div>';
   var detalhe=por('por tipo de assistência', function(a){ return a.assistencia }, 'Assistência')+
     por('por parte do corpo', function(a){ return a.inv&&a.inv.corpo }, 'Parte do corpo')+
@@ -563,7 +637,7 @@ function indicadores(){
     por('por turno', turno, 'Turno')+
     por('por dia da semana', function(a){ return a.data? DS[new Date(a.data+'T12:00:00').getDay()] : '' }, 'Dia')+
     por('por empresa', function(a){ return a.empresa || 'Graphicsleader' }, 'Empresa');
-  return segue+'<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Por ano</h2><span class="small muted">IF = acidentes com baixa × 1 000 000 ÷ horas trabalhadas · IG = dias perdidos × 1 000 ÷ horas trabalhadas'+(gestor()?' · horas em “Configurar”':'')+'</span></div>'+
+  return segue+classif(L)+'<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Por ano</h2><span class="small muted">IF = acidentes com baixa × 1 000 000 ÷ horas trabalhadas · IG = dias perdidos × 1 000 ÷ horas trabalhadas'+(gestor()?' · horas em “Configurar”':'')+'</span></div>'+
       A.table(lin,[{l:'Ano',v:function(r){ return '<b>'+r.ano+'</b>' }},{l:'Acidentes',n:1,v:function(r){ return r.n }},{l:'Com baixa',n:1,v:function(r){ return r.cb }},{l:'Sem baixa',n:1,v:function(r){ return r.sb }},{l:'Dias perdidos',n:1,v:function(r){ return fmt(r.dias,0) }},
         {l:'IF',n:1,v:function(r){ return r.if_==null?'–':fmt(r.if_,1) }},{l:'IG',n:1,v:function(r){ return r.ig==null?'–':fmt(r.ig,2) }},{l:'Investigados',n:1,v:function(r){ return r.inv+' de '+r.n }}])+'</div>'+
     '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>'+ano+' por mês</h2></div>'+A.table(meses,[{l:'Mês',v:function(r){ return '<span class="mono">'+r.mes+'</span>' }},{l:'Com baixa',n:1,v:function(r){ return r.cb||'–' }},{l:'Sem baixa',n:1,v:function(r){ return r.sb||'–' }},{l:'Dias perdidos',n:1,v:function(r){ return r.dias||'–' }}])+'</div>'+
@@ -575,7 +649,7 @@ function acidHtml(){
   if(!veAcidentes()) return head+'<div class="panel empty">Os acidentes têm dados de saúde: só os supervisores e a equipa de Segurança os veem. Para reportar um acidente, fale com o seu supervisor.</div>';
   var t=A.tab('seg_a','reg'), L=acidentes(), ano=A.today().slice(0,4), x=L.filter(function(a){ return String(a.data).slice(0,4)===ano }), cb=x.filter(function(a){ return a.baixa==='Com baixa' });
   var ult=L.filter(function(a){ return a.baixa==='Com baixa' }).map(function(a){ return a.data }).sort().pop(), dias=ult? A.days(ult) : null;
-  var porInv=L.filter(function(a){ return !a.invEm }), atr=porInv.filter(function(a){ return estadoInv(a)==='Atrasada' });
+  var porInv=L.filter(function(a){ return !a.invEm && !a.invNA }), atr=porInv.filter(function(a){ return estadoInv(a)==='Atrasada' });
   var acA=acoes().filter(function(a){ return /^Acidente/.test(a.origem||'') && a.estado!=='Realizado' });
   return head+A.kpis([{v:cb.length,l:'Com baixa em '+ano,cls:cb.length?'bad':''},{v:x.length-cb.length,l:'Sem baixa em '+ano},{v:fmt(x.reduce(function(s,a){ return s+(+a.diasBaixa||0) },0),0),l:'Dias perdidos em '+ano},
       {v:L.filter(function(a){ return situacaoBaixa(a)==='De baixa' }).length,l:'De baixa agora',cls:L.some(function(a){ return situacaoBaixa(a)==='De baixa' })?'bad':''},{v:dias==null?'–':dias,l:'Dias sem acidentes com baixa'},{v:porInv.length,l:'Investigações por fazer',cls:atr.length?'bad':porInv.length?'warn':''},{v:acA.length,l:'Medidas em aberto',cls:acA.some(atrasada)?'bad':''}])+
@@ -585,7 +659,7 @@ function acidHtml(){
       {l:'Baixa',v:function(a){ return a.baixa==='Com baixa'?'<span class="pill bad">Com baixa'+(a.diasBaixa?' · '+a.diasBaixa+' d':'')+'</span>':'<span class="pill mute">Sem baixa</span>' }},
       {l:'Situação atual',v:pillSituacao},
       {l:'Notificação',v:function(a){ return a.importado && !a.notificadoEm? '<span class="pill mute">Histórico</span>' : a.notificadoEm?'<span class="pill ok">Enviada</span>':'<span class="pill warn">Por enviar</span>' }},
-      {l:'Investigação',v:function(a){ var e=estadoInv(a); return e==='Feita'?'<span class="pill ok">Feita</span>':'<span class="pill '+(e==='Atrasada'?'bad':'warn')+'">'+e+' · '+fdate(prazoInv(a))+'</span>' }},
+      {l:'Investigação',v:function(a){ var e=estadoInv(a); return e==='Realizada'?'<span class="pill ok">Realizada</span>' : e==='Não aplicável'? '<span class="pill mute" title="'+esc(a.invNA.motivo)+'">Não aplicável</span>' : '<span class="pill '+(e==='Atrasada'||(e==='Rascunho'&&prazoInv(a)<A.today())?'bad':'warn')+'">'+e+' · '+fdate(prazoInv(a))+'</span>' }},
       {l:'Medidas',n:1,v:function(a){ var s=Seg.acoesDe(a.id); return s.length? s.filter(function(m){ return m.estado==='Realizado' }).length+' de '+s.length : '–' }}],{click:1,empty:'Ainda sem acidentes registados.'}));
 }
 /* ---------- importar acidentes antigos (João, 16/12/2026) ----------
@@ -651,7 +725,7 @@ function importarAcid(){
           usados[ano]++; await A.add('seg_acidentes', Object.assign({numero:'AT-'+ano+'-'+('00'+usados[ano]).slice(-3)}, p.rec)); p.sel=false; n++ }
         A.closeModal(); A.toast(n+' acidente(s) importado(s). Abra cada um em «Investigação» para rever e guardar (as medidas passam ao PDCA).') }
       catch(e){ A.toast(err(e)); b.disabled=false } } }) }
-function acidBind(r){ A.bindRows(r, acidDetalhe); if($('atNew')) $('atNew').onclick=function(){ acidForm(null) }; if($('atImp')) $('atImp').onclick=importarAcid; if($('segCfg')) $('segCfg').onclick=cfgForm }
+function acidBind(r){ bindF(r); A.bindRows(r, acidDetalhe); if($('atNew')) $('atNew').onclick=function(){ acidForm(null) }; if($('atImp')) $('atImp').onclick=importarAcid; if($('segCfg')) $('segCfg').onclick=cfgForm }
 A.register('acidentes',{html:acidHtml, bind:acidBind});
 A.registerPrefix('acidente-',{html:acidHtml, bind:function(r){ acidBind(r); var id=A.routeArg(); if(S._aAberto!==id && A.get('seg_acidentes',id)){ S._aAberto=id; setTimeout(function(){ acidDetalhe(id) },50) } }});
 
@@ -681,6 +755,6 @@ A.alertasExtra=function(add){ if(alx0) alx0(add); if(!S.uid) return;
   if(supervisor()){ var pv=riscos().filter(function(r){ return estadoR(r)==='Por validar' }); if(pv.length) add('warn','Segurança',pv.length+' comunicado'+(pv.length>1?'s':'')+' de risco por validar','#riscos','seg|pv|'+pv.length) }
   if(veAcidentes()) acidentes().forEach(function(a){ var e=estadoInv(a);
     if(!a.notificadoEm && A.days(a.data)<=2) add('bad','Segurança','Acidente '+a.numero+' ('+a.nome+'): notificação ao grupo por enviar','#acidente-'+a.id,'seg|n|'+a.id);
-    if(e!=='Feita') add(e==='Atrasada'?'bad':'warn','Segurança','Investigação do acidente '+a.numero+' ('+a.nome+') '+(e==='Atrasada'?'atrasada':'até '+fdate(prazoInv(a))),'#acidente-'+a.id,'seg|i|'+a.id+'|'+e) });
+    if(e!=='Realizada' && e!=='Não aplicável') add(e==='Atrasada'?'bad':'warn','Segurança','Investigação do acidente '+a.numero+' ('+a.nome+') '+(e==='Atrasada'?'atrasada':'até '+fdate(prazoInv(a))),'#acidente-'+a.id,'seg|i|'+a.id+'|'+e) });
 };
 })();

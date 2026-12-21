@@ -23,7 +23,15 @@ function nomeU(u){ return u? (u.nome||String(u.email).split('@')[0]) : '' }
    id: o uid do utilizador, ou "op:<id>" para quem só está no mestre (pode não ter email). */
 function pessoas(){ var us=users(), L=us.map(function(u){ return {id:u.id, uid:u.id, nome:nomeU(u), email:u.email} });
   A.operadores().forEach(function(o){ if(!o.nome || us.some(function(u){ return temNome(u.nome, o.nome) || temNome(o.nome, u.nome) })) return;
-    L.push({id:'op:'+o.id, uid:'', nome:o.nome, email:o.email||'', numero:o.numero||''}) }); return L }
+    L.push({id:'op:'+o.id, uid:'', nome:o.nome, email:o.email||'', numero:o.numero||''}) });
+  var ja=function(n){ return L.some(function(p){ return temNome(p.nome, n) || temNome(n, p.nome) }) };
+  /* contas do FLOW ainda por aprovar e nomes já usados como responsáveis no PDCA (ex.: «Jorge Guedes / João Campos») */
+  A.list('utilizadores').forEach(function(u){ var n=nomeU(u); if(n && u.nivel!=='posto' && !ja(n)) L.push({id:u.id, uid:u.id, nome:n, email:u.email||''}) });
+  acoes().forEach(function(a){ String(a.responsavel||'').split(/\s*[\/;,]\s*|\s+e\s+/).forEach(function(n){ n=n.trim(); if(n.length>3 && /\s/.test(n) && !ja(n)) L.push({id:'n:'+A.norm(n), uid:'', nome:n, email:''}) }) });
+  return L.sort(function(a,b){ return a.nome.localeCompare(b.nome) }) }
+/* pessoa escrita à mão (não está em nenhuma lista) */
+function pessoaOutra(nome, email){ nome=String(nome||'').trim(); if(!nome) return null; var p=pessoas().filter(function(x){ return A.norm(x.nome)===A.norm(nome) })[0];
+  return p? Object.assign({}, p, email? {email:email} : {}) : {id:'n:'+A.norm(nome), uid:'', nome:nome, email:String(email||'').trim()} }
 function pessoaDe(id){ return pessoas().filter(function(p){ return p.id===id })[0] }
 function opPessoa(p){ return [p.id, p.nome+(p.numero?' – '+p.numero:'')+' · '+(p.email||(p.uid?'sem email':'sem conta no FLOW'))] }
 function dlPessoas(box){ if($('segUsers')) return; var dl=document.createElement('datalist'); dl.id='segUsers'; dl.innerHTML=pessoas().map(function(p){ return '<option value="'+esc(p.nome)+'">' }).join(''); box.appendChild(dl) }
@@ -292,17 +300,17 @@ async function enviarRisco(r, para, cc, nota, contestado){
   var ok=await mail(para.email||cc, para.email? cc : '', '[FLOW] Comunicado de risco '+r.numero+' · '+(r.maquina||''), txt, p? [{name:r.numero+' - comunicado de risco.pdf', mime:'application/pdf', b64:p.b64}] : []);
   if(ok) A.toast(para.email? 'Email enviado a '+para.email+'.' : para.nome+' não tem email: enviado só às cópias.'); return ok;
 }
-function respDe(p){ var o={uid:p.uid||'', nome:p.nome, email:p.email||''}; if(!p.uid) o.op=p.id.replace(/^op:/,''); return o }
+function respDe(p){ var o={uid:p.uid||'', nome:p.nome, email:p.email||''}; if(/^op:/.test(p.id)) o.op=p.id.slice(3); return o }
 function validarForm(r){
   var us=pessoas(), c=cfg();
   A.openForm({title:'Validar '+r.numero, intro:'Confirme a classificação e escolha quem fica responsável. Ao validar, o FLOW envia o email com o PDF ao responsável (e cópia aos endereços abaixo).',
     values:{prioridade:r.prioridade||'', area:r.area||'', areaComunicante:r.areaComunicante||'', funcao:r.funcao||'', numSup:r.numSup||'', resp:r.resp&&(r.resp.uid||(r.resp.op? 'op:'+r.resp.op : ''))||'', cc:(r.cc||[]).join(', ')||c.cc, enviar:true},
     fields:[{k:'prioridade',l:'Prioridade',t:'select',o:PRIOR,req:1,help:'Probabilidade × consequência'},{k:'area',l:'Área afetada',t:'select',o:AREAS,req:1},
       {k:'areaComunicante',l:'Área do comunicante',t:'select',o:AREAS},{k:'funcao',l:'Função do comunicante',t:'select',o:['Operador','Auxiliar']},{k:'numSup',l:'Numeração do supervisor',ph:'Ex.: PCV_32'},
-      {t:'sep',l:'Responsável'},{k:'resp',l:'Responsável pelas ações',t:'select',o:us.map(opPessoa),req:1,full:1,help:'Inclui quem está no mestre de pessoas e ainda não tem conta no FLOW'},
+      {t:'sep',l:'Responsável'},{k:'resp',l:'Responsável pelas ações',t:'select',o:us.map(opPessoa),full:1,help:'Utilizadores do FLOW, pessoas do mestre e nomes já usados no PDCA'},{k:'outro',l:'Ou escreva o nome (se não estiver na lista)',full:1},{k:'outroEmail',l:'Email dessa pessoa (opcional)',t:'email'},
       {k:'cc',l:'Cópia (cc)',full:1,help:'Endereços separados por vírgula'},{k:'nota',l:'Nota para o responsável',t:'textarea',rows:2},{k:'enviar',l:'Enviar o email com o PDF ao responsável',t:'check',full:1}],
     ok:'Validar e enviar',
-    submit:async function(v){ var u=pessoaDe(v.resp); if(!u) throw A.uerr('Escolha o responsável.');
+    submit:async function(v){ var u=v.outro? pessoaOutra(v.outro, v.outroEmail) : pessoaDe(v.resp); if(!u) throw A.uerr('Escolha o responsável ou escreva o nome.');
       var o=Object.assign({}, A.clean(r), {prioridade:v.prioridade, area:v.area, areaComunicante:v.areaComunicante, funcao:v.funcao, numSup:v.numSup, estado:'Atribuído',
         resp:respDe(u), cc:lista(v.cc), validacao:{uid:S.uid||'', nome:eu(), em:A.nowIso()}, hist:hist(r,'Validou e atribuiu a '+u.nome, v.nota)});
       await A.put('seg_riscos', r.id, o);
@@ -323,9 +331,9 @@ function aceitarForm(r){
 }
 function contestarForm(r){
   A.openForm({title:'Contestar '+r.numero, intro:'Se este comunicado não é consigo, passe-o à pessoa certa. Ela recebe o email e fica responsável; o supervisor que validou fica em cópia.',
-    fields:[{k:'novo',l:'Passar para',t:'select',o:pessoas().filter(function(u){ return u.id!==S.uid }).map(opPessoa),req:1,full:1},{k:'motivo',l:'Motivo',t:'textarea',req:1,rows:2}],
+    fields:[{k:'novo',l:'Passar para',t:'select',o:pessoas().filter(function(u){ return u.id!==S.uid }).map(opPessoa),full:1},{k:'outro',l:'Ou escreva o nome (se não estiver na lista)',full:1},{k:'outroEmail',l:'Email dessa pessoa (opcional)',t:'email'},{k:'motivo',l:'Motivo',t:'textarea',req:1,rows:2}],
     ok:'Passar',
-    submit:async function(v){ var u=pessoaDe(v.novo); if(!u) throw A.uerr('Escolha a pessoa.');
+    submit:async function(v){ var u=v.outro? pessoaOutra(v.outro, v.outroEmail) : pessoaDe(v.novo); if(!u) throw A.uerr('Escolha a pessoa ou escreva o nome.');
       var de=(r.resp&&r.resp.nome)||eu(), o=Object.assign({}, A.clean(r), {resp:respDe(u), hist:hist(r,'Contestou e passou a '+u.nome, v.motivo)});
       await A.put('seg_riscos', r.id, o);
       var val=r.validacao&&userDe(r.validacao.uid); enviarRisco(Object.assign({id:r.id},o), o.resp, (r.cc||[]).concat(val&&val.email?[val.email]:[]), v.motivo, de) } });

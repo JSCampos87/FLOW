@@ -60,6 +60,8 @@ function eImagem(d){ return d.tipo==='Imagem' || /\.(png|jpe?g|gif|webp|svg)(\?|
 /* nomes: utilizadores do FLOW e pessoas do mestre (operadores) ainda sem conta, para se poder atribuir tarefas a toda a gente */
 function datalist(box){ var dl=document.createElement('datalist'); dl.id='pjUsers'; var ns=users().map(nomeU), vistos={};
   A.operadores().forEach(function(o){ if(o.nome) ns.push(o.nome) });
+  A.list('utilizadores').forEach(function(u){ if(u.nivel!=='posto') ns.push(nomeU(u)) });   /* também contas ainda por aprovar */
+  A.list('proj_acoes').concat(A.list('seg_acoes')).forEach(function(a){ String(a.responsavel||'').split(/\s*[\/;,]\s*/).forEach(function(n){ n=n.trim(); if(n.length>3 && /\s/.test(n)) ns.push(n) }) });
   dl.innerHTML=ns.filter(function(n){ var k=A.norm(n); if(!k || vistos[k]) return false; vistos[k]=1; return true }).map(function(n){ return '<option value="'+esc(n)+'">' }).join(''); box.appendChild(dl) }
 function progresso(L){ return L.length? L.filter(function(a){ return !aberta(a) }).length/L.length : 0 }
 function maisDias(d, n){ var x=new Date(Date.parse(d)+Math.round(n)*864e5); return x.toISOString().slice(0,10) }

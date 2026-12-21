@@ -57,7 +57,10 @@ function link(id){ return '#projeto-'+encodeURIComponent(id) }
 function faseNome(f){ var x=FASES.filter(function(y){ return y[0]===f })[0]; return x? x[1] : '' }
 function urlOk(u){ return /^https?:\/\//i.test(String(u||'').trim()) }
 function eImagem(d){ return d.tipo==='Imagem' || /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(d.url||'') }
-function datalist(box){ var dl=document.createElement('datalist'); dl.id='pjUsers'; dl.innerHTML=users().map(function(u){ return '<option value="'+esc(nomeU(u))+'">' }).join(''); box.appendChild(dl) }
+/* nomes: utilizadores do FLOW e pessoas do mestre (operadores) ainda sem conta, para se poder atribuir tarefas a toda a gente */
+function datalist(box){ var dl=document.createElement('datalist'); dl.id='pjUsers'; var ns=users().map(nomeU), vistos={};
+  A.operadores().forEach(function(o){ if(o.nome) ns.push(o.nome) });
+  dl.innerHTML=ns.filter(function(n){ var k=A.norm(n); if(!k || vistos[k]) return false; vistos[k]=1; return true }).map(function(n){ return '<option value="'+esc(n)+'">' }).join(''); box.appendChild(dl) }
 function progresso(L){ return L.length? L.filter(function(a){ return !aberta(a) }).length/L.length : 0 }
 function maisDias(d, n){ var x=new Date(Date.parse(d)+Math.round(n)*864e5); return x.toISOString().slice(0,10) }
 function quando(iso){ return iso? fdate(String(iso).slice(0,10)) : '' }

@@ -465,7 +465,8 @@ function bindArv(box){ var d=function(){ $('ar_svg').innerHTML=Seg.arvore(lerArv
 function invForm(a){
   var i=Object.assign({factos:a.descricao||'', realizado:a.mando||eu(), medidas:[]}, a.inv||{}), so=!supervisor();
   var linhaM=function(x,k){ return '<div class="sg-m" data-m="'+k+'"><textarea rows="2" data-mk="descricao" placeholder="Medida">'+esc(x.descricao||'')+'</textarea><input data-mk="responsavel" list="segUsers" placeholder="Responsável" value="'+esc(x.responsavel||'')+'">'+
-    '<input type="date" data-mk="prazo" value="'+esc(x.prazo||'')+'"><input data-mk="verificacao" placeholder="Verificação" value="'+esc(x.verificacao||'')+'"><button type="button" class="btn sm ghost" data-mdel="'+k+'" title="Tirar">×</button></div>' };
+    '<label class="sg-md"><small>Definida em</small><input type="date" data-mk="inicio" value="'+esc(x.inicio||String(a.invEm||'').slice(0,10)||A.today())+'"></label>'+
+    '<label class="sg-md"><small>Conclusão prevista</small><input type="date" data-mk="prazo" value="'+esc(x.prazo||'')+'"></label><input data-mk="verificacao" placeholder="Verificação" value="'+esc(x.verificacao||'')+'"><button type="button" class="btn sm ghost" data-mdel="'+k+'" title="Tirar">×</button></div>' };
   var o3=function(id,l,opts,v){ return '<label class="fld">'+esc(l)+'<select id="'+id+'"><option value="">—</option>'+opts.map(function(x){ return '<option'+(x===v?' selected':'')+'>'+esc(x)+'</option>' }).join('')+'</select></label>' };
   var tf=function(id,l,v,rows){ return '<label class="fld'+(rows?' full':'')+'">'+esc(l)+(rows?'<textarea id="'+id+'" rows="'+rows+'">'+esc(v||'')+'</textarea>':'<input id="'+id+'" value="'+esc(v||'')+'">')+'</label>' };
   A.showModal('<h2>Investigação · <span class="mono">'+esc(a.numero)+'</span></h2><p class="muted" style="margin:-6px 0 0">'+esc(a.nome)+' · '+fdate(a.data)+' '+esc(a.hora||'')+' · prazo '+fdate(prazoInv(a))+'. Os dados do acidente já vêm preenchidos; as medidas sugeridas revêem-se antes de guardar.</p>'+
@@ -485,7 +486,7 @@ function invForm(a){
     var ms=function(){ return Array.prototype.map.call(box.querySelectorAll('.sg-m'),function(d){ var o={}; d.querySelectorAll('[data-mk]').forEach(function(el){ o[el.dataset.mk]=el.value.trim() }); return o }).filter(function(m){ return m.descricao }) };
     var desenhar=function(l){ $('ivM').innerHTML=l.map(linhaM).join(''); box.querySelectorAll('[data-mdel]').forEach(function(b){ b.onclick=function(){ var l2=ms(); l2.splice(+b.dataset.mdel,1); desenhar(l2) } }) };
     desenhar(i.medidas||[]);
-    $('ivX').onclick=A.closeModal; $('ivAdd').onclick=function(){ desenhar(ms().concat([{prazo:somaDias(A.today(),30)}])) };
+    $('ivX').onclick=A.closeModal; $('ivAdd').onclick=function(){ desenhar(ms().concat([{inicio:A.today(), prazo:somaDias(A.today(),30)}])) };
     var redesEsp=bindEsp(box); bindArv(box);
     var ler=function(){ var o={}; ['dni','formacao','danos','potencial','repeticao','recorrencia','revisao','corpo','lesao','peca','factos','causas','realizado','revisto1','revisto2'].forEach(function(k){ o[k]=$('iv_'+k).value.trim() }); o.medidas=ms(); o.espinha=lerEsp(); o.arvore=lerArv(); return o };
     $('ivSug').onclick=async function(){ var b=this; b.disabled=true; $('ivSt').textContent='A preparar sugestões…'; var cur=ler(), s=null, aviso='';
@@ -498,7 +499,7 @@ function invForm(a){
       var es=espDe(s.espinha); if(es && Seg.espVazia(lerEsp())){ var bx=box.querySelector('.sg-esp'); if(bx) bx.open=true; if(es.efeito) $('es_efeito').value=es.efeito;
         Seg.M6.forEach(function(k){ var ta=box.querySelector('[data-m6="'+k+'"]'); if(ta) ta.value=(es.c[k]||[]).join('\n') }); if(redesEsp){ redesEsp(); if(es.raiz){ $('es_raiz').value=es.raiz; redesEsp() } } }
       [['danos',s.danos],['potencial',s.potencial],['repeticao',s.repeticao]].forEach(function(p){ var el=$('iv_'+p[0]); if(el && !el.value && p[1]) el.value=p[1] });
-      desenhar(cur.medidas.concat((s.medidas||[]).map(function(m){ return {descricao:m.descricao+(m.tipo?' ('+m.tipo+')':''), prazo:somaDias(A.today(), Math.max(3, Math.min(120, m.prazoDias||30)))} })));
+      desenhar(cur.medidas.concat((s.medidas||[]).map(function(m){ return {descricao:m.descricao+(m.tipo?' ('+m.tipo+')':''), inicio:A.today(), prazo:somaDias(A.today(), Math.max(3, Math.min(120, m.prazoDias||30)))} })));
       $('ivSt').textContent=aviso+'Sugestões acrescentadas: reveja, escolha o responsável de cada uma e guarde.'; b.disabled=false };
     if(!a.inv && !so && A.mail && A.mail.ok && A.mail.ok()) setTimeout(function(){ if($('ivSug')) $('ivSug').click() }, 100);
     if($('ivOk')) $('ivOk').onclick=async function(){ var b=this, inv=ler(); b.disabled=true;
@@ -508,12 +509,12 @@ function invForm(a){
         /* medidas → PDCA (uma ação por medida, id fixo: guardar de novo atualiza em vez de duplicar) */
         for(var k=0;k<inv.medidas.length;k++){ var m=inv.medidas[k], id=A.idKey('at_'+a.id+'_'+k), ant=A.get('seg_acoes',id), uids=uidsDe(m.responsavel);
           if(!ant || ant.responsavel!==m.responsavel) avisar=avisar.concat(uids);
-          await A.put('seg_acoes', id, Object.assign({}, ant? A.clean(ant) : {estado:'Em curso', dataInicio:A.today()}, {origem:orig, ref:a.id, refNum:a.numero, area:'', maquina:a.posto||'', colaborador:a.nome||'',
+          await A.put('seg_acoes', id, Object.assign({}, ant? A.clean(ant) : {estado:'Em curso', dataInicio:A.today()}, {dataInicio:m.inicio||(ant&&ant.dataInicio)||A.today(), origem:orig, ref:a.id, refNum:a.numero, area:'', maquina:a.posto||'', colaborador:a.nome||'',
             acao:m.descricao, responsavel:m.responsavel||'', respUids:uids, dataFim:m.prazo||'', verificacao:m.verificacao||'', prioridade:(ant&&ant.prioridade)||'Importante'})) }
         var sobra=Seg.acoesDe(a.id).filter(function(x){ var mm=/_(\d+)$/.exec(x.id); return mm && +mm[1]>=inv.medidas.length && /^at_/.test(x.id) });
         for(var j=0;j<sobra.length;j++) await A.del('seg_acoes', sobra[j].id);
         if($('ivMail').checked && avisar.length){ var em=avisar.filter(function(x,n,l){ return l.indexOf(x)===n }).map(userDe).filter(function(u){ return u&&u.email }).map(function(u){ return u.email });
-          if(em.length) mail(em, '', '[FLOW] Ações de segurança atribuídas · '+a.numero, 'Olá,\n\nNa investigação do acidente '+a.numero+' ('+fdate(a.data)+') ficaram ações de segurança a seu cargo:\n\n'+inv.medidas.filter(function(m){ return m.responsavel }).map(function(m){ return '- '+m.descricao+' · '+m.responsavel+' · prazo '+fdate(m.prazo) }).join('\n')+'\n\nAcompanhe no PDCA de segurança do FLOW:\n'+link('pdca')+'\n\n'+eu(), []) }
+          if(em.length) mail(em, '', '[FLOW] Ações de segurança atribuídas · '+a.numero, 'Olá,\n\nNa investigação do acidente '+a.numero+' ('+fdate(a.data)+') ficaram ações de segurança a seu cargo:\n\n'+inv.medidas.filter(function(m){ return m.responsavel }).map(function(m){ return '- '+m.descricao+' · '+m.responsavel+' · definida em '+fdate(m.inicio)+' · conclusão prevista '+fdate(m.prazo) }).join('\n')+'\n\nAcompanhe no PDCA de segurança do FLOW:\n'+link('pdca')+'\n\n'+eu(), []) }
         A.closeModal(); A.toast('Investigação guardada: '+inv.medidas.length+' medidas no PDCA.') }
       catch(e){ A.toast(err(e)); b.disabled=false } };
   });

@@ -76,6 +76,7 @@ var T={
   realiz:['Realizado','Realizado','Prepared by','Réalisé par'], revis:['Revisto','Revisado','Reviewed by','Révisé par'], chefe:['Chefe de produção','Jefe de Producción','Production manager','Responsable de production'], coord:['Coordenador de segurança','Coordinador Seguridad','Safety coordinator','Coordinateur sécurité'],
   dataAss:['Data e assinatura','Fecha y firma','Date and signature','Date et signature'],
   medidas:['Medidas corretoras a adotar','Medidas correctoras a adoptar','Corrective measures','Mesures correctives'], descr:['Descrição','Descripción','Description','Description'], verif:['Verificação','Verificación','Verification','Vérification'],
+  defEm:['Definida em','Fecha de definición','Date defined','Date de définition'], concl:['Conclusão prevista','Fecha prevista de cierre','Expected completion','Fin prévue'],
   setor:['Setor','Sector','Department','Secteur']
 };
 /* valores das listas (o que se guarda é a versão em português) */
@@ -234,8 +235,8 @@ Seg.doc.investigacao=function(a, l, tr){
     '<table class="f sig"><tr><th>'+esc(t('realiz',l))+'</th><th>'+esc(t('revis',l))+'</th><th>'+esc(t('revis',l))+'</th></tr>'+
       '<tr><td>'+esc(t('nome',l))+': '+tx(i.realizado)+'<br>'+esc(t('mando',l).split(' ')[0])+'</td><td>'+esc(t('nome',l))+': '+tx(i.revisto1)+'<br>'+esc(t('chefe',l))+'</td><td>'+esc(t('nome',l))+': '+tx(i.revisto2)+'<br>'+esc(t('coord',l))+'</td></tr>'+
       '<tr><td><span class="note">'+esc(t('dataAss',l))+'</span></td><td><span class="note">'+esc(t('dataAss',l))+'</span></td><td><span class="note">'+esc(t('dataAss',l))+'</span></td></tr></table>'+
-    '<div class="sec">'+esc(t('medidas',l))+'</div><table class="f"><tr><th style="width:52%">'+esc(t('descr',l))+'</th><th>'+esc(t('resp',l))+'</th><th>'+esc(t('prazo',l))+'</th><th>'+esc(t('verif',l))+'</th></tr>'+
-      (m.length? m.map(function(x,k){ return '<tr><td>'+tx(tr&&tr['m'+k]!=null? tr['m'+k] : x.descricao)+'</td><td>'+tx(x.responsavel)+'</td><td>'+(x.prazo?fdate(x.prazo):'')+'</td><td>'+tx(x.verificacao)+'</td></tr>' }).join('') : '<tr><td colspan="4">&nbsp;</td></tr>')+'</table>'+
+    '<div class="sec">'+esc(t('medidas',l))+'</div><table class="f"><tr><th style="width:42%">'+esc(t('descr',l))+'</th><th>'+esc(t('resp',l))+'</th><th>'+esc(t('defEm',l))+'</th><th>'+esc(t('concl',l))+'</th><th>'+esc(t('verif',l))+'</th></tr>'+
+      (m.length? m.map(function(x,k){ return '<tr><td>'+tx(tr&&tr['m'+k]!=null? tr['m'+k] : x.descricao)+'</td><td>'+tx(x.responsavel)+'</td><td>'+(x.inicio?fdate(x.inicio):'')+'</td><td>'+(x.prazo?fdate(x.prazo):'')+'</td><td>'+tx(x.verificacao)+'</td></tr>' }).join('') : '<tr><td colspan="5">&nbsp;</td></tr>')+'</table>'+
     '<table class="f"><tr><td class="l">'+esc(t('acid',l))+'</td><td>'+tx(a.nome)+'</td><td class="l">'+esc(t('setor',l))+'</td><td>'+tx(txt(a,tr,'posto'))+'</td></tr></table>'+
     rodape(t('invTit',l))+'</div>'+
     (Seg.espVazia(i.espinha)? '' : Seg.doc.espinha(a, l, tr))+

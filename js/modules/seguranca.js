@@ -88,8 +88,9 @@ function acaoForm(a, base){
       {k:'motivoData',l:'Motivo da mudança de prazo',ph:'Só quando muda a semana de fim',full:1},
       {k:'colaborador',l:'Colaborador que comunicou'},{k:'posto',l:'Função',t:'select',o:['Operador','Auxiliar']},
       {k:'numSup',l:'Numeração do supervisor',ph:'Ex.: PCV_32'},{k:'custo',l:'Custo (€)',t:'number'},
-      {k:'obs',l:'Observações',t:'textarea',rows:2}].concat(hs?[{t:'html',html:'<div class="small muted"><b>Mudanças de prazo:</b><br>'+hs+'</div>'}]:[]),
-    after:dlPessoas,
+      {k:'obs',l:'Observações',t:'textarea',rows:2}].concat(hs?[{t:'html',html:'<div class="small muted"><b>Mudanças de prazo:</b><br>'+hs+'</div>'}]:[])
+      .concat(edit?[{t:'html',html:'<div class="sg-fo"><b>Evidências de formação</b> <span class="small muted">ficha assinada pelo formador e pelos formandos, para auditoria</span><div>'+formLista(x)+' <button type="button" class="btn sm" data-fnova="'+esc(x.id)+'">+ Ficha de formação</button></div></div>'}]:[]),
+    after:function(box){ dlPessoas(box); bindFormLista(box) },
     validate:function(v){ var nf=dataDaSemana(v.semanaFim); if(edit && dataAntes && nf && nf!==dataAntes && !v.motivoData) return 'Escreva o motivo da mudança de prazo.' },
     del: edit && gestor()? function(){ return A.del('seg_acoes', x.id) } : null,
     submit:function(v){ var nf=dataDaSemana(v.semanaFim)||'', o=Object.assign({}, A.clean(x), v, {dataFim:nf, respUids:uidsDe(v.responsavel), editado:true});
@@ -99,6 +100,78 @@ function acaoForm(a, base){
       if(v.estado!=='Realizado') delete o.realizadoEm;
       return edit? A.put('seg_acoes', x.id, o) : A.add('seg_acoes', o) } });
 }
+/* ---------- evidência de formação (pedido do João, 21/12/2026) ----------
+   Para auditoria: ficha de formação / sensibilização ligada a uma ação do PDCA, assinada com o dedo no telemóvel
+   pelo formador e por cada formando. Ficha completa em seg_form/<id> (lida ao abrir); na ação fica o resumo formacoes [{id, data, tema, tipo, n}]. */
+var TIPOS_FORM=['Sensibilização','Consciencialização','Reciclagem de informação','Reforço de formação','Formação','Instrução de trabalho / toolbox talk'];
+function assinatura(el){ /* quadro para assinar com o dedo ou o rato; devolve {vazio(), png(), limpar()} */
+  var cv=el.querySelector('canvas'), cx=cv.getContext('2d'), riscou=false, d=false, medido=false;
+  var fit=function(){ var r=cv.getBoundingClientRect(); if(!r.width) return; medido=true; var img=riscou? cv.toDataURL() : null; cv.width=Math.round(r.width*2); cv.height=Math.round(r.height*2); cx.setTransform(2,0,0,2,0,0); cx.lineWidth=2.2; cx.lineCap=cx.lineJoin='round'; cx.strokeStyle='#111';
+    if(img){ var im=new Image(); im.onload=function(){ cx.drawImage(im,0,0,r.width,r.height) }; im.src=img } };
+  var pt=function(e){ var r=cv.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top] };
+  cv.addEventListener('pointerdown', function(e){ if(!medido) fit(); d=true; riscou=true; cv.setPointerCapture(e.pointerId); var q=pt(e); cx.beginPath(); cx.moveTo(q[0],q[1]); cx.lineTo(q[0]+0.1,q[1]); cx.stroke(); e.preventDefault() });
+  cv.addEventListener('pointermove', function(e){ if(!d) return; var q=pt(e); cx.lineTo(q[0],q[1]); cx.stroke(); e.preventDefault() });
+  ['pointerup','pointercancel'].forEach(function(t){ cv.addEventListener(t, function(){ d=false }) });
+  setTimeout(fit, 60); window.addEventListener('resize', function(){ if(document.body.contains(cv)) fit() });
+  return { vazio:function(){ return !riscou }, limpar:function(){ cx.clearRect(0,0,cv.width,cv.height); riscou=false },
+    png:function(){ if(!riscou) return ''; if(!medido) return cv.toDataURL('image/png'); var o=document.createElement('canvas'); o.width=Math.round(cv.width/2); o.height=Math.round(cv.height/2); o.getContext('2d').drawImage(cv,0,0,o.width,o.height); return o.toDataURL('image/png') } } }
+function quadroAss(id, rot, png){ return '<div class="sg-ass" id="'+id+'"><div class="sg-ass-h"><span class="small">'+esc(rot)+'</span><button type="button" class="btn sm ghost" data-limpar>Limpar</button></div>'+
+  (png? '<img alt="Assinatura" src="'+png+'"><canvas hidden></canvas>' : '<canvas aria-label="'+esc(rot)+': assine com o dedo"></canvas>')+'</div>' }
+function formacoesDe(acao){ return (acao&&acao.formacoes)||[] }
+async function formForm(acaoId, fid){
+  var ac=A.get('seg_acoes', acaoId); if(!ac){ A.toast('Guarde primeiro a investigação: a medida ainda não está no PDCA.'); return }
+  var f=fid? await S.db.doc('seg_form/'+fid).get().catch(function(){ return null }) : null; f=f||{data:A.today(), tipo:'Sensibilização', tema:ac.acao, formador:eu(), local:ac.maquina||'', duracao:'', conteudo:'', formandos:[]};
+  var ro=!!(f.fechada);
+  var linhaF=function(x,k){ return '<div class="sg-fr" data-f="'+k+'"><div class="sg-fr-c"><input data-fk="nome" list="segUsers" placeholder="Nome do formando" value="'+esc(x.nome||'')+'"'+(ro?' disabled':'')+'><input data-fk="numero" placeholder="N.º" value="'+esc(x.numero||'')+'" style="max-width:90px"'+(ro?' disabled':'')+'>'+(ro?'':'<button type="button" class="btn sm ghost" data-fdel="'+k+'" title="Tirar">×</button>')+'</div>'+quadroAss('fa'+k,'Assinatura do formando',x.ass)+'</div>' };
+  A.showModal('<h2>Evidência de formação</h2><p class="muted small" style="margin:-6px 0 6px">Ação do PDCA: '+esc(ac.acao)+(ac.refNum?' · <span class="mono">'+esc(ac.refNum)+'</span>':'')+'</p>'+
+    '<div class="form"><label class="fld">Tipo<select id="ffT"'+(ro?' disabled':'')+'>'+TIPOS_FORM.map(function(t){ return '<option'+(t===f.tipo?' selected':'')+'>'+esc(t)+'</option>' }).join('')+'</select></label>'+
+    '<label class="fld">Data<input type="date" id="ffD" value="'+esc(f.data||'')+'"'+(ro?' disabled':'')+'></label>'+
+    '<label class="fld full">Tema<input id="ffTe" value="'+esc(f.tema||'')+'"'+(ro?' disabled':'')+'></label>'+
+    '<label class="fld">Formador<input id="ffF" list="segUsers" value="'+esc(f.formador||'')+'"'+(ro?' disabled':'')+'></label>'+
+    '<label class="fld">Duração<input id="ffDu" placeholder="Ex.: 15 min" value="'+esc(f.duracao||'')+'"'+(ro?' disabled':'')+'></label>'+
+    '<label class="fld full">Local<input id="ffL" value="'+esc(f.local||'')+'"'+(ro?' disabled':'')+'></label>'+
+    '<label class="fld full">Conteúdo transmitido<textarea id="ffC" rows="4" placeholder="O que foi explicado: riscos, regras, procedimento, o que mudou, como fazer em segurança"'+(ro?' disabled':'')+'>'+esc(f.conteudo||'')+'</textarea></label></div>'+
+    '<h3 style="margin:12px 0 4px;display:flex;gap:8px;align-items:center">Formandos'+(ro?'':' <button type="button" class="btn sm" id="ffAdd">+ Formando</button>')+'</h3><p class="small muted" style="margin:0 0 6px">Cada formando assina no quadro com o dedo (telemóvel ou tablet) ou com o rato.</p><div id="ffL2"></div>'+
+    '<h3 style="margin:12px 0 4px">Formador</h3>'+quadroAss('ffAss','Assinatura do formador',f.assFormador)+
+    '<div class="foot"><button class="btn" id="ffX">Fechar</button>'+(fid?'<button class="btn" id="ffPdf">PDF da ficha</button>':'')+(ro?'':'<button class="btn primary" id="ffOk">Guardar ficha</button>')+'</div>',
+  function(box){ dlPessoas(box); var L=(f.formandos||[]).slice(), Q={};
+    var ligar=function(el, k){ var q=assinatura(el); el.querySelector('[data-limpar]').onclick=function(){ var im=el.querySelector('img'); if(im){ im.remove(); el.querySelector('canvas').hidden=false; if(k!=null) L[k].ass=''; else f.assFormador=''; setTimeout(function(){ q=assinatura(el); Q[k==null?'F':k]=q },0) } else q.limpar() }; return q };
+    var draw=function(){ $('ffL2').innerHTML=L.map(linhaF).join('')||'<p class="small muted">Ainda sem formandos.</p>';
+      L.forEach(function(x,k){ Q[k]=ligar($('fa'+k), k) });
+      box.querySelectorAll('[data-fdel]').forEach(function(b){ b.onclick=function(){ ler(); L.splice(+b.dataset.fdel,1); draw() } }) };
+    var ler=function(){ box.querySelectorAll('.sg-fr').forEach(function(d){ var k=+d.dataset.f; d.querySelectorAll('[data-fk]').forEach(function(i){ L[k][i.dataset.fk]=i.value.trim() }); if(Q[k] && !Q[k].vazio()) L[k].ass=Q[k].png() }) };
+    draw(); Q.F=ligar($('ffAss'), null);
+    $('ffX').onclick=A.closeModal; if($('ffAdd')) $('ffAdd').onclick=function(){ ler(); L.push({nome:'',numero:''}); draw() };
+    box.addEventListener('change', function(e){ var i=e.target; if(i.dataset && i.dataset.fk==='nome'){ var n=A.opNumDe? A.opNumDe(i.value) : ''; var nn=i.parentNode.querySelector('[data-fk="numero"]'); if(n && nn && !nn.value) nn.value=n } });
+    if($('ffPdf')) $('ffPdf').onclick=function(){ pdfFormacao(ac, f) };
+    if($('ffOk')) $('ffOk').onclick=async function(){ var b=this; ler(); var fo=L.filter(function(x){ return x.nome });
+      if(!fo.length){ A.toast('Junte pelo menos um formando.'); return } if(!$('ffTe').value.trim()){ A.toast('Escreva o tema.'); return }
+      var semAss=fo.filter(function(x){ return !x.ass }).length; b.disabled=true;
+      var doc={acao:acaoId, ref:ac.ref||'', refNum:ac.refNum||'', tipo:$('ffT').value, data:$('ffD').value, tema:$('ffTe').value.trim(), formador:$('ffF').value.trim(), duracao:$('ffDu').value.trim(), local:$('ffL').value.trim(), conteudo:$('ffC').value.trim(),
+        formandos:fo, assFormador:Q.F && !Q.F.vazio()? Q.F.png() : (f.assFormador||''), por:f.por||eu(), em:f.em||A.nowIso()};
+      try{ var id=fid||A.idKey('fo_'+acaoId+'_'+Date.now().toString(36)); await A.put('seg_form', id, doc);
+        var res={id:id, data:doc.data, tema:doc.tema, tipo:doc.tipo, n:fo.length, assinadas:fo.length-semAss}, cur=A.get('seg_acoes', acaoId)||ac;
+        await A.put('seg_acoes', acaoId, Object.assign({}, A.clean(cur), {formacoes:formacoesDe(cur).filter(function(x){ return x.id!==id }).concat([res])}));
+        A.closeModal(); A.toast('Ficha de formação guardada'+(semAss? ': faltam '+semAss+' assinatura'+(semAss>1?'s':'') : ' com todas as assinaturas')+'.') }
+      catch(e){ A.toast(err(e)); b.disabled=false } };
+  });
+}
+function pdfFormacao(ac, f){
+  var assImg=function(p){ return p? '<img src="'+p+'" style="height:14mm;max-width:100%">' : '' };
+  var pg='<div class="pg">'+Seg.cab('Hinojosa Packaging Graphicsleader', 'Ficha de formação / sensibilização', ac.refNum||'')+
+    '<table class="f"><tr><td class="l">Tipo</td><td>'+esc(f.tipo)+'</td><td class="l">Data</td><td>'+fdate(f.data)+'</td></tr><tr><td class="l">Tema</td><td colspan="3">'+esc(f.tema)+'</td></tr>'+
+    '<tr><td class="l">Formador</td><td>'+esc(f.formador)+'</td><td class="l">Duração</td><td>'+esc(f.duracao)+'</td></tr><tr><td class="l">Local</td><td colspan="3">'+esc(f.local)+'</td></tr>'+
+    '<tr><td class="l">Ação do PDCA</td><td colspan="3">'+esc(ac.acao)+(ac.origem?' <span class="note">('+esc(ac.origem)+')</span>':'')+'</td></tr></table>'+
+    '<div class="sec">Conteúdo transmitido</div><div class="box" style="min-height:30mm">'+esc(f.conteudo||'')+'</div>'+
+    '<div class="sec">Formandos</div><table class="f"><tr><th style="width:6%">#</th><th style="width:44%">Nome</th><th style="width:12%">N.º</th><th>Assinatura</th></tr>'+
+      (f.formandos||[]).map(function(x,k){ return '<tr><td>'+(k+1)+'</td><td>'+esc(x.nome)+'</td><td>'+esc(x.numero||'')+'</td><td style="height:16mm">'+assImg(x.ass)+'</td></tr>' }).join('')+'</table>'+
+    '<table class="f"><tr><td class="l">Assinatura do formador</td><td style="height:18mm">'+assImg(f.assFormador)+'</td></tr></table>'+Seg.rodape('Ficha de formação')+'</div>';
+  Seg.pdf([pg], 'Ficha de formação').then(function(r){ return Seg.guardar(Seg.nomeFicheiro('Ficha de formacao '+(ac.refNum||'')+' '+fdate(f.data).replace(/\//g,'-')), r.bytes) }).catch(function(e){ A.toast('PDF: '+(e.message||e)) });
+}
+function formLista(ac){ var L=formacoesDe(ac); return L.length? L.map(function(x){ return '<button type="button" class="btn sm ghost" data-fo="'+esc(x.id)+'" data-ac="'+esc(ac.id)+'" title="Abrir a ficha">'+esc(x.tipo)+' · '+fdate(x.data)+' · '+x.n+' formando'+(x.n>1?'s':'')+(x.assinadas<x.n?' · faltam '+(x.n-x.assinadas)+' assinaturas':' ✓')+'</button>' }).join(' ') : '' }
+function bindFormLista(root, aviso){ var ok=function(){ return !aviso || confirm(aviso) };
+  root.querySelectorAll('[data-fo]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); if(!ok()) return; var a=b.dataset.ac, f=b.dataset.fo; A.closeModal(); setTimeout(function(){ formForm(a, f) },50) } });
+  root.querySelectorAll('[data-fnova]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); if(!ok()) return; var a=b.dataset.fnova; A.closeModal(); setTimeout(function(){ formForm(a) },50) } }) }
 /* ---------- indicadores do PDCA (sobre as ações filtradas, sem o filtro de estado) ---------- */
 function pct(a,b){ return b? Math.round(a*100/b)+'%' : '–' }
 function kpiBox(l){ return '<div class="kpis">'+l.map(function(k){ return '<div class="kpi'+(k[2]?' '+k[2]:'')+'"><b>'+k[0]+'</b><span>'+k[1]+'</span></div>' }).join('')+'</div>' }
@@ -538,7 +611,7 @@ function invForm(a){
   var i=Object.assign({factos:a.descricao||'', realizado:a.mando||eu(), medidas:[]}, a.inv||{}), so=!supervisor();
   var linhaM=function(x,k){ return '<div class="sg-m" data-m="'+k+'"><textarea rows="2" data-mk="descricao" placeholder="Medida">'+esc(x.descricao||'')+'</textarea><input data-mk="responsavel" list="segUsers" placeholder="Responsável" value="'+esc(x.responsavel||'')+'">'+
     '<label class="sg-md"><small>Definida em</small><input type="date" data-mk="inicio" value="'+esc(x.inicio||String(a.invEm||'').slice(0,10)||A.today())+'"></label>'+
-    '<label class="sg-md"><small>Conclusão prevista</small><input type="date" data-mk="prazo" value="'+esc(x.prazo||'')+'"></label><input data-mk="verificacao" placeholder="Verificação" value="'+esc(x.verificacao||'')+'"><button type="button" class="btn sm ghost" data-mdel="'+k+'" title="Tirar">×</button></div>' };
+    '<label class="sg-md"><small>Conclusão prevista</small><input type="date" data-mk="prazo" value="'+esc(x.prazo||'')+'"></label><input data-mk="verificacao" placeholder="Verificação" value="'+esc(x.verificacao||'')+'"><button type="button" class="btn sm ghost" data-mdel="'+k+'" title="Tirar">×</button>'+(A.get('seg_acoes', A.idKey('at_'+a.id+'_'+k))? '<div class="sg-m-fo small">'+formLista(A.get('seg_acoes', A.idKey('at_'+a.id+'_'+k)))+' <button type="button" class="btn sm ghost" data-fnova="'+esc(A.idKey('at_'+a.id+'_'+k))+'">+ Evidência de formação</button></div>' : '')+'</div>' };
   var o3=function(id,l,opts,v){ return '<label class="fld">'+esc(l)+'<select id="'+id+'"><option value="">—</option>'+opts.map(function(x){ return '<option'+(x===v?' selected':'')+'>'+esc(x)+'</option>' }).join('')+'</select></label>' };
   var tf=function(id,l,v,rows){ return '<label class="fld'+(rows?' full':'')+'">'+esc(l)+(rows?'<textarea id="'+id+'" rows="'+rows+'">'+esc(v||'')+'</textarea>':'<input id="'+id+'" value="'+esc(v||'')+'">')+'</label>' };
   A.showModal('<h2>Investigação · <span class="mono">'+esc(a.numero)+'</span></h2><p class="muted" style="margin:-6px 0 0">'+esc(a.nome)+' · '+fdate(a.data)+' '+esc(a.hora||'')+' · prazo '+fdate(prazoInv(a))+'. Os dados do acidente já vêm preenchidos; as medidas sugeridas revêem-se antes de guardar.</p>'+
@@ -556,7 +629,7 @@ function invForm(a){
   function(box){
     dlPessoas(box);
     var ms=function(){ return Array.prototype.map.call(box.querySelectorAll('.sg-m'),function(d){ var o={}; d.querySelectorAll('[data-mk]').forEach(function(el){ o[el.dataset.mk]=el.value.trim() }); return o }).filter(function(m){ return m.descricao }) };
-    var desenhar=function(l){ $('ivM').innerHTML=l.map(linhaM).join(''); box.querySelectorAll('[data-mdel]').forEach(function(b){ b.onclick=function(){ var l2=ms(); l2.splice(+b.dataset.mdel,1); desenhar(l2) } }) };
+    var desenhar=function(l){ $('ivM').innerHTML=l.map(linhaM).join(''); bindFormLista($('ivM'), 'A investigação fecha para abrir a ficha de formação. O que não foi guardado perde-se. Continuar?'); box.querySelectorAll('[data-mdel]').forEach(function(b){ b.onclick=function(){ var l2=ms(); l2.splice(+b.dataset.mdel,1); desenhar(l2) } }) };
     desenhar(i.medidas||[]);
     $('ivX').onclick=A.closeModal; $('ivAdd').onclick=function(){ desenhar(ms().concat([{inicio:A.today(), prazo:somaDias(A.today(),30)}])) };
     var redesEsp=bindEsp(box); bindArv(box);
@@ -608,10 +681,10 @@ function acidDetalhe(id){
     ((a.fotosAc||[]).length? '<h3 style="margin:10px 0 4px">Fotografias ('+a.fotosAc.length+')</h3><div class="sg-fg" id="adFg">'+fotosGrelha(a.id, a.fotosAc)+'</div>' : '')+
     (a.inv && !Seg.espVazia(a.inv.espinha)? '<h3 style="margin:10px 0 4px">Espinha de peixe (6M)</h3><div class="sg-esp-svg">'+Seg.espinha(a.inv.espinha,'pt')+'</div>' : '')+
     (a.inv && !Seg.arvVazia(a.inv.arvore)? '<h3 style="margin:10px 0 4px">Árvore de causas</h3><div class="sg-esp-svg">'+Seg.arvore(a.inv.arvore,'pt')+'</div>' : '')+
-    (acs.length? '<h3 style="margin:10px 0 4px">Medidas no PDCA</h3>'+acs.map(function(x){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(x.acao)+' <span class="muted">· '+esc(x.responsavel||'')+'</span></span><span class="mono">'+semCurta(x.dataFim)+'</span>'+pillEstado(atrasada(x)?'Atrasada':x.estado)+'</div>' }).join('') : '')+
+    (acs.length? '<h3 style="margin:10px 0 4px">Medidas no PDCA</h3>'+acs.map(function(x){ return '<div class="small" style="display:flex;gap:8px;align-items:baseline;border-top:1px solid var(--line);padding:5px 0"><span style="flex:1">'+esc(x.acao)+' <span class="muted">· '+esc(x.responsavel||'')+'</span></span><span class="mono">'+semCurta(x.dataFim)+'</span>'+pillEstado(atrasada(x)?'Atrasada':x.estado)+'</div><div class="small" style="padding:0 0 6px">'+formLista(x)+' <button type="button" class="btn sm ghost" data-fnova="'+esc(x.id)+'">+ Evidência de formação</button></div>' }).join('') : '')+
     '<div class="foot">'+(window.Projetos? Projetos.botao('#acidente-'+a.id, 'Acidente '+a.numero) : '')+'<button class="btn" id="adX">Fechar</button>'+(supervisor()?'<button class="btn" id="adEd">Editar</button>':'')+'<button class="btn" id="adN">PDF notificação</button>'+(supervisor()?'<button class="btn" id="adEnv">Enviar notificação ao grupo</button>':'')+
       (a.inv?'<button class="btn" id="adIp">PDF investigação</button>':'')+(supervisor()?'<button class="btn primary" id="adInv">'+(a.invEm?'Abrir investigação':a.inv?'Continuar investigação':'Fazer investigação')+'</button>':'')+'</div>',
-  function(){ $('adX').onclick=A.closeModal; if($('adFg')) $('adFg').querySelectorAll('[data-fv]').forEach(function(i){ i.onclick=function(){ verFoto(a.id, a.fotosAc[+i.dataset.fv]) } }); if($('adEd')) $('adEd').onclick=function(){ acidForm(a) };
+  function(box){ bindFormLista(box||document); $('adX').onclick=A.closeModal; if($('adFg')) $('adFg').querySelectorAll('[data-fv]').forEach(function(i){ i.onclick=function(){ verFoto(a.id, a.fotosAc[+i.dataset.fv]) } }); if($('adEd')) $('adEd').onclick=function(){ acidForm(a) };
     $('adN').onclick=function(){ Seg.gerar({titulo:a.numero+' · notificação', textos:Seg.doc.notificacaoTextos(a), rotulos:{posto:'Posto de trabalho',testemunhas:'Testemunhas',descricao:'Descrição do ocorrido'},
       paginas:function(l,tr){ return [Seg.doc.notificacao(a,l,tr)] }, nome:function(l){ return Seg.nomeFicheiro((a.empresa?a.empresa+' - ':'')+a.nome+' AT '+fdate(a.data).replace(/\//g,'-')+' notificacao '+l.toUpperCase()) }}) };
     if($('adEnv')) $('adEnv').onclick=function(){ notificar(a) };

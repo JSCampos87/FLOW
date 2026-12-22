@@ -1053,7 +1053,9 @@ function verificarForm(E, j, gravar, tudo){
   var tot=j.r.qtd||0, ant=(E.plano.feito||{})[j.k]||{}, atual=ant.q||0, cr=null;
   TURNOS.forEach(function(x){ (E.turnos[x[0]]||[]).forEach(function(c){ if((c.jobs||[]).indexOf(j.k)>=0) cr=c }) });
   A.showModal('<h2>Verificar '+esc(ofDe(j))+'</h2><p class="muted" style="margin:0">'+esc([j.r.cliente,'MM '+j.r.mm].filter(Boolean).join(' · '))+'. Quanto já está feito? Os indicadores contam esta quantidade. Se for a quantidade toda, a OF fica concluída e sai da pilha.</p>'+
-    '<div class="tiles" style="margin-top:10px">'+[0.25,0.5,0.75,1].map(function(f){ var q=Math.round(tot*f); return '<button class="tile" type="button" data-vq="'+q+'" style="min-height:56px"><b style="font-size:18px">'+(f===1?'Tudo':Math.round(f*100)+'%')+'</b><span class="small">'+fmt(q,0)+'</span></button>' }).join('')+'</div>'+
+    /* parte de uma OF dividida: a quantidade do turno é uma estimativa, por isso também há 110%, 125% e 150% (sugestão Mónica Asensi, 22/12/2026) */
+    (j.base? '<p class="small muted" style="margin:6px 0 0">Parte de uma OF dividida ('+fmt(tot,0)+' de '+fmt(j.tot||tot,0)+' uds): se fizeram mais do que o previsto para este turno, escolha acima de 100%.</p>' : '')+
+    '<div class="tiles" style="margin-top:10px">'+(j.base? [0.25,0.5,0.75,1,1.1,1.25,1.5] : [0.25,0.5,0.75,1]).map(function(f){ var q=Math.round(tot*f); return '<button class="tile" type="button" data-vq="'+q+'" style="min-height:56px"><b style="font-size:18px">'+(f===1?'Tudo':Math.round(f*100)+'%')+'</b><span class="small">'+fmt(q,0)+'</span></button>' }).join('')+'</div>'+
     '<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px">Quantidade feita <input id="vqQ" inputmode="numeric" value="'+(tudo? tot : (atual||''))+'" placeholder="0" style="width:120px;font-size:16px"> uds · prevista '+fmt(tot,0)+' (pode ser mais)</label>'+
     (atual?'<p class="small muted" style="margin:4px 0 0">Verificado antes: '+fmt(atual,0)+'.</p>':'')+
     /* tempo real que demorou (sugestão Mónica Asensi, 15/12/2026): a verificação faz-se muitas vezes só no fim do turno,

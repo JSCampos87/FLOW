@@ -584,7 +584,9 @@ var IND=[
 /* tabela dinâmica: rows = campos ligados em "Ver por", pela ordem dos cliques (P.g = o primeiro); sem nenhum ligado = Máquina */var P={ano:null, per:'sem', mes:null, sem:null, f:{}, g:'maq', rows:['maq'], ind:'uptime', vista:'tabela', reg:null};var ORDEM='tiragem';   /* campos sem ordem natural (cliente, cortante…): da maior para a menor tiragem */
 var CARR={a:null, ok:false, err:''};
 function anosDisp(){ var o={}; idx().forEach(function(x){ o[x.ano]=1 }); return Object.keys(o).map(Number).sort() }
-async function carregarAno(ano){ CARR={a:ano, ok:false}; var L=idx().filter(function(x){ return x.ano===ano || x.ano===ano+1 && x.sem===1 }), F=[];
+async function carregarAno(ano){ CARR={a:ano, ok:false}; var semAno=function(){ return idx().filter(function(x){ return x.ano===ano || x.ano===ano+1 && x.sem===1 }) }, L=semAno(), F=[];
+  /* ao abrir o FLOW já neste ecrã, o índice das semanas (kpi_idx) pode ainda não ter chegado: espera por ele (até 10 s) em vez de guardar o ano vazio */
+  for(var t=0; !L.length && t<40; t++){ await new Promise(function(r){ setTimeout(r, 250) }); L=semAno() }
   for(var i=0;i<L.length;i+=6){ var r=await Promise.all(L.slice(i,i+6).map(function(x){ return factosSemana(x.id) })); r.forEach(function(f){ F=F.concat(f) }) }
   CARR={a:ano, ok:true, F:F.filter(function(f){ return f.ano===ano || f.anoSem===ano })}; A.render() }
 function vfmt(k, v){ if(v==null || !isFinite(v)) return '–'; if(k==='desvio') return (v>0?'+':'')+fmt(v*100,1)+'%'; return fmt(v, 0) }

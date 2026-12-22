@@ -12,6 +12,8 @@
    Versão 6: Documentação externa — ler o PDF de um documento de fornecedor (também digitalizações): tipo, empresa, validade e emissão.
    Versão 7: Segurança — importar relatórios de acidentes antigos (PDF, fotografia ou texto de Word) para o formato do FLOW, com espinha de peixe
    e medidas; as sugestões de medidas passam a trazer também a espinha de peixe e as avaliações (danos, potencial, repetição).
+   Versão 8: newsletter semanal — destinatários em BCC (os de fora dos DOMINIOS ficam de fora, sem falhar o envio), até 15 imagens no corpo
+   e vídeo MP4 em anexo (máx. 20 MB no total).
    Atualização: colar esta versão (mantendo o seu TOKEN), Guardar › Implementar › Gerir implementações ›
    editar (lápis) › Versão: Nova versão › Implementar. O URL /exec mantém-se.
    Proteções: só envia para os domínios da lista DOMINIOS, exige o TOKEN e tem um limite diário. */
@@ -42,7 +44,8 @@ function doPost(e) {
     if (d.acao === 'docext') return out(lerDocumento(d));
     /* versão 7: importar um relatório de acidente antigo */
     if (d.acao === 'acidimp') return out(lerAcidente(d));
-    const to = lista(d.to), cc = lista(d.cc);
+    const to = lista(d.to), cc = lista(d.cc), bccTodos = lista(d.bcc);
+    const bcc = bccTodos.filter(a => DOMINIOS.some(x => a.toLowerCase().endsWith('@' + x))), bccFora = bccTodos.filter(a => bcc.indexOf(a) < 0);
     if (!to.length) return out({ ok: false, err: 'sem destinatários' });
     const fora = to.concat(cc).filter(a => !DOMINIOS.some(x => a.toLowerCase().endsWith('@' + x)));
     if (fora.length) return out({ ok: false, err: 'domínio não autorizado: ' + fora.join(', ') });
@@ -50,9 +53,10 @@ function doPost(e) {
     const dia = Utilities.formatDate(new Date(), 'Europe/Lisbon', 'yyyy-MM-dd');
     const n = p.getProperty('dia') === dia ? +p.getProperty('n') : 0;
     if (n >= MAX_DIA) return out({ ok: false, err: 'limite diário de ' + MAX_DIA + ' emails atingido' });
-    if (MailApp.getRemainingDailyQuota() < to.length + cc.length) return out({ ok: false, err: 'quota diária do Google esgotada' });
+    if (MailApp.getRemainingDailyQuota() < to.length + cc.length + bcc.length) return out({ ok: false, err: 'quota diária do Google esgotada' });
     const msg = { to: to.join(','), subject: String(d.subject || '').slice(0, 250), body: String(d.message || ''), name: NOME };
     if (cc.length) msg.cc = cc.join(',');
+    if (bcc.length) msg.bcc = bcc.join(',');
     /* anexos opcionais: [{name, mime, b64}] (ex.: relatório PDF de qualidade). Máx. 20 MB no total. */
     const anexos = (Array.isArray(d.attachments) ? d.attachments : []).filter(a => a && a.b64).slice(0, 5)
       .map(a => Utilities.newBlob(Utilities.base64Decode(a.b64), String(a.mime || 'application/pdf'), String(a.name || 'anexo.pdf').slice(0, 120)));
@@ -62,19 +66,20 @@ function doPost(e) {
     if (d.html) {
       msg.htmlBody = String(d.html).slice(0, 200000);
       const inl = {};
-      (Array.isArray(d.inline) ? d.inline : []).filter(a => a && a.cid && a.b64).slice(0, 3).forEach(a => {
-        inl[String(a.cid).replace(/[^\w-]/g, '')] = Utilities.newBlob(Utilities.base64Decode(a.b64), String(a.mime || 'image/png'), String(a.cid) + '.png');
+      (Array.isArray(d.inline) ? d.inline : []).filter(a => a && a.cid && a.b64).slice(0, 15).forEach(a => {
+        const mime = String(a.mime || 'image/png');
+        inl[String(a.cid).replace(/[^\w-]/g, '')] = Utilities.newBlob(Utilities.base64Decode(a.b64), mime, String(a.cid) + (/jpe?g/.test(mime) ? '.jpg' : '.png'));
       });
       if (Object.keys(inl).length) msg.inlineImages = inl;
     }
     MailApp.sendEmail(msg);
     p.setProperties({ dia: dia, n: String(n + 1) });
-    return out({ ok: true, anexos: anexos.length, html: !!d.html, restante: MailApp.getRemainingDailyQuota() });
+    return out({ ok: true, anexos: anexos.length, html: !!d.html, bcc: bcc.length, bccFora: bccFora, restante: MailApp.getRemainingDailyQuota() });
   } catch (err) {
     return out({ ok: false, err: String(err) });
   }
 }
-function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 7, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'analise', 'ler', 'acoes', 'docext', 'acidimp'], analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
+function doGet() { return out({ ok: true, servico: 'FLOW Email', versao: 8, tokenDefinido: TOKEN !== 'TROCAR_POR_UM_CODIGO_SECRETO', acoes: ['email', 'anexos', 'traduzir', 'html', 'bcc', 'newsletter', 'analise', 'ler', 'acoes', 'docext', 'acidimp'], analise: !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'), restante: MailApp.getRemainingDailyQuota() }); }
 function lista(v) { return (Array.isArray(v) ? v : String(v || '').split(/[,;]\s*/)).map(s => String(s).trim()).filter(Boolean); }
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 /* versão 4/5: correr UMA vez no editor (Executar › autorizar) para dar a permissão de ligação externa (UrlFetchApp) usada pelo Claude */

@@ -4,7 +4,8 @@
    n.º de incidências e taxa de qualidade = 1 − não conformes ÷ tiragem.
    Não conformes: as regras do OEE (window.OEE.ncDe, js/modules/oee.js): só as incidências que contam para os indicadores, na unidade
    da tiragem da máquina (folhas; caixas na colagem). Uma incidência com dois operadores conta inteira para cada um.
-   Pódio "Melhores em qualidade": maior taxa; empate (ex.: 100%) desempata pela tiragem. Só entra quem tem a tiragem mínima (no ecrã). */
+   Pódio "Melhores em qualidade": maior taxa; empate (ex.: 100%) desempata pela tiragem. Só entra quem tem a tiragem mínima (no ecrã).
+   Top 3 a melhorar (pedido do João, 22/12/2026): menor taxa entre quem tem a tiragem mínima e não conformes; empate pelos mais não conformes; sem repetir o pódio. */
 (function(){
 var A=window.App, K=window.KPICore; if(!A || !K) return;
 var S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, C='var(--c-ind)';
@@ -54,7 +55,8 @@ function calcular(F, o, L){
   var maqs=K.MAQ.map(function(m){ var L2=ops.filter(function(x){ var y=x.maq[m.id]; return y && (y.q>0 || y.n) }).map(function(x){ var y=x.maq[m.id];
       return {op:x.op, q:y.q, ht:y.ht, nc:y.nc, n:y.n, sem:y.sem, taxa:taxa(y.q, y.nc)} }).sort(ordem);
     return {id:m.id, setor:m.setor, ops:L2} }).filter(function(m){ return m.ops.length });
-  return {ops:ops.sort(ordem), top:top, maqs:maqs, semTir:Object.keys(semTir).map(function(k){ return semTir[k] }), nInc:(L||[]).length} }
+  var pior=top.filter(function(x){ return x.nc>0 && x.taxa<1 }).sort(function(a,b){ return a.taxa-b.taxa || b.nc-a.nc }).filter(function(x){ return top.slice(0,3).indexOf(x)<0 });
+  return {ops:ops.sort(ordem), top:top, pior:pior, maqs:maqs, semTir:Object.keys(semTir).map(function(k){ return semTir[k] }), nInc:(L||[]).length} }
 
 /* ---------- dados ---------- */
 function factos(){ var c=KP() && KP().carr(); return c && c.ok && c.a===O.ano ? c.F : null }
@@ -66,8 +68,8 @@ function nv(op){ var r=A.opRec && A.opRec(op); return r? r.nome : ((A.curtoFotoO
 function un(maq){ return OE().unSaida(maq)==='UN'? 'cx' : 'fl' }
 function celTaxa(v){ var e=v==null? '' : v>=0.999? 'good' : v>=0.995? 'warn' : 'crit';
   return v==null? '<span class="mono muted">–</span>' : '<span class="oee-st '+e+'">'+pct(v)+'</span>' }
-function cartao(x, i){ if(!x) return '<div class="kop-c vazio">—</div>'; var f=A.fotoOp && A.fotoOp(x.op);
-  return '<div class="kop-c"><span class="kop-ph">'+(f? '<img src="'+f+'" alt="">' : '')+'</span><div><div class="kop-m m'+(i+1)+'">'+(i+1)+'º</div><b title="'+esc(x.op)+'">'+esc(nv(x.op))+'</b>'+
+function cartao(x, i, pior){ if(!x) return '<div class="kop-c vazio">—</div>'; var f=A.fotoOp && A.fotoOp(x.op);
+  return '<div class="kop-c"><span class="kop-ph">'+(f? '<img src="'+f+'" alt="">' : '')+'</span><div>'+(pior? '<div class="kop-m kq-pior">'+(i+1)+'º a melhorar</div>' : '<div class="kop-m m'+(i+1)+'">'+(i+1)+'º</div>')+'<b title="'+esc(x.op)+'">'+esc(nv(x.op))+'</b>'+
     '<div class="small" style="color:var(--info)">'+esc(x.principal? nomeMaq(x.principal)+' · '+K.maqInfo(x.principal).setor : '')+'</div>'+
     '<div class="kop-pc">'+pct(x.taxa)+'</div><div class="small muted">Tiragem '+milhar(x.q)+' · '+milhar(x.nc)+' não conformes · '+x.n+' incidência'+(x.n===1?'':'s')+'</div></div></div>' }
 function tabelaMaq(m){ var c={'Cortadora':'--c-pas','Impressão':'--c-imp','Corte e Vinco':'--c-cv','Colagem':'--c-col','Contracolagem':'--c-iob'}[m.setor]||'--c-ind';
@@ -91,13 +93,15 @@ function html(){
   var extra='<label class="small" style="display:flex;gap:6px;align-items:center" title="Tiragem mínima no período para entrar no pódio: amostras pequenas não ganham">Pódio: tiragem mín.<input id="kqMin" type="number" min="0" step="1000" value="'+O.min+'" style="width:96px"></label>';
   var fil=OE().filtrosHtml(O, F, 'kq', extra), L=OE().incidentes(O), R=calcular(F, O, L);
   var podio=[0,1,2].map(function(i){ return R.top[i] });
-  if(A.lerFotosOp) A.lerFotosOp(R.top.slice(0,3).map(function(x){ return x.op })).then(function(n){ if(n && location.hash==='#kpi-qual') A.render() });
+  if(A.lerFotosOp) A.lerFotosOp(R.top.slice(0,3).concat(R.pior.slice(0,3)).map(function(x){ return x.op })).then(function(n){ if(n && location.hash==='#kpi-qual') A.render() });
   var tNc=R.ops.reduce(function(s,x){ return s+x.nc },0), tQ=R.ops.reduce(function(s,x){ return s+x.q },0), comInc=R.ops.filter(function(x){ return x.n }).length;
   return head+fil+
     A.kpis([{v:R.ops.length, l:'Operadores com tiragem', s:OE().nomePer(O)}, {v:R.nInc, l:'FII / FIQ no período', s:'só as que contam para os indicadores'},
       {v:comInc, l:'Operadores com incidências', cls:comInc? 'warn' : ''}, {v:pct(tQ>0? 1-tNc/tQ : null), l:'Taxa de qualidade global', s:milhar(tNc)+' não conformes em '+milhar(tQ)}])+
     '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Melhores em qualidade</h2><span class="small muted">Maior taxa de qualidade; empate pela maior tiragem · só com tiragem ≥ '+milhar(O.min)+' no período ('+R.top.length+' operador'+(R.top.length===1?'':'es')+')</span></div>'+
       (R.top.length? '<div class="kop-pod">'+podio.map(cartao).join('')+'</div>' : '<div class="empty">Ninguém com a tiragem mínima neste período. Baixe a tiragem mínima.</div>')+'</div>'+
+    '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Top 3 a melhorar</h2><span class="small muted">Menor taxa de qualidade; empate pelos mais não conformes · só com tiragem ≥ '+milhar(O.min)+' e não conformes no período</span></div>'+
+      (R.pior.length? '<div class="kop-pod">'+[0,1,2].map(function(i){ return cartao(R.pior[i], i, true) }).join('')+'</div>' : '<div class="empty">Ninguém com não conformes neste período, além do pódio.</div>')+'</div>'+
     '<div class="panel" style="margin-bottom:14px"><p class="small" style="margin:0"><b>Taxa de qualidade = 1 − não conformes ÷ tiragem.</b> Tiragem: a do SAP no período (folhas; caixas na colagem). '+
       'Não conformes: quantidade rejeitada (ou, sem ela, a afetada) das FII e FIQ que contam para os indicadores, em que o operador está como origem do erro; CXS passam a folhas pelos exemplares do MM. '+
       'Uma incidência com vários operadores conta para cada um. Cor: <span class="oee-st good">≥ 99,9%</span> <span class="oee-st warn">99,5–99,9%</span> <span class="oee-st crit">&lt; 99,5%</span>.</p></div>'+

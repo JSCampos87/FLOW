@@ -695,6 +695,7 @@ tr.kv-sel td{background:var(--warn-soft);font-weight:700}
 .kop-ph{width:72px;height:72px;border-radius:8px;border:1px dashed var(--line);background:var(--surface-2);color:var(--faint);font:600 11px var(--f-body);padding:0;overflow:hidden;cursor:pointer}
 .kop-m{display:inline-block;font:700 12px var(--f-body);padding:1px 8px;border-radius:999px;margin-bottom:2px}
 .kop-m.m1{background:var(--warn-soft);color:var(--warn)} .kop-m.m2{background:var(--mute-soft);color:var(--muted)} .kop-m.m3{background:var(--bad-soft);color:var(--c-seg)}
+.kop-m.kq-pior{background:var(--bad-soft);color:var(--bad)}
 .kop-pc{font:700 24px/1.1 var(--f-display);color:var(--ok);margin-top:2px}
 .kop-dest{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px 16px}
 @media (max-width:900px){ .kop-pod{grid-template-columns:1fr} }

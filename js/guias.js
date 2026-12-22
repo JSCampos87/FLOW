@@ -202,7 +202,7 @@ var G={
   'kpi-qual':{s:'A tiragem de cada operador face às folhas não conformes das FII / FIQ',
     p:[['cal','Período','Escolha o ano, um mês ou uma semana.'],
        ['person','Operadores','Tiragem do SAP e não conformes das incidências em que o operador está como origem do erro. FII detetada pelo próprio operador: os não conformes contam só metade para ele.'],
-       ['check','Taxa','Taxa de qualidade = 1 − não conformes ÷ tiragem. No pódio, o empate desempata pela tiragem.'],
+       ['check','Taxa','Taxa de qualidade = 1 − não conformes ÷ tiragem. No pódio, o empate desempata pela tiragem. “Top 3 a melhorar”: as 3 taxas mais baixas com a tiragem mínima (empate pelos mais não conformes), para saber onde apoiar primeiro.'],
        ['list','Por máquina','Uma tabela por máquina, como no Uptime por operador.']],
     x:[[OK,'≥ 99,9%'],[WARN,'99,5 a 99,9%'],[BAD,'Abaixo de 99,5%']],
     d:'Só entra no pódio quem tem a tiragem mínima (em cima): assim uma amostra pequena não ganha.'},

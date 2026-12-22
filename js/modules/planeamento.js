@@ -316,7 +316,7 @@ function relatorio(a, s){ var X=comparar(a, s), d=X.d, LT=window.KPILote, KF=fac
   if(X.fora.length) con.push(X.fora.length+(X.fora.length===1? ' cliente entrou' : ' clientes entraram')+' sem estar no planeamento (urgências): '+X.fora.slice(0,5).map(function(r){ return esc(r.nome) }).join(', ')+'.');
   if(LT && KF){ var o={ano:a, col:'sem', setor:'Impressão', maq:[], ver:'cli'}, per=[], w={ano:a, sem:s};
     for(var i=0;i<4;i++){ if(w.ano===a) per.unshift(wkId(w.ano, w.sem)); w=anterior(w.ano, w.sem) }
-    o.per=per; var L=LT.calcular(KF, o), F0=LT.histSync && LT.histSync(a-1), L0=null, mp0={};
+    o.per=per; var L=LT.calcular(KF, o); L.rows=L.rows.filter(function(r){ return r.fl>0 && !/^\(sem /.test(r.nome) }); var F0=LT.histSync && LT.histSync(a-1), L0=null, mp0={};
     if(F0){ L0=LT.calcular(F0, Object.assign({}, o, {ano:a-1, per:per.map(function(k){ return (a-1)+k.slice(4) })})); L0.rows.forEach(function(r){ mp0[r.k]=r }) }
     var T=L.tot, T0=L0 && L0.tot, nCli=L.rows.length, nCli0=L0? L0.rows.length : null, sem4='nas últimas '+L.per.length+' semanas (S'+(+per[0].slice(6))+'–S'+(+per[per.length-1].slice(6))+')';
     if(T0 && T0.ent){ var dl=var1(T.lote, T0.lote), de=var1(T.ent, T0.ent), df=var1(T.fl, T0.fl);
@@ -339,7 +339,7 @@ function relatorio(a, s){ var X=comparar(a, s), d=X.d, LT=window.KPILote, KF=fac
     if(esc2.length){ var sel=L.rows.filter(function(r){ var t=semAc(r.nome); return esc2.some(function(n){ return t.indexOf(n)>=0 }) });
       an+=tab('Clientes acompanhados', 'Escolhidos em Planeamento › Destinatários.', sel.length? sel.sort(function(p,q){ return q.fl-p.fl }) : []); }
   }
-  h=h.replace('<!--CONCL-->', '<div style="background:#f1f6f3;border-left:4px solid #1f6b4a;padding:10px 14px;margin:0 0 16px"><h3 style="font:600 16px Arial,sans-serif;margin:0 0 6px">Conclusões</h3><ul style="margin:0;padding-left:18px">'+con.map(function(c){ return '<li style="margin:3px 0">'+c+'</li>' }).join('')+'</ul></div>')+an;
+  h=h.replace('<!--CONCL-->', '<div style="background:#f1f6f3;border-left:4px solid #1f6b4a;padding:10px 14px;margin:0 0 16px"><h3 style="font:600 16px Arial,sans-serif;margin:0 0 6px">Conclusões</h3><ul style="margin:0;padding-left:18px">'+con.map(function(c){ return '<li style="margin:3px 0">'+c+'</li>' }).join('')+'</ul></div>'+an);
   h+='<p style="color:#5a6771;font-size:12px;margin-top:18px">Entrada = uma OF numa máquina na semana (setup). Lote médio = folhas ÷ entradas. Planeado em FLOW › Gestão de produção › Planeamento; executado do SAP/Fiori; programado dos planos de impressão importados na Preparação do plano. '+
     '<a href="https://flow-graphicsleader.web.app/#planeamento">Abrir no FLOW</a></p></div>';
   var txt='Planeado vs executado, semana '+s+' de '+a+'. Planeado '+milhar(X.tot.plFl)+' folhas / '+X.tot.plEnt+' entradas; executado '+milhar(X.tot.exFl)+' folhas / '+X.tot.exEnt+' entradas. '+

@@ -1314,3 +1314,6 @@ tr.si-g td{background:var(--surface-2)}
 .pl-dest label.on{border-color:var(--c-gp);background:color-mix(in srgb,var(--c-gp) 8%,transparent)}
 .pl-cat input{width:100%}
 @media (max-width:820px){ .pl-grid{grid-template-columns:1fr} .pl-pal{position:static;max-height:none} }
+.lm-t td.lm-cmp{background:var(--surface-2)}
+.lm-pior{color:var(--bad);font-weight:600}
+.lm-melhor{color:var(--ok);font-weight:600}

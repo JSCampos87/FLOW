@@ -40,9 +40,9 @@ var NIVEL_R={posto:1, operador:1, supervisor:2, gestor:3, diretor:3, master:9};
 var COLCAP={incidencias:'qualidade', recfor:'qualidade', ensaios:'qualidade', cartolinactrl:'qualidade', cartolinas:'qualidade',
   emb_mm:'embalamento', emb_mmx:'embalamento', emb_cort:'embalamento', emb_cortx:'embalamento', emb_mapas:'embalamento', emb_planos:'embalamento', emb_pdfs:'embalamento', emb_cortreg:'embalamento', emb_fichas:'embalamento', emb_fichasx:'embalamento',
   seg_forn:'seguranca', seg_fdoc:'seguranca', seg_fpdf:'seguranca', seg_alert:'seguranca',
-  kpi_horas:'producao', kpi_corr:'producao', kpi_idx:'producao', kpi_imp:'producao', kpi_sem:'producao', kpi_fac:'producao'};
+  kpi_horas:'producao', kpi_corr:'producao', kpi_idx:'producao', kpi_imp:'producao', kpi_sem:'producao', kpi_fac:'producao', kpi_hist:'producao'};
 /* coleções que o supervisor (ou acima) altera sem precisar da permissão do módulo */
-var SUPCAP={seg_forn:1, seg_fdoc:1, seg_fpdf:1, emb_mmx:1, emb_cortx:1, emb_cortreg:1, emb_fichas:1, emb_fichasx:1, kpi_horas:1, kpi_corr:1, kpi_idx:1, kpi_imp:1, kpi_sem:1, kpi_fac:1};
+var SUPCAP={seg_forn:1, seg_fdoc:1, seg_fpdf:1, emb_mmx:1, emb_cortx:1, emb_cortreg:1, emb_fichas:1, emb_fichasx:1, kpi_horas:1, kpi_corr:1, kpi_idx:1, kpi_imp:1, kpi_sem:1, kpi_fac:1, kpi_hist:1};
 function semPerm(m){ return uerr(m+' Peça a permissão ao responsável do FLOW.') }
 function guarda(c, id, apagar){
   if(!S.nivel || S.nivel==='master' || c==='auditoria') return;
@@ -81,7 +81,7 @@ function uname(id){ return S.names[id] || (id? 'Utilizador' : '–') }
 
 /* ---------- escrita ---------- */
 /* registo de alterações (auditoria): quem mudou o quê e quando. Coleção 'auditoria', um documento por escrita. */
-var NO_AUDIT={log_eqrec:1,log_eqfotos:1,seg_fpdf:1,seg_afotos:1,seg_form:1,auditoria:1,emb_planos:1,kpi_sem:1,kpi_fac:1,emb_fichasx:1};
+var NO_AUDIT={log_eqrec:1,log_eqfotos:1,seg_fpdf:1,seg_afotos:1,seg_form:1,auditoria:1,emb_planos:1,kpi_sem:1,kpi_fac:1,kpi_hist:1,emb_fichasx:1};
 function resumo(obj){ var o={}; Object.keys(obj||{}).forEach(function(k){ var v=obj[k]; if(k==='criadoEm'||k==='alteradoEm'||k==='criadoPor') return; if(v==null||v==='') return; if(typeof v==='object') return; o[k]=String(v).slice(0,80) }); return o }
 function difs(a,b){ var o={}; a=a||{}; b=b||{}; Object.keys(Object.assign({},a,b)).forEach(function(k){ if(k==='alteradoEm'||k==='id') return; var x=a[k], y=b[k]; if(typeof x==='object'||typeof y==='object'){ if(JSON.stringify(x)!==JSON.stringify(y)) o[k]='(alterado)'; return } if(String(x==null?'':x)!==String(y==null?'':y)) o[k]=String(x==null?'':x).slice(0,60)+' → '+String(y==null?'':y).slice(0,60) }); return o }
 function audit(c, id, acao, det){

@@ -101,10 +101,27 @@ async function importar(fich, ensaio) {
   } finally { b.fechar(); }
 }
 
+// 3) Planeamento (22/12/2026): depois de importar a semana, o FLOW compara planeado vs programado vs executado e envia o relatório
+//    semanal (lote médio e entradas por cliente) aos destinatários do ecrã Planeamento. Uma vez por semana (o FLOW marca a semana enviada).
+async function relatorio(de) {
+  const b = await abrir();
+  try {
+    await b.ir(FLOW.replace('#kpi-sap', '#planeamento'));
+    await b.esperar(`!!document.getElementById('lgE') || !!(window.App && App.S && App.S.booted && App.S.uid)`, 90000);
+    if (await b.ev(`!!document.getElementById('lgE')`)) {
+      await b.ev(`(function(){ document.getElementById('lgE').value=${JSON.stringify(process.env.FLOW_EMAIL || '')}; document.getElementById('lgP').value=${JSON.stringify(process.env.FLOW_PASS || '')}; document.getElementById('lgF').requestSubmit(); return 1 })()`);
+    }
+    if (!await b.esperar(`!!(window.Planeamento && App.S.booted && App.S.uid)`, 120000)) throw new Error('FLOW: sem o módulo Planeamento.');
+    const r = await b.ev(`Planeamento.autoRelatorio({de:${JSON.stringify(de)}}).then(function(x){ return JSON.stringify(x) })`);
+    log('Planeamento: relatório', r);
+  } finally { b.fechar(); }
+}
+
 try {
   if (!EDGE) throw new Error('Microsoft Edge não encontrado.');
   if (!A.saida) throw new Error('Falta --saida.');
   if (!A['so-importar']) { if (!A.de || !A.ate) throw new Error('Falta --de / --ate.'); await exportar(A.de, A.ate, A.saida); }
   if (!A['so-exportar']) await importar(A.saida, !!A.ensaio);
+  if (!A['so-exportar'] && !A.ensaio && A.de) { try { await relatorio(A.de); } catch (e) { log('Planeamento: relatório não enviado:', e.message); } }
   log('OK');
 } catch (e) { log('ERRO', e.message); process.exit(1); }

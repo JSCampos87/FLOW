@@ -459,5 +459,16 @@ A.register('prepress',{
       marcar(of, c.checked).catch(function(e){ c.checked=!c.checked; erro(e) }) } });
   }
 });
-window.Prepress={extrair:extrair, analisa:analisa, nSap:nSap, formato:formato, conferir:conferir};
+/* programação para o Planeamento (planeamento.js, pedido do João, 22/12/2026): OF dos planos de impressão com início entre ini e fim (aaaa-mm-dd).
+   Cada OF conta no plano mais recente que lhe dá data e hora. Folhas = operação de impressão em FL do SAP (OF agrupada: as folhas da OF mãe, uma só vez). */
+function programado(ini, fim){ var vistos={}, mae={}, out=[];
+  planos().forEach(function(p){ var m=maqPlano(p);
+    (p.ofs||[]).forEach(function(of){ var h=(p.hora||{})[of]; if(vistos[of] || !h || !h.ini || !h.ini.d) return; vistos[of]=1;
+      if(h.ini.d<ini || h.ini.d>fim) return;
+      var s=sap(of)||{}, imp=(s.ops||[]).filter(function(o){ return o.posto!=='CTP' && /impress/i.test(o.d||'') })[0], fl=imp && imp.um==='FL'? nSap(imp.qtd)||0 : 0, r=null;
+      try{ r=redeDe(s) }catch(e){}
+      if(r && r.mae){ if(mae[r.mae]) fl=0; else { mae[r.mae]=1; if(r.folhas) fl=r.folhas } }
+      out.push({of:of, maq:(p.maq||{})[of]||m, d:h.ini.d, h:h.ini.h, fl:fl, mm:s.material||'', desc:s.descricao||'', cli:cliNome(specMM(s.material))||'', lido:!!s.ops}) }) });
+  return out }
+window.Prepress={extrair:extrair, analisa:analisa, nSap:nSap, formato:formato, conferir:conferir, programado:programado};
 })();

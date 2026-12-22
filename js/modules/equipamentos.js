@@ -22,7 +22,7 @@ var ITENS=[
   ['cinto','Cinto de segurança','existe, enrola e trava'],
   ['luzes','Luzes','faróis, luzes de trabalho e de marcha-atrás'],
   ['pirilampo','Pirilampos','luz rotativa / luz azul de aviso'],
-  ['fechos','Fechos de abertura','capô, tampa da bateria e portas fecham e trancam'],
+  ['fechos','Cupilhas de segurança dos garfos','cupilhas que travam os garfos presentes, inteiras e bem colocadas'],
   ['travoes','Teste dos travões','serviço e estacionamento'],
   ['manetes','Teste das manetes','elevação, inclinação, deslocamento lateral'],
   ['buzina','Teste da buzina','']];

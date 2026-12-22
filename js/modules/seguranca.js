@@ -593,8 +593,8 @@ var CLS=[
 var ANTIG=['Até 1 ano','Mais de 1 até 2 anos','Mais de 2 até 5 anos','Mais de 5 até 10 anos','Mais de 10 até 15 anos','Mais de 15 anos'];
 /* anos de casa à data do acidente (pela data de admissão) */
 function anosCasa(a){ var c=(a.inv&&a.inv.cls)||{}, d=c.admissao; if(!d || !a.data) return null; return (new Date(a.data+'T12:00:00')-new Date(d+'T12:00:00'))/(365.25*864e5) }
-function antigDe(a){ var n=anosCasa(a); if(n==null||n<0) return ''; return n<=1? ANTIG[0] : n<=2? ANTIG[1] : n<=5? ANTIG[2] : n<=10? ANTIG[3] : n<=15? ANTIG[4] : ANTIG[5] }
-function horaDe(a){ var m=/(\d{1,2})\s*[h:]/.exec(a.hora||''); if(!m) return ''; var x=+m[1]; return x>=6&&x<14? '06:00 - 14:00' : x>=14&&x<22? '14:00 - 22:00' : '22:00 - 06:00' }
+function antigDe(a){ var n=anosCasa(a); if(n==null||n<0) return ((a.inv&&a.inv.cls)||{}).antig||''; return n<=1? ANTIG[0] : n<=2? ANTIG[1] : n<=5? ANTIG[2] : n<=10? ANTIG[3] : n<=15? ANTIG[4] : ANTIG[5] }
+function horaDe(a){ var m=/(\d{1,2})\s*[h:]/.exec(a.hora||''); if(!m) return ((a.inv&&a.inv.cls)||{}).hora||''; var x=+m[1]; return x>=6&&x<14? '06:00 - 14:00' : x>=14&&x<22? '14:00 - 22:00' : '22:00 - 06:00' }
 function perdidoDe(a){ if(a.baixa!=='Com baixa') return 'Sem baixa (inferior a 1 dia)'; var d=+a.diasBaixa||0; return d<=3? '1 a 3 dias' : d<=30? '4 a 30 dias' : 'Superior a 30 dias de baixa' }
 function clsHtml(c, a){ c=c||{}; var op=A.operadores().filter(function(o){ return temNome(a.nome, o.nome) })[0]||{};
   var v=Object.assign({local:/itinere/i.test(a.posto||'')? CLS[5][2][3] : CLS[5][2][0]}, c);
@@ -714,7 +714,7 @@ function classif(L){
       A.table(ls,[{l:'Designação',v:function(r){ return esc(r.k) }},{l:'N.º',n:1,v:function(r){ return r.n||'–' }},{l:'%',n:1,v:function(r){ return r.n? pct(r.n,n-sem) : '–' }}])+'</div>' };
   var anosC=X.map(anosCasa).filter(function(x){ return x!=null }), cfx=X.filter(function(a){ return cl(a).horario==='Horário de turno fixo' }).length, crt=X.filter(function(a){ return cl(a).horario==='Horário de turno rotativo' }).length;
   var semCls=X.filter(function(a){ return !Object.keys(cl(a)).length }).length;
-  return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Classificação dos acidentes (modelo do grupo)</h2>'+sel('clsAno', anos.length? anos : [ano], 'Ano')+'</div>'+
+  return '<div class="panel" style="margin-bottom:14px"><div class="ph"><h2>Classificação dos acidentes (modelo do grupo)</h2>'+sel('clsAno', anos.length? anos : [ano], 'Ano')+(supervisor()?'<button class="btn sm" id="clsImp" title="Folha «Registo AT» do Excel de classificação do grupo">Importar do Excel do grupo</button>':'')+'</div>'+
     (semCls? '<p class="small muted" style="margin:0 0 6px">'+semCls+' de '+n+' acidentes ainda sem classificação: preencha «Classificação do acidente» na investigação.</p>' : '')+
     kpiBox([[n,'Acidentes em '+ano+(L.some(function(a){ return a.invNA && String(a.data).slice(0,4)===ano })?' (sem os não aplicáveis)':'')],
       [anosC.filter(function(x){ return x>3 }).length+' de '+anosC.length,'Com mais de 3 anos de casa'],[anosC.filter(function(x){ return x>20 }).length+' de '+anosC.length,'Com mais de 20 anos de casa'],
@@ -760,6 +760,58 @@ function graficos(){
     hb('Atos inseguros', function(a){ return cl(a).atos })+
     hb('Condições perigosas', function(a){ return cl(a).condicoes })+
     '</div>';
+}
+/* ---------- importar a classificação do Excel do grupo (folha «Registo AT», pedido do João, 22/12/2026) ----------
+   A folha tem uma coluna por acidente (AT 01, AT 02…) e um 1 na linha da opção; não traz nome nem data.
+   Cada AT liga-se a um acidente do FLOW pelo mês e dia da semana (por ordem); quem importa confirma ou corrige antes de gravar. */
+var CLS_VAR=[['horario','horario'],['hora','hora'],['sexo','sexo'],['antig','antiguidade'],['habilitacao','habilit'],['vinculo','vincul'],['local','tipodelocal'],
+  ['area','depart'],['experiencia','experi'],['agente','agente'],['tipo','tipodeacidente'],['lesaoT','tipodelesao'],['parte','partedocorpo'],['condicoes','condic'],['atos','atosinseg'],['idade','idade']];
+function clsKey(t){ return String(t==null?'':t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/cc/g,'c').replace(/ct/g,'t').replace(/[^a-z0-9]/g,'') }
+function clsOpcoes(k){ if(k==='antig') return ANTIG; if(k==='hora') return ['06:00 - 14:00','14:00 - 22:00','22:00 - 06:00']; var x=CLS.filter(function(c){ return c[0]===k })[0]; return x? x[2] : [] }
+function clsOpcao(k, t){ var o=clsOpcoes(k), q=clsKey(t); if(!q) return ''; return o.filter(function(v){ return clsKey(v)===q })[0] || o.filter(function(v){ var w=clsKey(v); return w.indexOf(q)===0 || q.indexOf(w)===0 })[0] || '' }
+function clsLerFolha(rows){
+  var h=-1, c0=-1; rows.some(function(r, i){ var j=r.findIndex(function(x){ return /^AT\s*0?1$/i.test(String(x).trim()) }); if(j>=0){ h=i; c0=j; return true } });
+  if(h<0) return null;
+  var ats=[]; for(var j=c0; j<rows[h].length && /^AT\s*\d+/i.test(String(rows[h][j]).trim()); j++) ats.push({n:String(rows[h][j]).trim(), col:j, cls:{}, mes:'', dia:''});
+  var vc=c0-5, cur=null, MES=['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'], DIA=['domingo','segunda','terca','quarta','quinta','sexta','sabado'];
+  rows.slice(h+1).forEach(function(r){ var t=String(r[vc]==null?'':r[vc]).trim(); if(!t || /^total/i.test(t)) return;
+    if(String(r[vc-1]).trim() || String(r[vc+1]).trim()==='%'){ var q=clsKey(t); cur=/^mes$/.test(q)? 'mes' : /^diadoacidente/.test(q)? 'dia' : ((CLS_VAR.filter(function(v){ return q.indexOf(v[1])>=0 })[0]||[])[0]||null); return }
+    if(!cur) return;
+    ats.forEach(function(a){ if(String(r[a.col]).trim()!=='1') return; var q=clsKey(t);
+      if(cur==='mes') a.mes=MES.indexOf(q)+1; else if(cur==='dia') a.dia=DIA.findIndex(function(d){ return q.indexOf(d)===0 });
+      else { var o=clsOpcao(cur, t); if(o) a.cls[cur]=o } }) });
+  return ats.filter(function(a){ return Object.keys(a.cls).length });
+}
+function clsImportar(){
+  var anos=Array.from(new Set(acidentes().map(function(a){ return String(a.data||'').slice(0,4) }).filter(Boolean))).sort().reverse();
+  var ATS=[], par=[];
+  A.showModal('<h2>Importar a classificação do Excel do grupo</h2><p class="muted" style="margin:-6px 0 0">Escolha o Excel «Registo_Classif Acidentes Trabalho» do ano. Cada AT é ligado a um acidente do FLOW pelo mês e pelo dia da semana; confirme ou corrija a ligação antes de gravar.</p>'+
+    '<div class="fg" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:10px 0"><label class="fld">Ano<select id="ciAno">'+(anos.length? anos : [A.today().slice(0,4)]).map(function(y){ return '<option>'+y+'</option>' }).join('')+'</select></label>'+
+    '<label class="btn">Escolher Excel<input type="file" id="ciF" hidden accept=".xls,.xlsx,.xlsm"></label><label class="small"><input type="checkbox" id="ciSub"> Substituir o que já está preenchido na investigação</label></div>'+
+    '<div id="ciSt" class="small muted"></div><div id="ciL"></div><div class="foot"><button class="btn" id="ciX">Fechar</button><button class="btn primary" id="ciOk" disabled>Gravar classificação</button></div>', function(){
+    var DIA=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+    var Lano=function(){ var y=$('ciAno').value; return acidentes().filter(function(a){ return String(a.data||'').slice(0,4)===y }).sort(function(a,b){ return String(a.data).localeCompare(String(b.data)) }) };
+    var ligar=function(){ var L=Lano(), usados={}; par=ATS.map(function(t){ var dw=function(a){ return new Date(a.data+'T12:00:00').getDay() }, mm=function(a){ return +String(a.data).slice(5,7) };
+        var a=L.filter(function(a){ return !usados[a.id] && mm(a)===t.mes && dw(a)===t.dia })[0] || L.filter(function(a){ return !usados[a.id] && mm(a)===t.mes })[0];
+        if(a) usados[a.id]=1; return a? a.id : '' }); desenhar() };
+    var desenhar=function(){ var L=Lano();
+      $('ciL').innerHTML=ATS.length? '<div class="tw"><table class="t"><thead><tr><th>AT</th><th>No Excel</th><th>Acidente do FLOW</th><th>Classificação</th></tr></thead><tbody>'+ATS.map(function(t, i){
+        return '<tr><td class="mono">'+esc(t.n)+'</td><td class="small">'+(t.mes? ['','jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][t.mes] : '–')+' · '+(t.dia>=0? DIA[t.dia] : '–')+(t.cls.hora? '<br>'+esc(t.cls.hora) : '')+'</td>'+
+          '<td><select data-ci="'+i+'"><option value="">— não importar —</option>'+L.map(function(a){ return '<option value="'+esc(a.id)+'"'+(a.id===par[i]?' selected':'')+'>'+esc(fdate(a.data)+' '+DIA[new Date(a.data+'T12:00:00').getDay()]+' · '+(a.nome||'')+' · '+(a.posto||''))+'</option>' }).join('')+'</select></td>'+
+          '<td class="small muted">'+esc([t.cls.sexo, t.cls.idade, t.cls.area, t.cls.tipo, t.cls.parte].filter(Boolean).join(' · '))+'</td></tr>' }).join('')+'</tbody></table></div>' : '';
+      $('ciL').querySelectorAll('[data-ci]').forEach(function(el){ el.onchange=function(){ par[+el.dataset.ci]=el.value } });
+      var n=par.filter(Boolean).length; $('ciOk').disabled=!n; $('ciSt').textContent=ATS.length? ATS.length+' acidentes no Excel; '+n+' ligados a acidentes do FLOW de '+$('ciAno').value+' ('+L.length+' registados).' : '' };
+    $('ciAno').onchange=ligar; $('ciX').onclick=A.closeModal;
+    $('ciF').onchange=async function(e){ var f=e.target.files[0]; if(!f) return; $('ciSt').textContent='A ler…';
+      try{ await A.loadX(); var wb=XLSX.read(await f.arrayBuffer(),{type:'array'}), nm=wb.SheetNames.filter(function(n){ return /registo\s*at/i.test(n) })[0]||wb.SheetNames[0];
+        ATS=clsLerFolha(XLSX.utils.sheet_to_json(wb.Sheets[nm],{header:1,defval:'',raw:false}))||[];
+        if(!ATS.length){ $('ciSt').textContent='Não encontrei a folha «Registo AT» com as colunas AT 01, AT 02…'; return } ligar() }catch(err){ $('ciSt').textContent='Não foi possível ler o ficheiro.' } };
+    $('ciOk').onclick=async function(){ var b=this, sub=$('ciSub').checked, vistos={}, n=0; b.disabled=true; b.textContent='A gravar…';
+      for(var i=0; i<ATS.length; i++){ var id=par[i]; if(!id || vistos[id]) continue; vistos[id]=1; var a=A.get('seg_acidentes', id); if(!a) continue;
+        var inv=Object.assign({}, a.inv||{}), c=inv.cls||{}, cls=Object.assign({}, c, ATS[i].cls); if(!sub) Object.keys(c).forEach(function(k){ if(c[k]) cls[k]=c[k] });
+        inv.cls=Object.assign(cls, {importadoAT:ATS[i].n}); await A.put('seg_acidentes', id, Object.assign({}, A.clean(a), {inv:inv})); n++ }
+      A.closeModal(); A.toast(n+' acidentes com a classificação do Excel.') };
+  });
 }
 function indicadores(){
   var L=acidentes(), anos=Array.from(new Set(L.map(function(a){ return String(a.data||'').slice(0,4) }).filter(Boolean))).sort().reverse(), h=cfg().horas;
@@ -871,7 +923,7 @@ function importarAcid(){
           usados[ano]++; await A.add('seg_acidentes', Object.assign({numero:'AT-'+ano+'-'+('00'+usados[ano]).slice(-3)}, p.rec)); p.sel=false; n++ }
         A.closeModal(); A.toast(n+' acidente(s) importado(s). Abra cada um em «Investigação» para rever e guardar (as medidas passam ao PDCA).') }
       catch(e){ A.toast(err(e)); b.disabled=false } } }) }
-function acidBind(r){ bindF(r); if(window.Charts) Charts.bind(r); A.bindRows(r, acidDetalhe); if($('atNew')) $('atNew').onclick=function(){ acidForm(null) }; if($('atImp')) $('atImp').onclick=importarAcid; if($('segCfg')) $('segCfg').onclick=cfgForm }
+function acidBind(r){ bindF(r); if(window.Charts) Charts.bind(r); A.bindRows(r, acidDetalhe); if($('atNew')) $('atNew').onclick=function(){ acidForm(null) }; if($('atImp')) $('atImp').onclick=importarAcid; if($('segCfg')) $('segCfg').onclick=cfgForm; if($('clsImp')) $('clsImp').onclick=clsImportar }
 A.register('acidentes',{html:acidHtml, bind:acidBind});
 A.registerPrefix('acidente-',{html:acidHtml, bind:function(r){ acidBind(r); var id=A.routeArg(); if(S._aAberto!==id && A.get('seg_acidentes',id)){ S._aAberto=id; setTimeout(function(){ acidDetalhe(id) },50) } }});
 

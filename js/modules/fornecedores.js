@@ -41,13 +41,13 @@ Q2.incDash=function(_rows, tipo, ano){
   var cur=all.filter(function(i){return d(i).slice(0,4)===ano}), y1=ytd(all,d,ano), y0=ytd(all,d,String(+ano-1));
   var fora=todas.filter(function(i){ return d(i).slice(0,4)===ano && !Q.contaInd(i) }).length;
   var soma=function(L,f){ return L.reduce(function(s,i){ return s+(f(i)||0) },0) };
-  var custo=soma(cur,function(i){return i.custo}), horas=soma(cur,function(i){return i.tempoReproc});
+  var cu=function(i){return i.custo}, dCusto=ano===ANO? delta(Math.round(soma(y1,cu)),Math.round(soma(y0,cu))) : "", custo=soma(cur,cu), horas=soma(cur,function(i){return i.tempoReproc});
   var head=tipo==="FII"? (function(){ var resp=cur.filter(function(i){return i.autoDetecao}), auto=resp.filter(function(i){return /^s/.test(i.autoDetecao)}).length;
-      return A.kpis([{v:fmt(cur.length,0),l:"FII em "+ano,s:(ano===ANO?delta(y1.length,y0.length)+" · ":"")+(fora? fora+" não contam (tolerância)" : "todas contam")},{v:fmt(custo,0)+" €",l:"Custo de rejeição "+ano},
+      return A.kpis([{v:fmt(cur.length,0),l:"FII em "+ano,s:(ano===ANO?delta(y1.length,y0.length)+" · ":"")+(fora? fora+" não contam (tolerância)" : "todas contam")},{v:fmt(custo,0)+" €",l:"Custo de rejeição "+ano,s:dCusto},
         {v:fmt(soma(cur,folhasAf),0),l:"Folhas afetadas",s:ano===ANO?delta(soma(y1,folhasAf),soma(y0,folhasAf)):""},{v:fmt(soma(cur,folhasRej),0),l:"Folhas rejeitadas",s:ano===ANO?delta(soma(y1,folhasRej),soma(y0,folhasRej)):""},
         {v:fmt(horas,0)+" h",l:"Horas de reprocessamento"},{v:resp.length?fmt(auto/resp.length*100,0)+"%":"–",l:"Detetadas pelo próprio operador",s:resp.length+" com resposta"}]) })()
     : (function(){ var ab=cur.filter(function(i){return i.estado==="Aberta"||(["Em análise","Ação definida","Em implementação"].indexOf(i.estado)>=0)}).length, tr=cur.map(function(i){return i.tempoResposta}).filter(function(x){return x!=null&&x>=0}), rec=fora;
-      return A.kpis([{v:cur.length,l:"FIQ em "+ano,s:(ano===ANO?delta(y1.length,y0.length)+" · ":"")+(fora? fora+" rejeitadas não contam" : "nenhuma rejeitada")},{v:ab,l:"Em aberto",cls:ab?"warn":""},{v:fmt(custo,0)+" €",l:"Custo efetivo total"},
+      return A.kpis([{v:cur.length,l:"FIQ em "+ano,s:(ano===ANO?delta(y1.length,y0.length)+" · ":"")+(fora? fora+" rejeitadas não contam" : "nenhuma rejeitada")},{v:ab,l:"Em aberto",cls:ab?"warn":""},{v:fmt(custo,0)+" €",l:"Custo efetivo total",s:dCusto},
         {v:fmt(soma(cur,folhasRej),0),l:"Folhas rejeitadas",s:ano===ANO?delta(soma(y1,folhasRej),soma(y0,folhasRej)):""},
         {v:tr.length?fmt(A.mean(tr),1)+" d":"–",l:"Tempo médio de resposta"},{v:(cur.length+rec)?fmt(rec/(cur.length+rec)*100,0)+"%":"–",l:"Reclamações rejeitadas",s:rec+" de "+(cur.length+rec)+" recebidas"},{v:cur.filter(function(i){return i.impactoAlimentar==="Sim"}).length,l:"Com impacto alimentar"}]) })();
   var sel="<div class=\"filters\"><label class=\"small muted\" style=\"display:flex;gap:6px;align-items:center\">Medida <select data-f=\"qm\">"+selOpts(MEDIDAS[tipo],med)+"</select></label>"+
@@ -55,7 +55,7 @@ Q2.incDash=function(_rows, tipo, ano){
   var g="<div class=\"grid2\">"+
     panel(nomeMed+" por mês","Comparação entre anos",Charts.bars({cats:MES,series:yoy(all,d,anos,val),unit:un,dec:0}))+
     (tipo==="FIQ" && med==="n"? panel("Folhas rejeitadas por mês","Comparação entre anos",Charts.bars({cats:MES,series:yoy(all,d,anos,folhasRej),unit:"folhas",dec:0})) : "")+
-    panel("Custo por mês · "+ano,tipo==="FII"?"Custo da rejeição (€)":"Custo efetivo total (€)",Charts.bars({cats:MES,series:yoy(all,d,[ano],function(i){return i.custo}).map(function(s){s.color="var(--s7)";return s}),unit:"€",dec:0}))+
+    panel("Custo por mês",(tipo==="FII"?"Custo da rejeição (€)":"Custo efetivo total (€)")+" · comparação entre anos",Charts.bars({cats:MES,series:yoy(all,d,anos,cu),unit:"€",dec:0}))+
     panel("Pareto de defeitos · "+ano,nomeMed+" · top 12, com % acumulada",Charts.hbars({rows:pareto(cur,"defeito",12,val),color:"var(--s1)",unit:val?"folhas":"",dec:0}))+
     panel("Setor de origem · "+ano,"Onde o erro foi cometido · "+nomeMed,Charts.hbars({rows:cnt(cur,"setorOrigem",12,val),color:"var(--s3)",unit:val?"folhas":"",dec:0}))+
     panel("Máquinas de origem · "+ano,nomeMed+" · top 15",Charts.hbars({rows:cnt(cur.filter(function(i){return i.maqOrigem}),"maqOrigem",15,val),color:"var(--s4)",unit:val?"folhas":"",dec:0}))+

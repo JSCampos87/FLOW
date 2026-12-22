@@ -318,6 +318,7 @@ var G={
        ['search','OF','Escreva a OF: MM, cliente, artigo e cortante preenchem-se sozinhos.'],
        ['edit','Tratar','Mude o estado à medida que avança: Aberta → Em análise → Ação definida.'],
        ['printer','Análise de causas','“Folha de rosto / análise de causas”: 5 porquês e Ishikawa já pré-preenchidos com uma sugestão. Corrija por cima e gere o PDF: fica na pasta Registos/ano/Folhas de Rosto.'],
+       ['folder','Fotos e emails','Nas FIQ (reclamações de clientes), o botão “Fotos e emails” abre a pasta da reclamação no SharePoint; com o rato por cima mostra os ficheiros. Como nas reclamações a fornecedores.'],
        ['check','Fechar','“Fechada” pede a data de fecho e fica só de leitura.']],
     x:[[BAD,'Aberta'],[WARN,'Em análise'],[INFO,'Ação definida / em implementação'],[OK,'Fechada']],
     d:'Para o relatório semanal: “Gerar PDF”.'},

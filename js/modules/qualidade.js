@@ -166,8 +166,8 @@ function incDetalhe(id){
     row('Devolução',i.qtdDevolvida?fmt(i.qtdDevolvida,0):'')+row('Reprocessamento',i.tempoReproc!=null?fmt(i.tempoReproc,1)+' h':'')+(fiq?'':row('Encomenda (OF)',i.qtdPedido?fmt(i.qtdPedido,0):'')+row('Causa raiz (6M)',i.m6||'')+row('Conta para indicadores',contaInd(i)?'Sim'+(i.contaInd==='sim'||i.contaInd===true?'':i.tempoReproc>0?' (foi para escolha)':i.qtdPedido?' (passa a tolerância de '+fmt(tolEnc(i.qtdPedido)*100,0)+'%)':''):'Não'+(i.contaInd==='nao'||i.contaInd===false?'':' (dentro da tolerância de '+fmt(tolEnc(i.qtdPedido)*100,0)+'%)')))+row('Custo',i.custo!=null?fmt(i.custo,2)+' €':'')+(fiq?row('6M',i.m6)+row('Impacto alimentar',i.impactoAlimentar):'')+
     (i.descricao?'<div class="full"><dt>Descrição</dt><dd>'+esc(i.descricao)+'</dd></div>':'')+(i.causa?'<div class="full"><dt>Causa</dt><dd>'+esc(i.causa)+'</dd></div>':'')+
     (i.acao?'<div class="full"><dt>Ação</dt><dd>'+esc(i.acao)+'</dd></div>':'')+(i.observacoes?'<div class="full"><dt>Observações</dt><dd>'+esc(i.observacoes)+'</dd></div>':'')+'</dl>'+
-    '<div class="foot">'+(i.historico&&!i.alteradoEm?'<span class="small muted" style="margin-right:auto">Importado do ficheiro histórico</span>':'')+'<button class="btn" id="iX">Fechar</button><button class="btn" id="iP">Folha de rosto / análise de causas</button>'+edBotoes(i,'i')+'</div>',
-    function(){ $('iX').onclick=A.closeModal; $('iP').onclick=function(){ if(Q2.rostoOpcoes) Q2.rostoOpcoes(i); else Q2.rosto(i.tipo,i) };
+    '<div class="foot">'+(i.historico&&!i.alteradoEm?'<span class="small muted" style="margin-right:auto">Importado do ficheiro histórico</span>':'')+'<button class="btn" id="iX">Fechar</button>'+(fiq && Q2.pasta? (Q2.pasta.btn(i)||(S.admin||S.nivel==='master'||A.can('editor')?'<button class="btn" id="iPc">Ligar pasta SharePoint</button>':'')) : '')+'<button class="btn" id="iP">Folha de rosto / análise de causas</button>'+edBotoes(i,'i')+'</div>',
+    function(){ $('iX').onclick=A.closeModal; if(Q2.pasta){ Q2.pasta.bind($('box')); if($('iPc')) $('iPc').onclick=Q2.pasta.form } $('iP').onclick=function(){ if(Q2.rostoOpcoes) Q2.rostoOpcoes(i); else Q2.rosto(i.tipo,i) };
       edBind(i,'i',function(){ incForm(i) },function(){ var o=Object.assign({},A.clean(i),{estado:'Em análise',reabertaEm:A.nowIso()}); delete o._k; delete o.dataFecho; S._incStamp=(S._incStamp||0)+1; return A.put('incidencias',i.id,o) }) });
 }
 /* ---------- edição só enquanto não está fechada ----------
@@ -235,14 +235,14 @@ A.register('incidencias',{
         {l:'Rejeitado',n:1,v:function(i){return i.qtdRejeitada?fmt(i.qtdRejeitada,0)+' <span class="small muted">'+esc(i.unidade||'')+'</span>':'–'}},
         {l:'Custo',n:1,v:function(i){return i.custo?fmt(i.custo,0)+' €':'–'}},
         {l:'Estado',v:function(i){return estPill(i.estado)}}
-      ],{click:1,max:200,empty:'Sem incidências com estes filtros.'}) : Q2.incDash(rows, fv('qt','')||'FII');
+      ].concat(Q2.pasta && Q2.pasta.ok()? [{l:'Pasta',v:function(i){ return i.tipo==='FIQ'? (Q2.pasta.btn(i,'sm')||'<span class="muted">–</span>') : '' }}] : []),{click:1,max:200,empty:'Sem incidências com estes filtros.'}) : Q2.incDash(rows, fv('qt','')||'FII');
     return A.head({c:C,mod:MOD,title:'Incidências FII / FIQ',p:'FII — Ficha de Incidência Interna · FIQ — Ficha de Incidência de Qualidade (reclamação de cliente). Histórico desde 2024 + novos registos.',
-        acts:(S.admin||A.can('qualidade')?'<button class="btn" id="qImpX" title="Opção temporária, enquanto os Excel ainda são usados">Importar Excel (FII / FIQ)</button>':'')+'<button class="btn" id="qExp">Exportar Excel</button><button class="btn" id="qPdf">Gerar PDF</button><button class="btn" id="qNewI">+ Nova FII</button><button class="btn primary" id="qNewC">+ Nova FIQ</button>'})+expAviso()+
+        acts:(S.admin||S.nivel==='master'||A.can('editor')?'<button class="btn" id="qPasta" title="Pasta das reclamações de clientes (FIQ) no SharePoint">Pasta das FIQ</button>':'')+(S.admin||A.can('qualidade')?'<button class="btn" id="qImpX" title="Opção temporária, enquanto os Excel ainda são usados">Importar Excel (FII / FIQ)</button>':'')+'<button class="btn" id="qExp">Exportar Excel</button><button class="btn" id="qPdf">Gerar PDF</button><button class="btn" id="qNewI">+ Nova FII</button><button class="btn primary" id="qNewC">+ Nova FIQ</button>'})+expAviso()+
       A.kpis([{v:fmt(st.fii,0),l:'FII (filtro atual)'},{v:fmt(st.fiq,0),l:'FIQ (filtro atual)'},{v:st.abertas,l:'Em aberto',cls:st.abertas?'warn':''},
         {v:fmt(st.custo,0)+' €',l:'Custo associado'},{v:st.reprocTot?fmt(st.reprocTot,0)+' h':'–',l:'Horas de reprocessamento'},{v:st.devol,l:'Com devolução'}])+
       A.tabs('inc',[['lista','Registos'],['graf','Indicadores']],t)+filt+body;
   },
-  bind:function(r){ $('qNewI').onclick=function(){incForm(null,'FII')}; $('qPdf').onclick=function(){ Q2.pdfDialog() }; $('qExp').onclick=expExcel; $('qNewC').onclick=function(){incForm(null,'FIQ')}; if($('qImpX')) $('qImpX').onclick=function(){ impExcel(['FII','FIQ']) }; A.bindRows(r,incDetalhe); bindFilters(r); Charts.bind(r) }
+  bind:function(r){ $('qNewI').onclick=function(){incForm(null,'FII')}; $('qPdf').onclick=function(){ Q2.pdfDialog() }; $('qExp').onclick=expExcel; $('qNewC').onclick=function(){incForm(null,'FIQ')}; if($('qImpX')) $('qImpX').onclick=function(){ impExcel(['FII','FIQ']) }; A.bindRows(r,incDetalhe); bindFilters(r); Charts.bind(r); if($('qPasta')) $('qPasta').onclick=function(){ Q2.pasta.form() }; if(Q2.pasta) Q2.pasta.bind(r) }
 });
 
 /* ---------- importar os Excel atualizados de FII e FIQ ----------

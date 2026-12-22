@@ -1205,6 +1205,11 @@ tr.si-g td{background:var(--surface-2)}
 .pp-lbl{min-height:32px;justify-content:center}
 .pp-artc{max-width:320px}
 .pp-art{display:inline-block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.pp-new{font-weight:700;letter-spacing:.04em;vertical-align:1px}
+.pp-qc{margin-top:12px;padding:10px 12px;border:1px solid var(--warn-soft);border-radius:10px;background:var(--surface)}
+.pp-qc h4{margin:0 0 6px}
+.pp-qct{max-width:620px;margin:6px 0}
+.pp-qct tr.pp-fora td{color:var(--bad);font-weight:600}
 .pp-quem{display:block;margin-top:2px;font-size:11px}
 .pp-chev{width:28px;color:var(--muted)}
 .pp-sws{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}

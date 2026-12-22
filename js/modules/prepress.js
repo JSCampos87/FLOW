@@ -221,13 +221,96 @@ function bolas(a){ var l=a.tintas.concat(a.verniz); if(!l.length) return '–';
     a.tintas.map(function(c){ var t=tintaNome(c.d).n, k=null; INK.some(function(x){ if(x[0].test(t)){ k=x[1]; return true } });
       return '<i class="sw'+(!k&&/\bpt\.?\s*\d|pantone/i.test(t)?' pt':'')+'"'+(k? ' style="--ink:var(--ink-'+k+')"' : '')+'></i>' }).join('')+
     a.verniz.map(function(){ return '<i class="sw vz"></i>' }).join('')+'<small class="muted">'+a.tintas.length+(a.verniz.length? ' + V' : '')+'</small></span>' }
+/* ---------- MM novo e checklist de controlo de qualidade (pedido do João, 22/12/2026: acabar com o papel na 1.ª produção) ----------
+   Um MM é «novo» quando o FLOW não o conhece de nenhuma produção anterior:
+   - prep/_mmconh {mms:{<mm>: 'AAAA-MM-DD' (lista importada) | {em, por, of, f}}}: lista de MM já produzidos (importada uma vez, ex.: exportação da SAP)
+     e os MM que passaram a conhecidos aqui (checklist feita numa OF, ou «Não é MM novo»);
+   - registos de produção do MES (producao), FII (S.hist.fii) e OF de outros planos já preparadas (prep/of_*), sempre fora da própria OF e da sua ordem agrupada.
+   Numa OF com MM novo o visto «Já preparado» só fica depois da checklist prep/_qc {itens:[{k, g, l, t:'ok'|'num'|'texto'|'opcoes', un, o, min, max}]}.
+   A checklist preenchida fica em prep/of_<OF>.qc {mms, res, fora, obs, por, em}. Sem checklist carregada, o NOVO aparece mas não bloqueia. */
+var _conh=null;
+function regConh(){ return (A.get(COL,'_mmconh')||{}).mms||{} }
+function modeloQC(){ return (A.get(COL,'_qc')||{}).itens||[] }
+function conhecidos(){
+  var D=docs(), pr=A.list('producao'), fi=(S.hist&&S.hist.fii)||[], k=D.length+'|'+pr.length+'|'+fi.length+'|'+D.reduce(function(t,d){ return t+(d.prep? 1 : 0) },0);
+  if(_conh && _conh.k===k) return _conh.v;
+  var v={}, add=function(mm, of){ mm=String(mm||'').trim(); if(!mm) return; (v[mm]=v[mm]||[]).push(String(of||'')) };
+  pr.forEach(function(r){ add(r.mm, r.of) }); fi.forEach(function(r){ add(r.mm, r.of||'fii') });
+  D.forEach(function(d){ if(!d.prep || !d.sapJson || !d.of) return; try{ var j=JSON.parse(d.sapJson); (j.ex||[]).forEach(function(e){ add(e.mm, d.of) }); if(!(j.ex||[]).length) add(j.material, d.of) }catch(e){} });
+  _conh={k:k, v:v}; return v }
+function mmConhecido(mm, ofs){ var r=regConh()[mm]; if(r && (typeof r==='string' || ofs.indexOf(r.of)<0)) return true;
+  return (conhecidos()[mm]||[]).some(function(o){ return ofs.indexOf(o)<0 }) }
+function mmsNovos(of, a){ if(!a) return []; var ofs=grupo(of).concat([of]), vistos={};
+  return a.ex.map(function(e){ return String(e.mm||'') }).filter(function(mm){ if(!/^\d{6,}$/.test(mm) || vistos[mm]) return false; vistos[mm]=1; return !mmConhecido(mm, ofs) }) }
+function qcFeito(of){ var d=ofDoc(of); return !!(d && d.qc && d.qc.em) }
+function precisaQC(of){ var s=sap(of); if(!s || s.erro || !modeloQC().length) return false; return mmsNovos(of, analisa(s)).length>0 && !grupo(of).some(qcFeito) }
+function gestorPrep(){ return S.nivel==='master' || S.nivel==='gestor' || S.admin || (A.can && A.can('prepress')) }
+function iconeNovo(n){ return '<span class="pill warn pp-new" title="MM novo: sem produção anterior no FLOW. Preencha a checklist de controlo de qualidade antes de marcar como preparado.">NOVO'+(n>1? ' ×'+n : '')+'</span> ' }
+function fmtQC(it, v){ if(v==null || v==='') return '–'; if(it.t==='ok') return v==='C'? 'Conforme' : v==='NC'? 'Não conforme' : v==='NA'? 'Não aplicável' : v; return String(v)+(it.un? ' '+it.un : '') }
+function foraQC(it, v){ if(it.t==='ok') return v==='NC'; if(it.t!=='num' || v==null || v==='') return false; return (it.min!=null && it.min!=='' && v<+it.min) || (it.max!=null && it.max!=='' && v>+it.max) }
+function blocoQC(of, a){ var nv=mmsNovos(of, a), d=ofDoc(of), q=d&&d.qc, M=modeloQC();
+  if(!nv.length && !q) return '';
+  var h='<div class="pp-qc"><h4>'+(nv.length? iconeNovo(nv.length)+'MM novo · controlo de qualidade' : 'Controlo de qualidade (MM novo)')+'</h4>';
+  if(nv.length) h+='<p class="small muted">'+nv.map(function(mm){ return '<b class="mono">'+esc(mm)+'</b> '+esc(nomeMM(mm, of)) }).join(' · ')+'</p>';
+  if(q) h+='<p class="small"><span class="pill '+(q.fora&&q.fora.length? 'warn' : 'ok')+'">Checklist feita'+(q.fora&&q.fora.length? ' · '+q.fora.length+' fora' : '')+'</span> '+esc(q.por||'')+' · '+esc(A.fdate((q.em||'').slice(0,10)))+' '+esc((q.em||'').slice(11,16))+'</p>'+
+    '<table class="t pp-qct"><tbody>'+(q.itens||M).map(function(it){ var v=(q.res||{})[it.k]; return '<tr'+(foraQC(it, v)? ' class="pp-fora"' : '')+'><td>'+esc(it.l)+'</td><td class="num">'+esc(fmtQC(it, v))+'</td></tr>' }).join('')+'</tbody></table>'+(q.obs? '<p class="small">'+esc(q.obs)+'</p>' : '');
+  else if(!M.length) h+='<p class="small muted">A checklist de controlo de qualidade ainda não foi carregada: por agora o visto não fica bloqueado.</p>';
+  h+='<div class="acts">'+(M.length? '<button type="button" class="btn sm'+(q? ' ghost' : ' primary')+'" data-qc="'+esc(of)+'">'+(q? 'Rever a checklist' : 'Preencher a checklist')+'</button>' : '')+
+    (nv.length? '<button type="button" class="btn sm ghost" data-naonovo="'+esc(nv.join(','))+'" title="Já foi produzido antes: deixa de aparecer como novo em todas as OF">Não é MM novo</button>' : '')+'</div></div>';
+  return h }
+function qcForm(of, depois){ var s=sap(of), a=s&&!s.erro? analisa(s) : null, M=modeloQC(), d=ofDoc(of), q=(d&&d.qc)||{}, nv=mmsNovos(of, a), g='';
+  var F=[];
+  M.forEach(function(it){ if(it.g && it.g!==g){ g=it.g; F.push({t:'sep', l:it.g}) }
+    var lab=it.l+(it.un? ' ('+it.un+')' : '')+(it.t==='num' && (it.min!=null&&it.min!=='' || it.max!=null&&it.max!=='')? ' · '+(it.min!=null&&it.min!==''? it.min : '…')+' a '+(it.max!=null&&it.max!==''? it.max : '…') : '');
+    F.push(it.t==='ok'? {k:'q_'+it.k, l:lab, t:'select', o:[['C','Conforme'],['NC','Não conforme'],['NA','Não aplicável']], req:true}
+      : it.t==='opcoes'? {k:'q_'+it.k, l:lab, t:'select', o:(it.o||[]).map(function(x){ return [x,x] }), req:true}
+      : it.t==='num'? {k:'q_'+it.k, l:lab, t:'number', req:true} : {k:'q_'+it.k, l:lab, t:'text'}) });
+  F.push({k:'obs', l:'Observações', t:'textarea', full:true, help:'Obrigatório quando há algum ponto não conforme ou fora dos limites.'});
+  var val={obs:q.obs||''}; Object.keys(q.res||{}).forEach(function(k){ val['q_'+k]=q.res[k] });
+  A.openForm({title:'Checklist de controlo de qualidade · OF '+of, intro:(nv.length? 'MM novo: '+nv.map(function(mm){ return esc(mm)+' '+esc(nomeMM(mm, of)) }).join(' · ') : 'OF '+esc(of)), fields:F, values:val, ok:'Gravar checklist',
+    validate:function(v){ var fora=M.filter(function(it){ return foraQC(it, v['q_'+it.k]) }); if(fora.length && !v.obs) return 'Há '+fora.length+' ponto(s) fora: escreva nas observações o que foi feito.' },
+    submit:async function(v){ var res={}; M.forEach(function(it){ res[it.k]=v['q_'+it.k] }); var em=new Date().toISOString(), por=quem();
+      var qc={mms:nv.length? nv : (q.mms||[]), res:res, fora:M.filter(function(it){ return foraQC(it, res[it.k]) }).map(function(it){ return it.k }), obs:v.obs||'', por:por, em:em, itens:M};
+      var dd=ofDoc(of); await A.put(COL, 'of_'+of, Object.assign({of:of}, dd? A.clean(dd) : {}, {qc:qc}));
+      var rc=A.get(COL,'_mmconh'), mms=Object.assign({}, (rc&&rc.mms)||{}); qc.mms.forEach(function(mm){ if(!mms[mm]) mms[mm]={em:em, por:por, of:of, f:'checklist'} });
+      await A.put(COL, '_mmconh', Object.assign({}, rc? A.clean(rc) : {}, {mms:mms}));
+      if(depois) await depois(qc) }, done:'Checklist gravada.'}) }
+async function naoNovo(lista){ var rc=A.get(COL,'_mmconh'), mms=Object.assign({}, (rc&&rc.mms)||{}), em=new Date().toISOString();
+  lista.forEach(function(mm){ mms[mm]={em:em, por:quem(), of:'', f:'marcado'} }); await A.put(COL, '_mmconh', Object.assign({}, rc? A.clean(rc) : {}, {mms:mms})) }
+/* lista de MM já produzidos (uma vez, ex.: exportação da SAP de entregas ou ordens dos últimos anos): Excel, CSV ou texto colado */
+function conhForm(){ var achados=[];
+  A.showModal('<h2>MM já produzidos</h2><p class="muted" style="margin:-6px 0 0">Para o FLOW saber que MM são novos, carregue uma vez a lista dos MM já produzidos (ex.: exportação da SAP com as ordens ou entregas dos últimos anos). Serve qualquer Excel, CSV ou texto: o FLOW tira os códigos de 10 algarismos.</p>'+
+    '<p class="small">Hoje o FLOW conhece <b>'+Object.keys(regConh()).length+'</b> MM pela lista e <b>'+Object.keys(conhecidos()).length+'</b> pela produção, FII e preparações.</p>'+
+    '<label class="btn">Escolher ficheiro<input type="file" id="mcF" hidden accept=".xlsx,.xls,.xlsm,.csv,.txt"></label><textarea id="mcT" rows="4" placeholder="Ou cole aqui a lista" style="width:100%;margin-top:8px"></textarea>'+
+    '<div id="mcS" class="small muted" style="margin:8px 0"></div><div class="foot"><button class="btn" id="mcX">Fechar</button><button class="btn primary" id="mcOk" disabled>Juntar à lista</button></div>', function(){
+    var ler=function(t){ var v={}; (String(t).match(/\b[1-9]\d{9}\b/g)||[]).forEach(function(m){ v[m]=1 }); achados=Object.keys(v); var nv=achados.filter(function(m){ return !regConh()[m] }).length;
+      document.getElementById('mcS').textContent=achados.length? achados.length+' MM encontrados, '+nv+' ainda não estavam na lista.' : 'Não encontrei códigos de MM.'; document.getElementById('mcOk').disabled=!nv };
+    document.getElementById('mcX').onclick=A.closeModal; document.getElementById('mcT').oninput=function(){ ler(this.value) };
+    document.getElementById('mcF').onchange=async function(e){ var f=e.target.files[0]; if(!f) return;
+      try{ if(/\.(csv|txt)$/i.test(f.name)) ler(await f.text()); else { await A.loadX(); var wb=XLSX.read(await f.arrayBuffer(),{type:'array'}), t=''; wb.SheetNames.forEach(function(n){ t+=XLSX.utils.sheet_to_csv(wb.Sheets[n])+'\n' }); ler(t) } }catch(err){ document.getElementById('mcS').textContent='Não foi possível ler o ficheiro.' } };
+    document.getElementById('mcOk').onclick=async function(){ this.disabled=true; var rc=A.get(COL,'_mmconh'), mms=Object.assign({}, (rc&&rc.mms)||{}), hoje=A.today(), n=0;
+      achados.forEach(function(m){ if(!mms[m]){ mms[m]=hoje; n++ } });
+      try{ await A.put(COL, '_mmconh', Object.assign({}, rc? A.clean(rc) : {}, {mms:mms})); A.closeModal(); A.toast(n+' MM juntos à lista de já produzidos.') }catch(err){ this.disabled=false; A.toast('Não foi possível gravar.') } } }) }
+/* checklist do MM novo: uma linha por ponto «Grupo | Ponto | tipo | unidade ou opções | mín | máx»; tipo ok (conforme / não conforme / não aplicável), num, texto ou opcoes (a;b;c) */
+function modeloForm(){ var M=modeloQC(), txt=M.map(function(it){ return [it.g||'', it.l, it.t, it.t==='opcoes'? (it.o||[]).join(';') : (it.un||''), it.min==null? '' : it.min, it.max==null? '' : it.max].join(' | ').replace(/( \| )+$/,'') }).join('\n');
+  A.showModal('<h2>Checklist do MM novo</h2><p class="muted" style="margin:-6px 0 0">Uma linha por ponto: <span class="mono">Grupo | Ponto | tipo | unidade ou opções | mín | máx</span>. Tipos: <b>ok</b> (conforme / não conforme / não aplicável), <b>num</b> (valor com limites), <b>texto</b>, <b>opcoes</b> (separadas por ;).</p>'+
+    '<textarea id="mqT" rows="14" style="width:100%;font-family:var(--f-mono)" placeholder="Impressão | Cor conforme a prova | ok&#10;Impressão | Densidade do preto | num | D | 1.6 | 1.9">'+esc(txt)+'</textarea>'+
+    '<div id="mqS" class="small muted"></div><div class="foot"><button class="btn" id="mqX">Cancelar</button><button class="btn primary" id="mqOk">Gravar checklist</button></div>', function(){
+    var ler=function(){ var vistos={}; return document.getElementById('mqT').value.split(/\r?\n/).map(function(l){ return l.split('|').map(function(x){ return x.trim() }) }).filter(function(p){ return p[1] }).map(function(p, i){
+      var t=/^num/i.test(p[2])? 'num' : /^op/i.test(p[2])? 'opcoes' : /^tex/i.test(p[2])? 'texto' : 'ok', k=A.norm(p[1]).replace(/[^a-z0-9]+/g,'_').slice(0,40)||('p'+i); while(vistos[k]) k+='_'; vistos[k]=1;
+      var n=function(x){ x=String(x||'').replace(',','.'); return x!=='' && isFinite(+x)? +x : null };
+      return {k:k, g:p[0]||'', l:p[1], t:t, un:t==='opcoes'? '' : (p[3]||''), o:t==='opcoes'? String(p[3]||'').split(';').map(function(x){ return x.trim() }).filter(Boolean) : [], min:t==='num'? n(p[4]) : null, max:t==='num'? n(p[5]) : null} }) };
+    document.getElementById('mqT').oninput=function(){ document.getElementById('mqS').textContent=ler().length+' pontos.' };
+    document.getElementById('mqX').onclick=A.closeModal;
+    document.getElementById('mqOk').onclick=async function(){ var it=ler(), d=A.get(COL,'_qc'); this.disabled=true;
+      try{ await A.put(COL, '_qc', Object.assign({}, d? A.clean(d) : {}, {itens:it, em:new Date().toISOString(), por:quem()})); A.closeModal(); A.toast('Checklist gravada: '+it.length+' pontos.') }catch(err){ this.disabled=false; A.toast('Não foi possível gravar.') } } }) }
 function linha(of, i, P){
   var s=sap(of), e=estado(of), d=ofDoc(of), a=s&&!s.erro? comPlano(analisa(s), of) : null, aberto=!!E.abre[of]&&!!a;
   /* pode marcar mesmo sem dados do SAP (Albino, 16/12/2026: OF preparadas ficavam presas «à espera do SAP»); sem SAP o visto fica sem impressão digital e não passa a «A verificar» */
   var chk=d&&d.prep, pm=maqPlano(P), mq=(a&&a.maq)||(P.maq&&P.maq[of])||'';
   var art='', exs='', cart='', cha='';
   if(a){ var pr=a.ex.filter(function(x){ return x.eu })[0]||a.ex[0], tot=a.ex.reduce(function(t,x){ return t+(x.n||0) },0);
-    art='<span class="pp-art">'+esc(pr? (pr.d||pr.mm) : '')+'</span>'+(a.ex.length>1? ' <span class="pill mute">+'+(a.ex.length-1)+' SKU</span>' : '');
+    var nvo=mmsNovos(of, a); art=(nvo.length? iconeNovo(nvo.length) : '')+'<span class="pp-art">'+esc(pr? (pr.d||pr.mm) : '')+'</span>'+(a.ex.length>1? ' <span class="pill mute">+'+(a.ex.length-1)+' SKU</span>' : '');
     exs=a.ex.length>1? (pr&&pr.eu&&pr.n? fN(pr.n)+'× <small class="muted">de '+fN(tot)+'</small>' : (tot? fN(tot)+' <small class="muted">na folha</small>' : '?')) : (pr&&pr.n? fN(pr.n)+'×' : '?');
     cart=a.cart.map(function(c){ return esc(formato(c.d)||c.d) }).join('<br>')||'–';
     cha=a.chapas.length? a.chapas.map(function(c){ return fN(c.q)+(formato(c.d)? ' <small class="muted">'+esc(formato(c.d))+'</small>' : '') }).join('<br>') : '–' }
@@ -246,7 +329,7 @@ function linha(of, i, P){
   if(aberto) r+='<tr class="pp-dr"><td colspan="11"><div class="pp-x">'+
     '<div><h4>SKU e exemplares por folha'+(a.combinada? ' <span class="pill info">Folha combinada · '+a.ex.length+' SKU</span>' : '')+'</h4>'+pillsEx(a, of)+propFolha(of, a, P)+'</div>'+
     '<div><h4>Cartolina e formato</h4>'+celMat(a.cart, true)+'<h4>Chapas</h4>'+celMat(a.chapas, true)+'<h4>Folhas</h4>'+(a.rede? fN(a.rede.folhas)+' FL <small class="muted">(OF mãe '+esc(a.rede.mae)+')</small>' : esc(a.folhas||'–'))+(a.ini? ' <small class="muted">· início '+esc(a.ini)+'</small>' : '')+'</div>'+
-    '<div><h4>Tintas e verniz</h4>'+celTintas(a)+'</div></div>'+
+    '<div><h4>Tintas e verniz</h4>'+celTintas(a)+'</div></div>'+blocoQC(of, a)+
     '<div class="acts"><button type="button" class="btn sm ghost" data-sapx="'+esc(of)+'" aria-expanded="'+!!E.sapx[of]+'">'+(E.sapx[of]? 'Fechar o SAP' : 'Tudo do SAP')+'</button></div>'+
     (E.sapx[of]? detalhe(of, s) : '')+'</td></tr>';
   return r }
@@ -288,7 +371,7 @@ A.register('prepress',{
   html:function(){
     var P=planoAtual(), ps=planosDe(pmAtual());
     var acts='<label class="btn'+(P?'':' primary')+'"><input type="file" id="ppFile" accept=".pdf,.xlsx,.xlsm,.xls,.csv,.txt" hidden>Importar plano de produção</label>'+
-      '<button class="btn ghost" id="ppCola">Colar o plano</button>'+(P? '<button class="btn ghost" id="ppReler">Ler o plano de novo do SAP</button>' : '');
+      '<button class="btn ghost" id="ppCola">Colar o plano</button>'+(gestorPrep()? '<button class="btn ghost" id="ppQcM">Checklist do MM novo</button><button class="btn ghost" id="ppConh">MM já produzidos</button>' : '')+(P? '<button class="btn ghost" id="ppReler">Ler o plano de novo do SAP</button>' : '');
     var h=A.head({c:C, mod:MOD, title:'Preparação do plano', p:'Importe o plano de produção: o FLOW vai à SAP buscar, por OF, as chapas, a cartolina e o formato, as tintas, as folhas e os exemplares de cada SKU por folha. Marque "Já preparado" à medida que prepara; ao importar um plano novo, o FLOW faz a conferência com o anterior.', acts:acts});
     var cola=E.cola? '<div class="panel"><textarea id="ppTxt" rows="6" placeholder="Cole aqui o plano (do SAP, do Excel ou do email): o FLOW tira os números das OF."></textarea><div class="acts"><button class="btn ghost" id="ppColaX">Cancelar</button><button class="btn" id="ppColaOk">Ler OF</button></div></div>' : '';
     if(E.pre) return h+cola+preHtml();
@@ -312,15 +395,16 @@ A.register('prepress',{
       if(E.f==='por' && !(e==='por'||e==='ver'||e==='sap'||e==='erro')) return false;
       if(E.f==='ok' && e!=='ok') return false;
       if(E.f==='ver' && e!=='ver') return false;
+      if(E.f==='novo' && !(s && !s.erro && mmsNovos(x.of, analisa(s)).length)) return false;
       if(E.maq){ var a=s&&!s.erro? analisa(s) : null; if(((a&&a.maq)||(P.maq&&P.maq[x.of])||'')!==E.maq) return false }
       if(q && (x.of+' '+JSON.stringify(s||{})).toLowerCase().indexOf(q)<0) return false;
       return true });
     return h+cola+
-      A.kpis([{v:lista.length, l:'OF no plano'}, {v:cont('por')+cont('sap')+cont('erro'), l:'Por preparar', cls:''}, {v:cont('ok'), l:'Já preparadas', cls:''}, {v:cont('ver'), l:'A verificar', cls:cont('ver')?'warn':''}, {v:cont('sap'), l:'À espera do SAP', cls:cont('sap')?'warn':''}])+
+      A.kpis([{v:lista.length, l:'OF no plano'}, {v:cont('por')+cont('sap')+cont('erro'), l:'Por preparar', cls:''}, {v:cont('ok'), l:'Já preparadas', cls:''}, {v:cont('ver'), l:'A verificar', cls:cont('ver')?'warn':''}, {v:cont('sap'), l:'À espera do SAP', cls:cont('sap')?'warn':''}, {v:lista.filter(function(x){ var s=sap(x.of); return s && !s.erro && mmsNovos(x.of, analisa(s)).length }).length, l:'Com MM novo', cls:''}])+
       leitorHtml()+
       (E.f==='conf'? painelConf(P.conf, 'Conferência deste plano com o anterior') : '')+
       '<div class="filters">'+(ps.length>1? '<select id="ppPlano" aria-label="Plano desta máquina">'+ps.map(function(p){ return '<option value="'+esc(p.id)+'"'+(p.id===P.id?' selected':'')+'>'+esc(A.fdate((p.em||'').slice(0,10)))+' '+esc((p.em||'').slice(11,16))+' · '+(p.ofs||[]).length+' OF'+(p.ficheiro? ' · '+esc(p.ficheiro) : '')+(p===ps[0]? ' (último)' : '')+'</option>' }).join('')+'</select>' : '')+
-        '<select id="ppF" aria-label="Estado"><option value="por"'+(E.f==='por'?' selected':'')+'>Por preparar</option><option value="ver"'+(E.f==='ver'?' selected':'')+'>A verificar</option><option value="ok"'+(E.f==='ok'?' selected':'')+'>Já preparadas</option><option value="todas"'+(E.f==='todas'?' selected':'')+'>Todas</option><option value="conf"'+(E.f==='conf'?' selected':'')+'>Conferência com o plano anterior</option></select>'+
+        '<select id="ppF" aria-label="Estado"><option value="por"'+(E.f==='por'?' selected':'')+'>Por preparar</option><option value="ver"'+(E.f==='ver'?' selected':'')+'>A verificar</option><option value="ok"'+(E.f==='ok'?' selected':'')+'>Já preparadas</option><option value="novo"'+(E.f==='novo'?' selected':'')+'>Com MM novo</option><option value="todas"'+(E.f==='todas'?' selected':'')+'>Todas</option><option value="conf"'+(E.f==='conf'?' selected':'')+'>Conferência com o plano anterior</option></select>'+
         '<select id="ppMaq" aria-label="Máquina"><option value="">Todas as máquinas</option>'+Object.keys(maqs).sort().map(function(m){ return '<option'+(m===E.maq?' selected':'')+'>'+esc(m)+'</option>' }).join('')+'</select>'+
         '<input type="search" id="ppQ" placeholder="Procurar OF, SKU, tinta, cartolina…" value="'+esc(E.q)+'"></div>'+
       resumoChapas(vis.map(function(x){ return x.of }).filter(function(of){ var s=sap(of); return s && !s.erro }))+
@@ -338,6 +422,9 @@ A.register('prepress',{
     if(q('ppCancela')) q('ppCancela').onclick=function(){ E.pre=null; re() };
     if(q('ppGrava')) q('ppGrava').onclick=function(){ this.disabled=true; gravarPlano().catch(erro) };
     if(q('ppReler')) q('ppReler').onclick=function(){ var P=planoAtual(); pedirSap(P.ofs).then(function(){ A.toast(P.ofs.length+' OF pedidas à SAP.') }).catch(erro) };
+    if(q('ppQcM')) q('ppQcM').onclick=modeloForm; if(q('ppConh')) q('ppConh').onclick=conhForm;
+    r.querySelectorAll('[data-qc]').forEach(function(b){ b.onclick=function(){ qcForm(b.getAttribute('data-qc')) } });
+    r.querySelectorAll('[data-naonovo]').forEach(function(b){ b.onclick=function(){ var l=b.getAttribute('data-naonovo').split(','); if(!confirm('Marcar '+l.join(', ')+' como já produzido? Deixa de aparecer como novo em todas as OF.')) return; naoNovo(l).then(function(){ A.toast('Marcado como já produzido.') }).catch(erro) } });
     if(q('ppPlano')) q('ppPlano').onchange=function(){ E.plano=this.value; re() };
     r.querySelectorAll('[data-pm]').forEach(function(b){ b.onclick=function(){ E.pm=b.dataset.pm; E.plano=null; E.maq=''; re() } });
     if(q('ppF')) q('ppF').onchange=function(){ E.f=this.value; re() };
@@ -350,10 +437,14 @@ A.register('prepress',{
     r.querySelectorAll('[data-sapx]').forEach(function(b){ b.onclick=function(){ var of=b.getAttribute('data-sapx'); E.sapx[of]=!E.sapx[of]; re() } });
     r.querySelectorAll('[data-reler]').forEach(function(b){ b.onclick=function(){ pedirSap([b.getAttribute('data-reler')]).then(function(){ A.toast('Pedida à SAP.') }).catch(erro) } });
     /* ordem agrupada: o visto numa OF (mãe ou filha) vale para todas as OF da mesma folha (pedido da prepress, 18/12/2026) */
-    r.querySelectorAll('[data-ck]').forEach(function(c){ c.onchange=function(){ var of=c.getAttribute('data-ck'), em=new Date().toISOString();
+    var marcar=function(of, on, qc){ var em=new Date().toISOString();
       var todas=grupo(of).map(function(o){ var d=ofDoc(o), s=sap(o);
-        return A.put(COL, 'of_'+o, Object.assign({of:o}, d? A.clean(d) : {}, {prep:c.checked? {por:quem(), em:em, h:s&&!s.erro? analisa(s).h : ''} : null})) });
-      Promise.all(todas).then(function(){ if(todas.length>1) A.toast('Ordem agrupada: '+todas.length+' OF marcadas '+(c.checked?'como preparadas':'por preparar')+'.') }).catch(function(e){ c.checked=!c.checked; erro(e) }) } });
+        return A.put(COL, 'of_'+o, Object.assign({of:o}, d? A.clean(d) : {}, o===of && qc? {qc:qc} : {}, {prep:on? {por:quem(), em:em, h:s&&!s.erro? analisa(s).h : ''} : null})) });
+      return Promise.all(todas).then(function(){ if(todas.length>1) A.toast('Ordem agrupada: '+todas.length+' OF marcadas '+(on?'como preparadas':'por preparar')+'.') }) };
+    r.querySelectorAll('[data-ck]').forEach(function(c){ c.onchange=function(){ var of=c.getAttribute('data-ck');
+      /* MM novo: o visto só fica depois da checklist de controlo de qualidade */
+      if(c.checked && precisaQC(of)){ c.checked=false; qcForm(of, function(qc){ return marcar(of, true, qc) }); return }
+      marcar(of, c.checked).catch(function(e){ c.checked=!c.checked; erro(e) }) } });
   }
 });
 window.Prepress={extrair:extrair, analisa:analisa, nSap:nSap, formato:formato, conferir:conferir};

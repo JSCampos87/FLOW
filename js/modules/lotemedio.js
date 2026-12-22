@@ -33,6 +33,15 @@ function histFactos(ano){ if(H.F[ano]) return H.F[ano]; if(H.a[ano] || !S.db) re
     for(var i=1;i<(d.partes||1);i++){ var p=await S.db.doc('kpi_hist/'+ano+'_p'+i).get(); b+=p? p.gz : '' }
     H.F[ano]=factosHist(JSON.parse(await unGz(b64Bytes(b)))) })().then(function(){ H.a[ano]=0; if(location.hash==='#kpi-lote') A.render() }).catch(function(){ H.a[ano]=0; H.F[ano]=[]; A.toast('Não foi possível ler o histórico de '+ano+'.') });
   return null }
+/* comparação com o período homólogo: valor do outro ano e variação (verde = melhor; inv = menos é melhor, ex.: entradas) */
+function hom(a, b, inv){ if(b==null || !isFinite(b)) return ''; var d=b? (a-b)/b*100 : null, bom=d!=null && (inv? d<0 : d>0);
+  return L.cmp+': '+(Math.abs(b)>=1000? milhar(b) : fmt(b,0))+(d==null? '' : ' <span class="'+(Math.abs(d)<0.5? 'muted' : bom? 'lm-melhor' : 'lm-pior')+'">('+(d>0?'+':'')+fmt(d,0)+'%)</span>') }
+/* para o relatório semanal (planeamento.js): factos de um ano do histórico, sem depender do ecrã */
+async function histAsync(ano){ if(H.F[ano]) return H.F[ano]; if(!S.db) return null;
+  if(!H.idx){ try{ H.idx=(await S.db.doc('kpi_hist/_idx').get())||{anos:[]} }catch(e){ return null } }
+  if(histAnos().indexOf(ano)<0) return null; var d=await S.db.doc('kpi_hist/'+ano).get(); if(!d) return null; var b=d.gz||'';
+  for(var i=1;i<(d.partes||1);i++){ var p=await S.db.doc('kpi_hist/'+ano+'_p'+i).get(); b+=p? p.gz : '' }
+  H.F[ano]=factosHist(JSON.parse(await unGz(b64Bytes(b)))); return H.F[ano] }
 /* o ano em ecrã: o histórico (ano completo) se existir; senão os factos dos Indicadores */
 function factosDe(ano){ if(histAnos().indexOf(ano)>=0) return histFactos(ano); var c=KP() && KP().carr(); if(c && c.ok && c.a===ano) return c.F; if(ano===L.ano) carregar(); return null }
 function factos(){ return factosDe(L.ano) }
@@ -116,6 +125,8 @@ function html(){
   var R=calcular(F, o); S._lmR=R;
   var anosCmp=histAnos().concat(anos).filter(function(a, i, l){ return a!==L.ano && l.indexOf(a)===i }).sort(function(a,b){ return b-a });
   if(L.cmp && anosCmp.indexOf(L.cmp)<0) L.cmp=0;
+  /* período homólogo por omissão (João, 22/12/2026: como nas FII/FIQ): o ano anterior, se houver histórico */
+  if(!L.cmpTocado && !L.cmp && anosCmp.indexOf(L.ano-1)>=0) L.cmp=L.ano-1;
   var F2=L.cmp? factosDe(L.cmp) : null, carregaCmp=L.cmp && !F2;
   if(F2){ var o2=Object.assign({}, o, {ano:L.cmp, per:o.per.map(function(k){ return L.cmp+k.slice(4) })}), R2=calcular(F2, o2), mp={};
     R2.rows.forEach(function(x){ mp[x.k]=x }); R.rows.forEach(function(x){ x.c=mp[x.k]||null }); R.cmp={ano:L.cmp, tot:R2.tot, rows:R2.rows, so:R2.rows.filter(function(x){ return !R.rows.some(function(y){ return y.k===x.k }) })} }
@@ -133,9 +144,10 @@ function html(){
     '</div>'+(carregaCmp? '<div class="banner">A carregar '+L.cmp+'…</div>' : '')+
     '<div class="chips" style="margin:-4px 0 12px"><span class="small muted">Máquinas</span>'+maqsSetor().map(function(m){ var on=L.maq.indexOf(m.id)>=0; return '<button type="button" class="chip'+(on?' on':'')+'" data-lmm="'+esc(m.id)+'" aria-pressed="'+on+'">'+esc(m.nome)+'</button>' }).join('')+
       (L.maq.length? '<button type="button" class="btn sm ghost" id="lmMx">Todas</button>' : '')+'</div>'+
-    A.kpis([{v:R.tot.ent, l:'Entradas (setups)', s:R.per.length+' '+(L.col==='mes'? 'meses' : 'semanas')+' · média '+fmt(R.tot.mediaPer||0,1)+' por '+(L.col==='mes'?'mês':'semana')+(R.cmp? ' · '+R.cmp.ano+': '+R.cmp.tot.ent : '')},
-      {v:milhar(R.tot.lote), l:'Lote médio', s:milhar(R.tot.fl)+' folhas'+(R.cmp && R.cmp.tot.lote? ' · '+R.cmp.ano+': '+milhar(R.cmp.tot.lote)+' ('+(R.tot.lote/R.cmp.tot.lote>1?'+':'')+fmt((R.tot.lote/R.cmp.tot.lote-1)*100,0)+'%)' : ''), cls:R.cmp && R.cmp.tot.lote? (R.tot.lote>=R.cmp.tot.lote? 'ok' : 'warn') : ''},
-      {v:nCli, l:{cli:'Clientes', cort:'Cortantes', clicort:'Cliente › cortante'}[L.ver]+' com entradas'},
+    A.kpis([{v:R.tot.ent, l:'Entradas (setups)', s:(R.cmp? hom(R.tot.ent, R.cmp.tot.ent, true)+'<br>' : '')+R.per.length+' '+(L.col==='mes'? 'meses' : 'semanas')+' · média '+fmt(R.tot.mediaPer||0,1)+' por '+(L.col==='mes'?'mês':'semana')},
+      {v:milhar(R.tot.lote), l:'Lote médio', s:(R.cmp && R.cmp.tot.lote? hom(R.tot.lote, R.cmp.tot.lote)+'<br>' : '')+milhar(R.tot.fl)+' folhas', cls:R.cmp && R.cmp.tot.lote? (R.tot.lote>=R.cmp.tot.lote? 'ok' : 'warn') : ''},
+      {v:nCli, l:{cli:'Clientes', cort:'Cortantes', clicort:'Cliente › cortante'}[L.ver]+' com entradas', s:R.cmp? hom(nCli, R.cmp.rows.length, true) : ''},
+      {v:milhar(R.tot.fl), l:'Folhas', s:R.cmp && R.cmp.tot.fl? hom(R.tot.fl, R.cmp.tot.fl) : ''},
       {v:top? esc(top.nome.slice(0,26)) : '–', l:'Mais entradas', s:top? top.ent+' entradas · lote '+milhar(top.lote) : ''}])+
     grelha(R)+(R.cmp && R.cmp.so.length? '<p class="small muted"><b>Só em '+R.cmp.ano+'</b> (no mesmo período, sem entradas agora): '+esc(R.cmp.so.sort(function(a,b){ return b.ent-a.ent }).slice(0,25).map(function(x){ return x.nome+' ('+x.ent+')' }).join(', '))+'.</p>' : '')+
     '<p class="small muted">Em cada célula: <b>n.º de entradas</b> e, por baixo, o lote médio em milhares de folhas. Entrada = uma OF numa máquina no período (como o N.º entradas do painel); uma OF que passa de uma semana para a outra conta nas duas. '+
@@ -171,7 +183,7 @@ function bind(r){
   r.querySelectorAll('[data-lmcol]').forEach(function(b){ b.onclick=function(){ L.col=b.dataset.lmcol; L.ult=L.col==='mes'? 0 : 13; re() } });
   r.querySelectorAll('[data-lmver]').forEach(function(b){ b.onclick=function(){ L.ver=b.dataset.lmver; re() } });
   r.querySelectorAll('[data-lmo]').forEach(function(b){ b.onclick=function(e){ e.stopPropagation(); var k=b.dataset.lmo; if(L.ord===k) L.dir=-L.dir; else { L.ord=k; L.dir=k==='nome'? 1 : -1 } re() } });
-  if($('lmCmp')) $('lmCmp').onchange=function(){ L.cmp=+this.value; re() };
+  if($('lmCmp')) $('lmCmp').onchange=function(){ L.cmp=+this.value; L.cmpTocado=1; re() };
   if($('lmHist')) $('lmHist').onclick=historico;
   r.querySelectorAll('[data-lmm]').forEach(function(b){ b.onclick=function(){ var k=b.dataset.lmm; L.maq=L.maq.indexOf(k)>=0? L.maq.filter(function(x){ return x!==k }) : L.maq.concat([k]); re() } });
   if($('lmMx')) $('lmMx').onclick=function(){ L.maq=[]; re() };
@@ -183,5 +195,5 @@ function bind(r){
     tr.onclick=ab; tr.onkeydown=function(e){ if(e.key==='Enter') ab() } }) }
 A.register('kpi-lote', {html:html, bind:bind});
 
-window.KPILote={calcular:calcular, periodosDe:periodosDe, chaveDe:chaveDe, nomePer:nomePer, milhar:milhar, L:L};
+window.KPILote={histAsync:histAsync, histSync:function(a){ return H.F[a]||null }, calcular:calcular, periodosDe:periodosDe, chaveDe:chaveDe, nomePer:nomePer, milhar:milhar, L:L};
 })();

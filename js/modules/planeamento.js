@@ -296,7 +296,8 @@ function tabEmail(cab, linhas, nums){ return '<table cellspacing="0" cellpadding
 function relatorio(a, s){ var X=comparar(a, s), d=X.d, LT=window.KPILote, KF=factosAno(a), wk=wkId(a, s), red=function(t){ return '<b style="color:#c0392b">'+t+'</b>' };
   var h='<div style="font:14px Arial,sans-serif;color:#14212b;max-width:980px">'+
     '<h2 style="font:600 20px Arial,sans-serif;margin:0 0 4px">Planeado vs executado · semana '+s+(X.ate>s? '–'+X.ate : '')+' de '+a+'</h2>'+
-    '<p style="margin:0 0 14px;color:#5a6771">'+esc(txtDatas(a, s, X.ate))+' · planeamento '+(d && d.estado==='fechado'? 'fechado'+(d.fechado && d.fechado.por? ' por '+esc(d.fechado.por) : '') : d && (d.blocos||[]).length? 'não fechado' : 'inexistente')+' · executado do SAP/Fiori · programado dos planos de impressão</p>'+
+    '<p style="margin:0 0 14px;color:#5a6771">'+esc(txtDatas(a, s, X.ate))+' · planeamento '+(d && d.estado==='fechado'? 'fechado'+(d.fechado && d.fechado.por? ' por '+esc(d.fechado.por) : '') : d && (d.blocos||[]).length? 'não fechado' : 'inexistente')+' · executado do SAP/Fiori · programado dos planos de impressão</p><!--CONCL-->'+
+    '<h2 style="font:600 18px Arial,sans-serif;margin:22px 0 0;border-top:2px solid #1f6b4a;padding-top:10px">Planeado vs executado</h2>'+
     tabEmail(['', 'Folhas', 'Entradas', 'Lote médio'], [['Planeado', milhar(X.tot.plFl), X.tot.plEnt||'–', X.tot.plEnt? milhar(X.tot.plFl/X.tot.plEnt) : '–'], ['Programado', milhar(X.tot.pgFl), X.tot.pgEnt||'–', X.tot.pgEnt? milhar(X.tot.pgFl/X.tot.pgEnt) : '–'],
       ['Executado', milhar(X.tot.exFl)+' ('+pctTxt(X.tot.plFl? X.tot.exFl/X.tot.plFl : null)+')', X.tot.exEnt, X.tot.exEnt? milhar(X.tot.exFl/X.tot.exEnt) : '–']], [0,1,1,1])+
     (X.mais.length? '<p style="margin:0 0 6px"><b>Setups a mais do que o planeado:</b> '+X.mais.map(function(r){ return esc(r.nome)+' '+red('+'+r.dEnt) }).join(' · ')+'</p>' : '<p style="margin:0 0 6px">Nenhum cliente entrou mais vezes do que o planeado.</p>')+
@@ -306,21 +307,47 @@ function relatorio(a, s){ var X=comparar(a, s), d=X.d, LT=window.KPILote, KF=fac
     '<h3 style="font:600 16px Arial,sans-serif;margin:16px 0 0">Por cliente</h3>'+
     tabEmail(['Cliente / bloco','Plan. folhas','Plan. ent.','Prog. folhas','Prog. OF','Exec. folhas','Exec. ent.','Setups a mais','Lote plan.','Lote exec.'], X.rows.map(function(r){ return [esc(r.nome)+(r.planeado? '' : ' <i style="color:#a86a12">(fora do plano)</i>'),
       r.pl.fl? milhar(r.pl.fl) : '', r.planeado? (r.pl.sem && !r.pl.ent? '–' : r.pl.ent) : '', r.pgFl? milhar(r.pgFl) : '', r.pgEnt||'', r.exFl? milhar(r.exFl) : '', r.exEnt||'', r.dEnt>0? red('+'+r.dEnt) : r.dEnt==null? '' : r.dEnt, r.plLote? milhar(r.plLote) : '', r.exLote? milhar(r.exLote) : ''] }), [0,1,1,1,1,1,1,1,1,1]);
-  /* lote médio e entradas: as 4 últimas semanas até esta, por cliente (Impressão) */
+  /* lote médio e entradas: as 4 últimas semanas até esta, por cliente (Impressão), com o mesmo período do ano anterior */
+  var con=[], an='';
+  var pct=function(v){ return (v>0?'+':'')+fmt(v*100,0)+'%' }, var1=function(a1, b1){ return b1? (a1-b1)/b1 : null };
+  if(X.tot.plFl) con.push('Na semana '+s+' a impressão fez <b>'+milhar(X.tot.exFl)+'</b> folhas, '+pctTxt(X.tot.exFl/X.tot.plFl)+' do planeado, com <b>'+X.tot.exEnt+'</b> entradas'+(X.tot.plEnt? ' para '+X.tot.plEnt+' planeadas' : '')+'.');
+  else con.push('A semana '+s+' não tinha planeamento no FLOW: a impressão fez <b>'+milhar(X.tot.exFl)+'</b> folhas com <b>'+X.tot.exEnt+'</b> entradas.');
+  con.push(X.mais.length? red(X.mais.length+(X.mais.length===1? ' cliente entrou' : ' clientes entraram')+' mais vezes do que o planeado')+': '+X.mais.slice(0,5).map(function(r){ return esc(r.nome)+' (+'+r.dEnt+')' }).join(', ')+'.' : 'Nenhum cliente entrou mais vezes do que o planeado.');
+  if(X.fora.length) con.push(X.fora.length+(X.fora.length===1? ' cliente entrou' : ' clientes entraram')+' sem estar no planeamento (urgências): '+X.fora.slice(0,5).map(function(r){ return esc(r.nome) }).join(', ')+'.');
   if(LT && KF){ var o={ano:a, col:'sem', setor:'Impressão', maq:[], ver:'cli'}, per=[], w={ano:a, sem:s};
     for(var i=0;i<4;i++){ if(w.ano===a) per.unshift(wkId(w.ano, w.sem)); w=anterior(w.ano, w.sem) }
-    o.per=per; var L=LT.calcular(KF, o), rows=L.rows.sort(function(p,q){ return q.ent-p.ent || q.fl-p.fl }).slice(0,30);
-    h+='<h3 style="font:600 16px Arial,sans-serif;margin:16px 0 0">Lote médio e entradas por cliente · últimas '+L.per.length+' semanas</h3>'+
-      tabEmail(['Cliente'].concat(L.per.map(function(p){ return p.l+' ent. · lote' }), ['Entradas','Folhas','Lote médio','Média / sem.']), rows.map(function(r){ return [esc(r.nome)].concat(L.per.map(function(p){ var x=r.porPer[p.k]; return x && x.ent? x.ent+' · '+kfl(x.lote/1000) : '' }), [r.ent, milhar(r.fl), milhar(r.lote), fmt(r.mediaPer||0, 1)]) })
-        .concat([['<b>Total</b>'].concat(L.per.map(function(p){ var x=L.tot.porPer[p.k]; return x? '<b>'+x.ent+'</b> · '+kfl(x.lote/1000) : '' }), ['<b>'+L.tot.ent+'</b>', milhar(L.tot.fl), milhar(L.tot.lote), fmt(L.tot.mediaPer||0,1)])]), [0].concat(L.per.map(function(){ return 1 }), [1,1,1,1]))+
-      (L.rows.length>30? '<p style="color:#5a6771;font-size:12px">Os 30 clientes com mais entradas. O resto em FLOW › Indicadores › Lote médio e entradas.</p>' : '') }
+    o.per=per; var L=LT.calcular(KF, o), F0=LT.histSync && LT.histSync(a-1), L0=null, mp0={};
+    if(F0){ L0=LT.calcular(F0, Object.assign({}, o, {ano:a-1, per:per.map(function(k){ return (a-1)+k.slice(4) })})); L0.rows.forEach(function(r){ mp0[r.k]=r }) }
+    var T=L.tot, T0=L0 && L0.tot, nCli=L.rows.length, nCli0=L0? L0.rows.length : null, sem4='nas últimas '+L.per.length+' semanas (S'+(+per[0].slice(6))+'–S'+(+per[per.length-1].slice(6))+')';
+    if(T0 && T0.ent){ var dl=var1(T.lote, T0.lote), de=var1(T.ent, T0.ent), df=var1(T.fl, T0.fl);
+      con.push('Lote médio '+sem4+': <b>'+milhar(T.lote)+'</b> folhas, '+(dl>=0? '<b style="color:#1e7d4f">'+pct(dl)+'</b>' : red(pct(dl)))+' face às mesmas semanas de '+(a-1)+' ('+milhar(T0.lote)+').');
+      con.push('Entradas: <b>'+T.ent+'</b> ('+(de<=0? '<b style="color:#1e7d4f">'+pct(de)+'</b>' : red(pct(de)))+' vs '+T0.ent+' em '+(a-1)+') para '+milhar(T.fl)+' folhas ('+pct(df)+'). Clientes com entradas: <b>'+nCli+'</b> ('+(nCli0!=null? (nCli-nCli0>0?'+':'')+(nCli-nCli0)+' vs '+(a-1) : '–')+').');
+      con.push(dl<0 && df>=-0.05? 'O volume mantém-se mas o lote baixou: há mais setups para as mesmas folhas.' : dl<0? 'O lote baixou e o volume também: menos folhas repartidas por mais entradas.' : 'O lote subiu: menos setups por folha produzida.');
+      var pior=L.rows.filter(function(r){ var r0=mp0[r.k]; return r0 && r.ent>=3 && r0.ent>=3 && r.lote<r0.lote }).sort(function(p,q){ return (p.lote/mp0[p.k].lote)-(q.lote/mp0[q.k].lote) }).slice(0,3);
+      if(pior.length) con.push('Maiores quedas de lote face a '+(a-1)+': '+pior.map(function(r){ return esc(r.nome)+' ('+milhar(mp0[r.k].lote)+' → '+milhar(r.lote)+')' }).join(', ')+'.');
+    } else con.push('Lote médio '+sem4+': <b>'+milhar(T.lote)+'</b> folhas em '+T.ent+' entradas, '+nCli+' clientes. (Sem histórico de '+(a-1)+' para comparar: importe-o em Lote médio e entradas › Histórico.)');
+    var baixo=L.rows.filter(function(r){ return r.ent>=4 && r.lote<T.lote*0.5 }).sort(function(p,q){ return q.ent-p.ent }).slice(0,3);
+    if(baixo.length) con.push('Muitas entradas com lote baixo (menos de metade da média): '+baixo.map(function(r){ return esc(r.nome)+' ('+r.ent+' entradas, lote '+milhar(r.lote)+')' }).join(', ')+'.');
+    var cab=['Cliente','Folhas','Entradas','Lote médio'].concat(L0? ['Entradas '+(a-1),'Lote '+(a-1),'Δ lote'] : []), num1=[0,1,1,1].concat(L0? [1,1,1] : []);
+    var lin=function(r){ var r0=mp0[r.k]; return [esc(r.nome), milhar(r.fl), r.ent, milhar(r.lote)].concat(L0? [r0? r0.ent : '–', r0? milhar(r0.lote) : '–', r0 && r0.lote? (r.lote<r0.lote? red(pct(r.lote/r0.lote-1)) : pct(r.lote/r0.lote-1)) : ''] : []) };
+    var tab=function(tit, nota, l){ return '<h3 style="font:600 16px Arial,sans-serif;margin:18px 0 0">'+tit+'</h3>'+(nota? '<p style="margin:2px 0 0;color:#5a6771;font-size:12px">'+nota+'</p>' : '')+tabEmail(cab, l.map(lin), num1) };
+    an+='<h2 style="font:600 18px Arial,sans-serif;margin:26px 0 0;border-top:2px solid #1f6b4a;padding-top:10px">Lote médio e entradas · '+sem4+(L0? ' · comparado com '+(a-1) : '')+'</h2>'+
+      tab('Top 10 clientes por volume', 'Mais folhas produzidas.', L.rows.slice().sort(function(p,q){ return q.fl-p.fl }).slice(0,10))+
+      tab('Top 10 clientes por entradas', 'Mais setups.', L.rows.slice().sort(function(p,q){ return q.ent-p.ent || q.fl-p.fl }).slice(0,10))+
+      tab('Top 10 lotes médios mais baixos', 'Clientes com 3 ou mais entradas: onde cada setup rende menos folhas.', L.rows.filter(function(r){ return r.ent>=3 }).sort(function(p,q){ return p.lote-q.lote }).slice(0,10));
+    var esc2=(cfg().clientes||[]).map(function(n){ return semAc(n).trim() }).filter(Boolean);
+    if(esc2.length){ var sel=L.rows.filter(function(r){ var t=semAc(r.nome); return esc2.some(function(n){ return t.indexOf(n)>=0 }) });
+      an+=tab('Clientes acompanhados', 'Escolhidos em Planeamento › Destinatários.', sel.length? sel.sort(function(p,q){ return q.fl-p.fl }) : []); }
+  }
+  h=h.replace('<!--CONCL-->', '<div style="background:#f1f6f3;border-left:4px solid #1f6b4a;padding:10px 14px;margin:0 0 16px"><h3 style="font:600 16px Arial,sans-serif;margin:0 0 6px">Conclusões</h3><ul style="margin:0;padding-left:18px">'+con.map(function(c){ return '<li style="margin:3px 0">'+c+'</li>' }).join('')+'</ul></div>')+an;
   h+='<p style="color:#5a6771;font-size:12px;margin-top:18px">Entrada = uma OF numa máquina na semana (setup). Lote médio = folhas ÷ entradas. Planeado em FLOW › Gestão de produção › Planeamento; executado do SAP/Fiori; programado dos planos de impressão importados na Preparação do plano. '+
     '<a href="https://flow-graphicsleader.web.app/#planeamento">Abrir no FLOW</a></p></div>';
   var txt='Planeado vs executado, semana '+s+' de '+a+'. Planeado '+milhar(X.tot.plFl)+' folhas / '+X.tot.plEnt+' entradas; executado '+milhar(X.tot.exFl)+' folhas / '+X.tot.exEnt+' entradas. '+
     (X.mais.length? 'Setups a mais: '+X.mais.map(function(r){ return r.nome+' +'+r.dEnt }).join(', ')+'.' : 'Sem setups a mais.');
-  return {assunto:'FLOW · Planeado vs executado e lote médio · semana '+s+' de '+a, html:h, texto:txt, X:X} }
+  return {assunto:'FLOW · Planeado vs executado e lote médio · semana '+s+' de '+a, html:h, texto:txt+' '+con.map(function(c){ return c.replace(/<[^>]+>/g,'') }).join(' '), X:X} }
 async function enviar(a, s, auto){ var c=cfg(), dest=(c.dest||[]).filter(Boolean); if(!dest.length) throw Object.assign(new Error('Sem destinatários: escolha-os em “Destinatários”.'), {user:1});
   if(!A.mail || !A.mail.ok()) throw Object.assign(new Error('O envio de emails não está configurado (Configuração › Email).'), {user:1});
+  if(window.KPILote && KPILote.histAsync){ try{ await KPILote.histAsync(a-1) }catch(e){} }
   var r=relatorio(a, s); await A.mail.send(dest, '', r.assunto, r.texto, [], {html:r.html});
   var env=Object.assign({}, c.env||{}); env[wkId(a,s)]={em:A.nowIso(), n:dest.length, auto:!!auto, por:quem()};
   await gravar('_cfg', {tipo:'cfg', env:env}); return dest.length }
@@ -333,7 +360,7 @@ async function autoRelatorio(arg){ var a, s;
   if((c.env||{})[wkId(a,s)]) return {ok:true, ja:true, semana:wkId(a,s)};
   await window.KPI.carregarAno(a);
   try{ var n=await enviar(a, s, true); return {ok:true, enviados:n, semana:wkId(a,s)} }catch(e){ return {ok:false, motivo:e.message} } }
-function previa(){ var r=relatorio(E.ano, E.sem);
+async function previa(){ if(window.KPILote && KPILote.histAsync){ try{ await KPILote.histAsync(E.ano-1) }catch(e){} } var r=relatorio(E.ano, E.sem);
   A.showModal('<h2>'+esc(r.assunto)+'</h2><iframe class="pl-prev" title="Pré-visualização"></iframe><div class="foot"><button class="btn" id="plPx">Fechar</button></div>', function(box){ $('plPx').onclick=A.closeModal; box.querySelector('iframe').srcdoc=r.html }) }
 
 /* ---------- destinatários, catálogo, contratos, importação ---------- */
@@ -346,6 +373,7 @@ function destinatarios(){ var c=cfg(), dest=(c.dest||[]).map(function(e){ return
     '<input type="search" id="plDq" placeholder="Procurar…" style="margin:6px 0">'+
     '<div class="pl-dest">'+U.map(function(u){ var on=dest.indexOf(u.email)>=0; return '<label class="'+(on?'on':'')+'"><input type="checkbox" value="'+esc(u.email)+'"'+(on?' checked':'')+'>'+esc(u.nome)+' <small class="muted">'+esc(u.email)+'</small></label>' }).join('')+'</div>'+
     '<label class="fld full"><span>Outros emails (um por linha)</span><textarea id="plExtra" rows="2">'+esc(extra.join('\n'))+'</textarea></label>'+
+    '<label class="fld full"><span>Clientes acompanhados no relatório (separados por vírgulas; basta parte do nome)</span><textarea id="plCli" rows="2" placeholder="Cerealis, Nestlé, Lactogal…">'+esc((c.clientes||[]).join(', '))+'</textarea></label>'+
     '<div class="foot"><span class="err" id="plDe"></span><button class="btn" id="plDx">Cancelar</button><button class="btn primary" id="plDok">Guardar</button></div>', function(box){
       $('plDx').onclick=A.closeModal;
       $('plDq').oninput=function(){ var q=semAc(this.value); box.querySelectorAll('.pl-dest label').forEach(function(l){ l.hidden=q && semAc(l.textContent).indexOf(q)<0 }) };
@@ -356,7 +384,7 @@ function destinatarios(){ var c=cfg(), dest=(c.dest||[]).map(function(e){ return
         $('plNm').innerHTML=ok+' marcados.'+(sem.length? ' <b>Sem correspondência:</b> '+esc(sem.join(', '))+' — confirme se têm conta no FLOW com email, ou escreva o email em “Outros emails”.' : '') };
       $('plDok').onclick=async function(){ var L=[].filter.call(box.querySelectorAll('.pl-dest input'), function(i){ return i.checked }).map(function(i){ return i.value });
         $('plExtra').value.split(/[\s,;]+/).map(function(x){ return x.trim().toLowerCase() }).filter(function(x){ return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(x) }).forEach(function(x){ if(L.indexOf(x)<0) L.push(x) });
-        this.disabled=true; try{ await gravar('_cfg', {tipo:'cfg', dest:L, auto:$('plAuto').checked}); A.closeModal(); A.toast(L.length+' destinatários guardados.') }catch(e){ $('plDe').textContent='Não foi possível guardar.'; this.disabled=false } } }) }
+        this.disabled=true; try{ await gravar('_cfg', {tipo:'cfg', dest:L, auto:$('plAuto').checked, clientes:$('plCli').value.split(/[,;\n]+/).map(function(x){ return x.trim() }).filter(Boolean)}); A.closeModal(); A.toast(L.length+' destinatários guardados.') }catch(e){ $('plDe').textContent='Não foi possível guardar.'; this.disabled=false } } }) }
 function catalogo(){ var C2=cat(), P=paleta(E.ano, E.sem), L=contratos(), F=factosAno(E.ano), sapCli={};
   if(F) F.forEach(function(f){ var K=KC(); if(K && K.maqInfo(f.maq).setor!=='Impressão') return; var c=nomeCli(f.cli); if(c) sapCli[c]=(sapCli[c]||0)+1 });
   var semBloco=Object.keys(sapCli).filter(function(c){ return !P.some(function(p){ return bate(c, aliasDe(p.nome)) }) }).sort(function(p,q){ return sapCli[q]-sapCli[p] }).slice(0,40);

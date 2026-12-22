@@ -77,6 +77,9 @@ function chaveBloco(n){ return chave(limpo(n)) || chave(n) }
 var STOP={ciclo:1, pack:1, packs:1, cintas:1, caixas:1, tiras:1, ensaio:1, novo:1, nova:1, cerv:1};
 function aliasDe(n){ var c=cat()[chaveBloco(n)]; if(c && c.alias && c.alias.length) return c.alias.map(chave).filter(Boolean);
   var l=limpo(n), o=[chave(l)], w=semAc(l).split(/[^a-z0-9]+/).filter(Boolean); if(w[0] && w[0].length>=4 && !STOP[w[0]]) o.push(w[0]); return o.filter(function(x){ return x.length>=3 }) }
+/* clientes do SAP que o bloco agrupa (catálogo de blocos): mostrados ao passar o rato */
+function clientesDe(n){ var c=cat()[chaveBloco(n)]; return c && c.alias && c.alias.length? c.alias.slice() : [] }
+function cliTxt(n){ var l=clientesDe(n); return l.length? '\nClientes: '+l.join(', ') : '' }
 function bate(txt, aliases){ var k=chave(txt); if(!k) return 0; var best=0;
   aliases.forEach(function(a){ if(a.length<4) return; if(k.indexOf(a)>=0 || (k.length>=4 && a.indexOf(k)>=0)) best=Math.max(best, a.length) }); return best }
 function corDe(n){ var c=cat()[chaveBloco(n)]; if(c && c.cor) return c.cor; var k=chaveBloco(n), h=0; for(var i=0;i<k.length;i++) h=(h*31+k.charCodeAt(i))>>>0; return h%8+1 }
@@ -128,7 +131,7 @@ function navSemana(pref){ var a=E.ano, s=E.sem, d=docSem(a, s), anos={}; semanas
 function pilha(m, x, esc2, maxV, ed, a, s){
   var H=360, acc=0, cap=x.cap, blocos=x.bl.map(function(b){ var v=+b.fl||0, h=maxV? v/maxV*H : 0, ini=acc; acc+=v; var exc=cap>0 && acc>cap+1e-9, parc=exc && ini<cap-1e-9, av=avisoCiclo(b.nome, a, s);
     /* só a parte acima da capacidade fica tracejada */
-    return '<div class="pl-b c'+corDe(b.nome)+(exc? (parc? ' parc' : ' exc') : '')+(E.sel==='b:'+b.id?' sel':'')+'" data-plb="'+esc2(b.id)+'"'+(ed?' draggable="true"':'')+' tabindex="0" style="height:'+Math.max(h, v>0? 3 : 0).toFixed(1)+'px'+(parc? ';--cut:'+((cap-ini)/v*100).toFixed(1)+'%' : '')+'" title="'+esc2(b.nome+' · '+milhar(v)+'k folhas'+(b.ent!==''&&b.ent!=null? ' · '+b.ent+' entradas' : '')+(exc? ' · acima da capacidade' : '')+(av? ' · '+av.txt : ''))+'">'+
+    return '<div class="pl-b c'+corDe(b.nome)+(exc? (parc? ' parc' : ' exc') : '')+(E.sel==='b:'+b.id?' sel':'')+'" data-plb="'+esc2(b.id)+'"'+(ed?' draggable="true"':'')+' tabindex="0" style="height:'+Math.max(h, v>0? 3 : 0).toFixed(1)+'px'+(parc? ';--cut:'+((cap-ini)/v*100).toFixed(1)+'%' : '')+'" title="'+esc2(b.nome+' · '+milhar(v)+'k folhas'+(b.ent!==''&&b.ent!=null? ' · '+b.ent+' entradas' : '')+(exc? ' · acima da capacidade' : '')+(av? ' · '+av.txt : '')+cliTxt(b.nome))+'">'+
       (h>=16? '<b>'+esc2(limpo(b.nome)||b.nome)+'</b><small>'+milhar(v)+'k'+(av?' ⚠':'')+'</small>' : '')+'</div>' }).join('');
   var capY=maxV? Math.min(cap/maxV*H, H) : 0;
   return '<div class="pl-pilha" data-plm="'+esc2(m.id)+'" style="height:'+H+'px">'+(cap>0? '<i class="pl-cap" style="bottom:'+capY.toFixed(1)+'px"><span>capacidade '+milhar(cap)+'k</span></i>' : '')+'<div class="pl-st">'+blocos+'</div></div>' }
@@ -140,7 +143,7 @@ function colunaMaq(m, x, maxV, ed, a, s){
     pilha(m, x, esc, maxV, ed, a, s)+
     '<table class="pl-l"><thead><tr><th>Trabalho</th><th class="n" title="Milhares de folhas">Folhas (k)</th><th class="n" title="N.º de entradas (setups)">#Entra</th><th title="O/P">O/P</th><th title="E/S">E/S</th>'+(ed?'<th></th>':'')+'</tr></thead><tbody>'+
     x.bl.map(function(b){ var av=avisoCiclo(b.nome, a, s);
-      return '<tr data-plr="'+esc(b.id)+'"'+(ed?' draggable="true"':'')+'><td class="pl-tn"><div class="pl-nm"><i class="pl-dot c'+corDe(b.nome)+'"></i>'+(ed? '<input data-plf="nome" value="'+esc(b.nome)+'" title="'+esc(b.nome)+'">' : esc(b.nome))+'</div>'+(av? '<div class="pl-av" title="'+esc(av.txt)+'">⚠ antes do ciclo ('+esc(av.c.n===1? 'semanal' : av.c.mes? 'mensal' : av.c.n+' em '+av.c.n+' sem.')+', última na S'+av.u.sem+')</div>' : '')+'</td>'+
+      return '<tr data-plr="'+esc(b.id)+'"'+(ed?' draggable="true"':'')+'><td class="pl-tn"><div class="pl-nm"><i class="pl-dot c'+corDe(b.nome)+'"></i>'+(ed? '<input data-plf="nome" value="'+esc(b.nome)+'" title="'+esc(b.nome+cliTxt(b.nome))+'">' : '<span title="'+esc(b.nome+cliTxt(b.nome))+'">'+esc(b.nome)+'</span>')+'</div>'+(av? '<div class="pl-av" title="'+esc(av.txt)+'">⚠ antes do ciclo ('+esc(av.c.n===1? 'semanal' : av.c.mes? 'mensal' : av.c.n+' em '+av.c.n+' sem.')+', última na S'+av.u.sem+')</div>' : '')+'</td>'+
         '<td class="n">'+(ed? '<input class="mono" data-plf="fl" inputmode="decimal" value="'+esc(b.fl==null?'':b.fl)+'">' : milhar(b.fl))+'</td><td class="n">'+(ed? '<input class="mono" data-plf="ent" inputmode="numeric" value="'+esc(b.ent==null?'':b.ent)+'">' : esc(b.ent==null?'':b.ent))+'</td>'+
         '<td>'+(ed? '<select data-plf="op"><option></option><option'+(b.op==='O'?' selected':'')+'>O</option><option'+(b.op==='P'?' selected':'')+'>P</option></select>' : esc(b.op||''))+'</td>'+
         '<td>'+(ed? '<select data-plf="es"><option></option><option'+(b.es==='E'?' selected':'')+'>E</option><option'+(b.es==='S'?' selected':'')+'>S</option></select>' : esc(b.es||''))+'</td>'+
@@ -161,7 +164,7 @@ function abaSemana(){
     '<div class="pl-grid">'+
       (ed? '<aside class="panel pl-pal"><div class="ph"><h2>Blocos</h2><button type="button" class="btn sm" id="plNovo">Novo</button></div><input type="search" id="plQ" placeholder="Procurar cliente…" value="'+esc(E.q)+'">'+
         '<div class="pl-chips">'+pal.filter(function(p){ return !q || p.k.indexOf(q)>=0 }).slice(0,80).map(function(p){ var c=cicloBloco(p.nome);
-          return '<button type="button" class="pl-chip'+(E.sel==='n:'+p.nome?' sel':'')+'" draggable="true" data-pln="'+esc(p.nome)+'" title="'+esc(p.nome+(c? ' · contrato: '+c.txt : '')+(p.n? ' · '+p.n+' semanas planeadas' : ''))+'"><i class="pl-dot c'+corDe(p.nome)+'"></i>'+esc(p.nome)+(c? '<small>'+esc(c.n===1? 'sem.' : c.mes? 'mês' : c.n+' sem.')+'</small>' : '')+'</button>' }).join('')+
+          return '<button type="button" class="pl-chip'+(E.sel==='n:'+p.nome?' sel':'')+'" draggable="true" data-pln="'+esc(p.nome)+'" title="'+esc(p.nome+(c? ' · contrato: '+c.txt : '')+(p.n? ' · '+p.n+' semanas planeadas' : '')+cliTxt(p.nome))+'"><i class="pl-dot c'+corDe(p.nome)+'"></i>'+esc(p.nome)+(clientesDe(p.nome).length>1? '<small>'+clientesDe(p.nome).length+' cl.</small>' : '')+(c? '<small>'+esc(c.n===1? 'sem.' : c.mes? 'mês' : c.n+' sem.')+'</small>' : '')+'</button>' }).join('')+
         (pal.length? '' : '<p class="small muted">Ainda sem blocos. Importe o Excel de planeamento ou crie um bloco novo.</p>')+'</div>'+
         '<p class="small muted">Arraste um bloco para a máquina (ou clique no bloco e depois na máquina). Depois escreva as folhas (milhares) e as entradas.</p></aside>' : '')+
       '<div class="pl-maqs">'+M.map(function(m){ return colunaMaq(m, R.maq[m.id], maxV, ed, a, s) }).join('')+'</div>'+
@@ -188,8 +191,8 @@ function porBloco(nome, maq, antesDe){ var def=blocoDef(nome, E.ano, E.sem);
 function moverBloco(id, maq, antesDe){ return mudarSemana(function(d){ var i=d.blocos.findIndex(function(x){ return x.id===id }); if(i<0) return false; var b=d.blocos.splice(i,1)[0]; b.maq=maq;
   var j=antesDe && antesDe!==id? d.blocos.findIndex(function(x){ return x.id===antesDe }) : -1; if(j>=0) d.blocos.splice(j, 0, b); else d.blocos.push(b) }) }
 function editarBloco(id){ var d=docSem(E.ano, E.sem), b=d && (d.blocos||[]).filter(function(x){ return x.id===id })[0]; if(!b) return; var ed=podeEditar() && d.estado!=='fechado', M=maqsDe(d), av=avisoCiclo(b.nome, E.ano, E.sem), c=cicloBloco(b.nome);
-  if(!ed){ A.showModal('<h2>'+esc(b.nome)+'</h2><p>'+milhar(b.fl)+'k folhas · '+esc(b.ent==null?'':b.ent)+' entradas · '+esc(b.maq)+'</p>'+(c? '<p class="small">Contrato: '+esc(c.txt)+' ('+esc(c.contrato.cliente)+')</p>' : '')+'<div class="foot"><button class="btn" id="plX">Fechar</button></div>', function(){ $('plX').onclick=A.closeModal }); return }
-  A.openForm({title:b.nome, intro:(c? 'Contrato '+esc(c.contrato.cliente)+': ciclo '+esc(c.txt)+'.' : 'Sem contrato logístico ligado a este bloco.')+(av? ' <b>'+esc(av.txt)+'.</b>' : ''),
+  if(!ed){ A.showModal('<h2>'+esc(b.nome)+'</h2><p>'+milhar(b.fl)+'k folhas · '+esc(b.ent==null?'':b.ent)+' entradas · '+esc(b.maq)+'</p>'+(c? '<p class="small">Contrato: '+esc(c.txt)+' ('+esc(c.contrato.cliente)+')</p>' : '')+(clientesDe(b.nome).length? '<p class="small">Clientes: '+esc(clientesDe(b.nome).join(', '))+'</p>' : '')+'<div class="foot"><button class="btn" id="plX">Fechar</button></div>', function(){ $('plX').onclick=A.closeModal }); return }
+  A.openForm({title:b.nome, intro:(c? 'Contrato '+esc(c.contrato.cliente)+': ciclo '+esc(c.txt)+'.' : 'Sem contrato logístico ligado a este bloco.')+(av? ' <b>'+esc(av.txt)+'.</b>' : '')+(clientesDe(b.nome).length? ' Clientes: '+esc(clientesDe(b.nome).join(', '))+'.' : ''),
     fields:[{k:'nome', l:'Trabalho', req:1}, {k:'maq', l:'Máquina', t:'select', o:M.map(function(m){ return [m.id, m.nome] }), req:1}, {k:'fl', l:'Folhas (milhares)', t:'number'}, {k:'ent', l:'N.º de entradas', t:'number'},
       {k:'op', l:'O/P', t:'select', o:[['O','O'],['P','P']]}, {k:'es', l:'E/S', t:'select', o:[['E','E'],['S','S']]}],
     values:b, del:function(){ return mudarSemana(function(x){ x.blocos=x.blocos.filter(function(y){ return y.id!==id }) }) },

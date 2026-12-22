@@ -79,7 +79,12 @@ function aliasDe(n){ var c=cat()[chaveBloco(n)]; if(c && c.alias && c.alias.leng
   var l=limpo(n), o=[chave(l)], w=semAc(l).split(/[^a-z0-9]+/).filter(Boolean); if(w[0] && w[0].length>=4 && !STOP[w[0]]) o.push(w[0]); return o.filter(function(x){ return x.length>=3 }) }
 /* clientes do SAP que o bloco agrupa (catálogo de blocos): mostrados ao passar o rato */
 function clientesDe(n){ var c=cat()[chaveBloco(n)]; return c && c.alias && c.alias.length? c.alias.slice() : [] }
-function cliTxt(n){ var l=clientesDe(n); return l.length? '\nClientes: '+l.join(', ') : '' }
+/* sem clientes no catálogo: os clientes do SAP (Impressão, factos já carregados) que o FLOW liga ao bloco pelo nome */
+var SAPC={F:null, l:[]};
+function sapClis(){ var K=window.KPI, c=K && K.carr(); if(!(c && c.ok && c.F)) return []; if(SAPC.F===c.F) return SAPC.l; var o={};
+  c.F.forEach(function(f){ var k=KC(); if(k && k.maqInfo(f.maq).setor!=='Impressão') return; var n=nomeCli(f.cli); if(n) o[n]=1 }); SAPC={F:c.F, l:Object.keys(o).sort()}; return SAPC.l }
+function cliAuto(n){ var al=aliasDe(n); return sapClis().filter(function(c){ return bate(c, al)>0 }).slice(0,10) }
+function cliTxt(n){ var l=clientesDe(n); if(l.length) return '\nClientes: '+l.join(', '); l=cliAuto(n); return l.length? '\nClientes no SAP: '+l.join(', ') : '\nSem clientes do SAP ligados (ligue-os em Blocos)' }
 function bate(txt, aliases){ var k=chave(txt); if(!k) return 0; var best=0;
   aliases.forEach(function(a){ if(a.length<4) return; if(k.indexOf(a)>=0 || (k.length>=4 && a.indexOf(k)>=0)) best=Math.max(best, a.length) }); return best }
 function corDe(n){ var c=cat()[chaveBloco(n)]; if(c && c.cor) return c.cor; var k=chaveBloco(n), h=0; for(var i=0;i<k.length;i++) h=(h*31+k.charCodeAt(i))>>>0; return h%8+1 }
@@ -151,6 +156,7 @@ function colunaMaq(m, x, maxV, ed, a, s){
     '</tbody><tfoot><tr><td><b>Total</b></td><td class="n mono"><b>'+milhar(x.fl)+'</b></td><td class="n mono"><b>'+(x.ent||'')+'</b></td><td colspan="'+(ed?3:2)+'"></td></tr></tfoot></table>'+
     (ed? '<p class="small muted pl-drop">Arraste para aqui um bloco'+(E.sel && E.sel.slice(0,2)==='n:'? ' — ou clique para pôr <b>'+esc(E.sel.slice(2))+'</b>' : '')+'</p>' : '')+'</section>' }
 function abaSemana(){
+  factosAno(Math.min(E.ano, hoje().ano));   /* clientes do SAP para os avisos ao passar o rato */
   var a=E.ano, s=E.sem, d=docSem(a, s), fech=d && d.estado==='fechado', ed=podeEditar() && !fech, R=contas(d, a, s), M=maqsDe(d);
   var maxV=Math.max.apply(null, M.map(function(m){ var x=R.maq[m.id]; return Math.max(x.cap, x.fl) }).concat([1]))*1.06;
   var pal=paleta(a, s), q=chave(E.q), vazio=!d || !(d.blocos||[]).length, ant=anterior(a, s), dAnt=A.get(COL, wkId(ant.ano, ant.sem));

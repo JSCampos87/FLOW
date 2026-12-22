@@ -1,13 +1,15 @@
 // Prepress › MM novo (pedido do João, 22/12/2026): lista dos MM (8000…) já produzidos, tirada das bases de dados anuais de produção
 // (BD!_AAAA.xlsx, folha "SAP Document Export", coluna "Material (OF)"). Um MM é novo se não foi produzido em nenhum dos anos lidos.
 // Lê os ficheiros em streaming (são grandes: ~200 MB) e grava %LOCALAPPDATA%\FLOW\historico\mm_produzidos.csv  (MM;último ano;n.º OF).
-// Depois, em FLOW › Preparação de ordens › "MM já produzidos", escolhe-se esse ficheiro. Os dados da empresa nunca entram no Git.
-// Uso: node scripts/mm_produzidos.mjs "…\BD!2024Final.xlsx" "…\BD!_2025.xlsx" "…\BD!_2026.xlsx"
+// Com --enviar, entra no FLOW (Edge escondido, conta guardada; ver mm_produzidos.ps1) e junta a lista a prep/_mmconh (Prepress.juntarProduzidos).
+// Depois disso a lista mantém-se sozinha: kpi_fiori.mjs junta, todas as semanas, os MM produzidos na semana importada. Os dados da empresa nunca entram no Git.
+// Uso: node scripts/mm_produzidos.mjs "…\BD!2024Final.xlsx" "…\BD!_2025.xlsx" "…\BD!_2026.xlsx" [--enviar]
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { spawn } from 'node:child_process';
 
-const FICHS = process.argv.slice(2);
+const ENVIAR = process.argv.includes('--enviar'), FICHS = process.argv.slice(2).filter(a => a !== '--enviar');
 if (!FICHS.length || FICHS.some(f => !fs.existsSync(f))) { console.error('Uso: node scripts/mm_produzidos.mjs "BD!_AAAA.xlsx" […]'); process.exit(1); }
 const log = (...m) => console.log(new Date().toISOString().slice(11, 19), ...m);
 
@@ -55,3 +57,26 @@ const dir = path.join(process.env.LOCALAPPDATA || '.', 'FLOW', 'historico'); fs.
 const dest = path.join(dir, 'mm_produzidos.csv');
 fs.writeFileSync(dest, 'MM;Ultimo ano;OF\r\n' + Object.keys(MM).sort().map(k => k + ';' + MM[k].ano + ';' + MM[k].ofs.size).join('\r\n') + '\r\n');
 log('Gravado', dest, '·', Object.keys(MM).length, 'MM');
+
+/* ---------- --enviar: junta a lista no FLOW ---------- */
+if (ENVIAR) {
+  const EDGE = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(f => fs.existsSync(f));
+  const PERFIL = path.join(process.env.LOCALAPPDATA, 'FLOW', 'edge-kpi'), sleep = ms => new Promise(r => setTimeout(r, ms)), port = 9300 + Math.floor(Math.random() * 500);
+  const pr = spawn(EDGE, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + PERFIL, '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+  try {
+    let pg; for (let i = 0; i < 80 && !pg; i++) { try { pg = (await (await fetch('http://127.0.0.1:' + port + '/json')).json()).find(t => t.type === 'page'); } catch (e) {} if (!pg) await sleep(500); }
+    const ws = new WebSocket(pg.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; }); let id = 0; const esp = {};
+    ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && esp[d.id]) { esp[d.id](d); delete esp[d.id]; } };
+    const send = (method, params = {}) => new Promise(r => { const i = ++id; esp[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
+    const ev = async e => { const r = await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'erro'); return r.result?.result?.value; };
+    const esperar = async (e, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await ev(e)) return true; } catch (x) {} await sleep(1000); } return false; };
+    await send('Page.navigate', { url: 'https://flow-graphicsleader.web.app/#prepress' });
+    await esperar("!!document.getElementById('lgE') || !!(window.App && App.S && App.S.booted && App.S.uid)", 90000);
+    if (await ev("!!document.getElementById('lgE')")) await ev('(function(){ document.getElementById("lgE").value=' + JSON.stringify(process.env.FLOW_EMAIL || '') + '; document.getElementById("lgP").value=' + JSON.stringify(process.env.FLOW_PASS || '') + '; document.getElementById("lgF").requestSubmit(); return 1 })()');
+    if (!await esperar('!!(window.Prepress && Prepress.juntarProduzidos && App.S.booted && App.S.uid)', 120000)) throw new Error('FLOW: sem a Preparação (login?).');
+    await sleep(4000);
+    const m = {}; Object.keys(MM).forEach(k => { m[k] = String(MM[k].ano || ''); });
+    log('FLOW:', await ev('Prepress.juntarProduzidos(' + JSON.stringify(m) + ').then(function(x){ return JSON.stringify(x) })'));
+    ws.close();
+  } finally { pr.kill(); }
+}

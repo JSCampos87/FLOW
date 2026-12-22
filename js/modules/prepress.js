@@ -470,5 +470,17 @@ function programado(ini, fim){ var vistos={}, mae={}, out=[];
       if(r && r.mae){ if(mae[r.mae]) fl=0; else { mae[r.mae]=1; if(r.folhas) fl=r.folhas } }
       out.push({of:of, maq:(p.maq||{})[of]||m, d:h.ini.d, h:h.ini.h, fl:fl, mm:s.material||'', desc:s.descricao||'', cli:cliNome(specMM(s.material))||'', lido:!!s.ops}) }) });
   return out }
-window.Prepress={extrair:extrair, analisa:analisa, nSap:nSap, formato:formato, conferir:conferir, programado:programado};
+/* MM produzidos, atualizados sozinhos (João, 22/12/2026: «sempre que se carrega um plano, analisas o que é novo com base na BD de 24, 25 e 26»):
+   - 2024 e 2025 (e 2026 até à última BD): scripts/mm_produzidos.ps1 lê as BD!_AAAA.xlsx e chama juntarProduzidos uma vez;
+   - 2026: todas as semanas, depois da importação do Fiori nos Indicadores, scripts/kpi_fiori.mjs chama mmDoAno(ano)
+     (MM com folhas produzidas nos factos dos Indicadores). Fica tudo em prep/_mmconh.mms {<mm>: 'AAAA' (último ano produzido)}. */
+async function juntarProduzidos(m){ var rc=A.get(COL,'_mmconh'), mms=Object.assign({}, (rc&&rc.mms)||{}), n=0, at=0;
+  Object.keys(m||{}).forEach(function(mm){ if(!/^[1-9]\d{9}$/.test(mm)) return; var y=String(m[mm]||''), v=mms[mm];
+    if(!v){ mms[mm]=y||A.today(); n++ } else if(typeof v==='string' && y && v.slice(0,4)<y){ mms[mm]=y; at++ } });
+  if(n || at) await A.put(COL, '_mmconh', Object.assign({}, rc? A.clean(rc) : {}, {mms:mms, atualizado:{em:new Date().toISOString(), por:quem(), novos:n}}));
+  _conh=null; return {novos:n, atualizados:at, total:Object.keys(mms).length} }
+async function mmDoAno(ano){ var K=window.KPI; if(!K || !K.carregarAno) throw new Error('Sem os Indicadores de produção.'); ano=+ano||new Date().getFullYear();
+  await K.carregarAno(ano); var c=K.carr(); if(!(c && c.ok)) throw new Error('Não foi possível ler os Indicadores de '+ano+'.'); var m={};
+  (c.F||[]).forEach(function(x){ if(x.qOut>0 && x.mat) m[String(x.mat)]=String(ano) }); return juntarProduzidos(m) }
+window.Prepress={extrair:extrair, analisa:analisa, nSap:nSap, formato:formato, conferir:conferir, programado:programado, juntarProduzidos:juntarProduzidos, mmDoAno:mmDoAno};
 })();

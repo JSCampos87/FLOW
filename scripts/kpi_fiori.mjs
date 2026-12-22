@@ -117,11 +117,27 @@ async function relatorio(de) {
   } finally { b.fechar(); }
 }
 
+// 4) Preparação (22/12/2026): os MM produzidos na semana importada passam à lista dos MM já produzidos (o NOVO dos planos da prepress).
+async function mmProduzidos(ano) {
+  const b = await abrir();
+  try {
+    await b.ir(FLOW.replace('#kpi-sap', '#prepress'));
+    await b.esperar(`!!document.getElementById('lgE') || !!(window.App && App.S && App.S.booted && App.S.uid)`, 90000);
+    if (await b.ev(`!!document.getElementById('lgE')`)) {
+      await b.ev(`(function(){ document.getElementById('lgE').value=${JSON.stringify(process.env.FLOW_EMAIL || '')}; document.getElementById('lgP').value=${JSON.stringify(process.env.FLOW_PASS || '')}; document.getElementById('lgF').requestSubmit(); return 1 })()`);
+    }
+    if (!await b.esperar(`!!(window.Prepress && Prepress.mmDoAno && window.KPI && App.S.booted && App.S.uid && App.list('kpi_idx').length)`, 120000)) throw new Error('FLOW: sem a Preparação ou os Indicadores.');
+    await sleep(3000);
+    log('Preparação: MM produzidos', await b.ev(`Prepress.mmDoAno(${+ano}).then(function(x){ return JSON.stringify(x) })`));
+  } finally { b.fechar(); }
+}
+
 try {
   if (!EDGE) throw new Error('Microsoft Edge não encontrado.');
   if (!A.saida) throw new Error('Falta --saida.');
   if (!A['so-importar']) { if (!A.de || !A.ate) throw new Error('Falta --de / --ate.'); await exportar(A.de, A.ate, A.saida); }
   if (!A['so-exportar']) await importar(A.saida, !!A.ensaio);
   if (!A['so-exportar'] && !A.ensaio && A.de) { try { await relatorio(A.de); } catch (e) { log('Planeamento: relatório não enviado:', e.message); } }
+  if (!A['so-exportar'] && !A.ensaio) { const anos = [...new Set([A.de, A.ate].filter(Boolean).map(d => +String(d).slice(0, 4)))]; for (const a of (anos.length ? anos : [new Date().getFullYear()])) { try { await mmProduzidos(a); } catch (e) { log('Preparação: MM produzidos não atualizados:', e.message); } } }
   log('OK');
 } catch (e) { log('ERRO', e.message); process.exit(1); }

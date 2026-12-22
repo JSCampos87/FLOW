@@ -141,7 +141,7 @@ function rfDetalhe(id){
    Pasta: <base>/<ano>/Rec<n>_<ano>  (ex.: RF-2026-185 → 2026/Rec185_2026); o modelo pode ser mudado.
    O mesmo para as reclamações de clientes (FIQ, pedido do Carlos Oliveira, 22/12/2026): config/fiqPasta e índice flow_fiq_docs/<ano>. */
 var PT={RF:{cfg:'rfPasta', col:'rf_docs', re:/^RF-(\d{4})-0*(\d+)$/i, modelo:'{ano}/Rec{n}_{ano}', nome:'Reclamações a Fornecedores', ex:'RF-2026-185 → 2026/Rec185_2026', script:'indice_rf.ps1'},
-  FIQ:{cfg:'fiqPasta', col:'fiq_docs', re:/^FIQ-(\d{4})-0*(\d+)$/i, modelo:'{ano}/FIQ{n}_{ano}', nome:'Reclamações de Clientes', ex:'FIQ-2026-12 → 2026/FIQ12_2026', script:'indice_rf.ps1 -Tipo FIQ'}};
+  FIQ:{cfg:'fiqPasta', col:'fiq_docs', re:/^FIQ-(\d{4})-0*(\d+)$/i, modelo:'{ano}/Fotos Reclamações de Clientes/FIQ{n}_{ano}', nome:'Reclamações de Clientes', ex:'FIQ-2026-12 → 2026/Fotos Reclamações de Clientes/FIQ12_2026', script:'indice_rf.ps1 -Tipo FIQ'}};
 function tipoDe(r, t){ return t || (/^FIQ-/i.test(String(r&&r.numero||''))? 'FIQ' : 'RF') }
 function rfLoc(r, t){ var P=PT[tipoDe(r,t)];
   var c=A.cfg(P.cfg), base=String(c.base||'').trim().replace(/\/+$/,''); if(!base) return null;

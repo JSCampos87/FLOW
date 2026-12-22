@@ -100,7 +100,7 @@ function maqDe(l){ var u=String(l).toUpperCase(), lista=MAQS.concat((A.maquinas?
    de cada um (ex.: 4 × Juliana + 8 × Caldo Verde). Fica em ex:{OF:[{mm,d,q,n}]} (pedido do João, 15/12/2026). */
 /* data e hora do plano (João, 22/12/2026: a prepress guia-se pelo início e fim de cada OF no plano).
    Tira de cada linha, a partir da OF, as datas com hora (22.12.2026 06:00, 22/12 06:00, 2026-12-22 06:00) ou só horas; a 1.ª é o início, a 2.ª o fim. */
-function horasDe(l){ var o=[], re=/(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[.\/-](\d{1,2})(?:[.\/-](\d{2,4}))?)?(?:[ T,]+|^|(?=\D))?\b(\d{1,2})[:h](\d{2})(?::\d{2})?\b/g, m, ano=A.today? A.today().slice(0,4) : '';
+function horasDe(l){ var o=[], re=/(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[.\/-](\d{1,2})(?:[.\/-](\d{2,4}))?)?(?:\s*[-–T,]\s*|\s+)?\b(\d{1,2})[:h](\d{2})(?::\d{2})?\b/g, m, ano=A.today? A.today().slice(0,4) : '';
   while((m=re.exec(l))){ var hh=+m[7], mi=+m[8]; if(hh>23 || mi>59) continue; var d='';
     if(m[1]) d=m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2);
     else if(m[4] && +m[5]>=1 && +m[5]<=12 && +m[4]<=31){ var y=m[6]? (m[6].length===2? '20'+m[6] : m[6]) : ano; d=y+'-'+('0'+m[5]).slice(-2)+'-'+('0'+m[4]).slice(-2) }
@@ -244,10 +244,10 @@ var _conh=null;
 function regConh(){ return (A.get(COL,'_mmconh')||{}).mms||{} }
 function modeloQC(){ return (A.get(COL,'_qc')||{}).itens||[] }
 function conhecidos(){
-  var D=docs(), pr=A.list('producao'), fi=(S.hist&&S.hist.fii)||[], k=D.length+'|'+pr.length+'|'+fi.length+'|'+D.reduce(function(t,d){ return t+(d.prep? 1 : 0) },0);
+  var D=docs(), pr=A.list('producao'), fi=(S.hist&&S.hist.fii)||[], kc=window.KPI && window.KPI.carr && window.KPI.carr(), kf=(kc && kc.ok && kc.F)||[], k=D.length+'|'+pr.length+'|'+fi.length+'|'+kf.length+'|'+D.reduce(function(t,d){ return t+(d.prep? 1 : 0) },0);
   if(_conh && _conh.k===k) return _conh.v;
   var v={}, add=function(mm, of){ mm=String(mm||'').trim(); if(!mm) return; (v[mm]=v[mm]||[]).push(String(of||'')) };
-  pr.forEach(function(r){ add(r.mm, r.of) }); fi.forEach(function(r){ add(r.mm, r.of||'fii') });
+  pr.forEach(function(r){ add(r.mm, r.of) }); fi.forEach(function(r){ add(r.mm, r.of||'fii') }); kf.forEach(function(f){ if(f.qOut>0) add(f.mat, f.of) });
   D.forEach(function(d){ if(!d.prep || !d.sapJson || !d.of) return; try{ var j=JSON.parse(d.sapJson); (j.ex||[]).forEach(function(e){ add(e.mm, d.of) }); if(!(j.ex||[]).length) add(j.material, d.of) }catch(e){} });
   _conh={k:k, v:v}; return v }
 function mmConhecido(mm, ofs){ var r=regConh()[mm]; if(r && (typeof r==='string' || ofs.indexOf(r.of)<0)) return true;
@@ -257,7 +257,7 @@ function mmsNovos(of, a){ if(!a) return []; var ofs=grupo(of).concat([of]), vist
 function qcFeito(of){ var d=ofDoc(of); return !!(d && d.qc && d.qc.em) }
 function precisaQC(of){ var s=sap(of); if(!s || s.erro || !modeloQC().length) return false; return mmsNovos(of, analisa(s)).length>0 && !grupo(of).some(qcFeito) }
 function gestorPrep(){ return S.nivel==='master' || S.nivel==='gestor' || S.admin || (A.can && A.can('prepress')) }
-function iconeNovo(n){ return '<span class="pill warn pp-new" title="MM novo: sem produção anterior no FLOW. Preencha a checklist de controlo de qualidade antes de marcar como preparado.">NOVO'+(n>1? ' ×'+n : '')+'</span> ' }
+function iconeNovo(n){ return '<span class="pill warn pp-new" title="MM novo: não foi produzido em 2024, 2025 nem 2026 (bases de dados de produção) nem noutra OF do FLOW. Preencha a checklist de controlo de qualidade antes de marcar como preparado.">NOVO'+(n>1? ' ×'+n : '')+'</span> ' }
 function fmtQC(it, v){ if(v==null || v==='') return '–'; if(it.t==='ok') return v==='C'? 'Conforme' : v==='NC'? 'Não conforme' : v==='NA'? 'Não aplicável' : v; return String(v)+(it.un? ' '+it.un : '') }
 function foraQC(it, v){ if(it.t==='ok') return v==='NC'; if(it.t!=='num' || v==null || v==='') return false; return (it.min!=null && it.min!=='' && v<+it.min) || (it.max!=null && it.max!=='' && v>+it.max) }
 function blocoQC(of, a){ var nv=mmsNovos(of, a), d=ofDoc(of), q=d&&d.qc, M=modeloQC();
@@ -291,17 +291,17 @@ async function naoNovo(lista){ var rc=A.get(COL,'_mmconh'), mms=Object.assign({}
   lista.forEach(function(mm){ mms[mm]={em:em, por:quem(), of:'', f:'marcado'} }); await A.put(COL, '_mmconh', Object.assign({}, rc? A.clean(rc) : {}, {mms:mms})) }
 /* lista de MM já produzidos (uma vez, ex.: exportação da SAP de entregas ou ordens dos últimos anos): Excel, CSV ou texto colado */
 function conhForm(){ var achados=[];
-  A.showModal('<h2>MM já produzidos</h2><p class="muted" style="margin:-6px 0 0">Para o FLOW saber que MM são novos, carregue uma vez a lista dos MM já produzidos (ex.: exportação da SAP com as ordens ou entregas dos últimos anos). Serve qualquer Excel, CSV ou texto: o FLOW tira os códigos de 10 algarismos.</p>'+
+  A.showModal('<h2>MM já produzidos</h2><p class="muted" style="margin:-6px 0 0">Para o FLOW saber que MM são novos, carregue uma vez a lista dos MM já produzidos (ex.: exportação da SAP com as ordens ou entregas dos últimos anos). Serve qualquer Excel, CSV ou texto: o FLOW tira os códigos de 10 algarismos. A lista das bases de dados de produção (2024 a 2026) sai de <span class="mono">scripts/mm_produzidos.mjs</span> (mm_produzidos.csv).</p>'+
     '<p class="small">Hoje o FLOW conhece <b>'+Object.keys(regConh()).length+'</b> MM pela lista e <b>'+Object.keys(conhecidos()).length+'</b> pela produção, FII e preparações.</p>'+
     '<label class="btn">Escolher ficheiro<input type="file" id="mcF" hidden accept=".xlsx,.xls,.xlsm,.csv,.txt"></label><textarea id="mcT" rows="4" placeholder="Ou cole aqui a lista" style="width:100%;margin-top:8px"></textarea>'+
     '<div id="mcS" class="small muted" style="margin:8px 0"></div><div class="foot"><button class="btn" id="mcX">Fechar</button><button class="btn primary" id="mcOk" disabled>Juntar à lista</button></div>', function(){
-    var ler=function(t){ var v={}; (String(t).match(/\b[1-9]\d{9}\b/g)||[]).forEach(function(m){ v[m]=1 }); achados=Object.keys(v); var nv=achados.filter(function(m){ return !regConh()[m] }).length;
+    var anos={}, ler=function(t){ var v={}; anos={}; String(t).split(/\r?\n/).forEach(function(l){ var y=/[;,\t](20\d\d)\b/.exec(l); (l.match(/\b[1-9]\d{9}\b/g)||[]).forEach(function(m){ v[m]=1; if(y && !(anos[m]>=y[1])) anos[m]=y[1] }) }); achados=Object.keys(v); var nv=achados.filter(function(m){ return !regConh()[m] || anos[m] }).length;
       document.getElementById('mcS').textContent=achados.length? achados.length+' MM encontrados, '+nv+' ainda não estavam na lista.' : 'Não encontrei códigos de MM.'; document.getElementById('mcOk').disabled=!nv };
     document.getElementById('mcX').onclick=A.closeModal; document.getElementById('mcT').oninput=function(){ ler(this.value) };
     document.getElementById('mcF').onchange=async function(e){ var f=e.target.files[0]; if(!f) return;
       try{ if(/\.(csv|txt)$/i.test(f.name)) ler(await f.text()); else { await A.loadX(); var wb=XLSX.read(await f.arrayBuffer(),{type:'array'}), t=''; wb.SheetNames.forEach(function(n){ t+=XLSX.utils.sheet_to_csv(wb.Sheets[n])+'\n' }); ler(t) } }catch(err){ document.getElementById('mcS').textContent='Não foi possível ler o ficheiro.' } };
     document.getElementById('mcOk').onclick=async function(){ this.disabled=true; var rc=A.get(COL,'_mmconh'), mms=Object.assign({}, (rc&&rc.mms)||{}), hoje=A.today(), n=0;
-      achados.forEach(function(m){ if(!mms[m]){ mms[m]=hoje; n++ } });
+      achados.forEach(function(m){ if(!mms[m] || (anos[m] && typeof mms[m]==='string' && mms[m]<anos[m])){ if(!mms[m]) n++; mms[m]=anos[m]||hoje } });
       try{ await A.put(COL, '_mmconh', Object.assign({}, rc? A.clean(rc) : {}, {mms:mms})); A.closeModal(); A.toast(n+' MM juntos à lista de já produzidos.') }catch(err){ this.disabled=false; A.toast('Não foi possível gravar.') } } }) }
 /* checklist do MM novo: uma linha por ponto «Grupo | Ponto | tipo | unidade ou opções | mín | máx»; tipo ok (conforme / não conforme / não aplicável), num, texto ou opcoes (a;b;c) */
 function modeloForm(){ var M=modeloQC(), txt=M.map(function(it){ return [it.g||'', it.l, it.t, it.t==='opcoes'? (it.o||[]).join(';') : (it.un||''), it.min==null? '' : it.min, it.max==null? '' : it.max].join(' | ').replace(/( \| )+$/,'') }).join('\n');

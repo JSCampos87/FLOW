@@ -1206,6 +1206,7 @@ tr.si-g td{background:var(--surface-2)}
 .pp-artc{max-width:320px}
 .pp-art{display:inline-block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .pp-new{font-weight:700;letter-spacing:.04em;vertical-align:1px}
+.pp-hora{display:block;margin-top:2px;font:600 11.5px/1.3 var(--f-mono);color:var(--fg)}
 .pp-qc{margin-top:12px;padding:10px 12px;border:1px solid var(--warn-soft);border-radius:10px;background:var(--surface)}
 .pp-qc h4{margin:0 0 6px}
 .pp-qct{max-width:620px;margin:6px 0}

@@ -98,9 +98,20 @@ function maqDe(l){ var u=String(l).toUpperCase(), lista=MAQS.concat((A.maquinas?
   for(var i=0;i<lista.length;i++){ if(lista[i] && u.indexOf(lista[i])>=0) return lista[i] } return '' }
 /* além das OF, o plano traz por referência (MM) a quantidade e o «Nº Exemplares»: numa folha com vários modelos é a proporção
    de cada um (ex.: 4 × Juliana + 8 × Caldo Verde). Fica em ex:{OF:[{mm,d,q,n}]} (pedido do João, 15/12/2026). */
+/* data e hora do plano (João, 22/12/2026: a prepress guia-se pelo início e fim de cada OF no plano).
+   Tira de cada linha, a partir da OF, as datas com hora (22.12.2026 06:00, 22/12 06:00, 2026-12-22 06:00) ou só horas; a 1.ª é o início, a 2.ª o fim. */
+function horasDe(l){ var o=[], re=/(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[.\/-](\d{1,2})(?:[.\/-](\d{2,4}))?)?(?:[ T,]+|^|(?=\D))?\b(\d{1,2})[:h](\d{2})(?::\d{2})?\b/g, m, ano=A.today? A.today().slice(0,4) : '';
+  while((m=re.exec(l))){ var hh=+m[7], mi=+m[8]; if(hh>23 || mi>59) continue; var d='';
+    if(m[1]) d=m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2);
+    else if(m[4] && +m[5]>=1 && +m[5]<=12 && +m[4]<=31){ var y=m[6]? (m[6].length===2? '20'+m[6] : m[6]) : ano; d=y+'-'+('0'+m[5]).slice(-2)+'-'+('0'+m[4]).slice(-2) }
+    o.push({d:d, h:('0'+hh).slice(-2)+':'+('0'+mi).slice(-2)}) }
+  return o }
+function fmtHora(x){ if(!x || !x.ini) return ''; var dm=function(d){ return d? d.slice(8,10)+'/'+d.slice(5,7)+' ' : '' }, i=x.ini, f=x.fim;
+  if(!f) return dm(i.d)+i.h; return dm(i.d)+i.h+'–'+(f.d && f.d!==i.d? dm(f.d) : '')+f.h }
 function extrair(txt){ var vistos={}, r=[], maq='', cur=null, ult=null;
   String(txt).split(/\r?\n/).forEach(function(l){ var m2=maqDe(l); if(m2) maq=m2;
     var re=/(?:^|\D)(1[12]\d{5}|30\d{5})(?!\d)/g, m; while((m=re.exec(l))){ if(vistos[m[1]]){ cur=r.filter(function(x){ return x.of===m[1] })[0]||cur; continue } vistos[m[1]]=1; cur={of:m[1], maq:m2||maq}; r.push(cur); ult=null }
+    if(cur && !(cur.hora && cur.hora.fim)){ var pos=l.indexOf(cur.of), hs=horasDe(pos>=0? l.slice(pos+cur.of.length) : l); hs.forEach(function(h){ if(!cur.hora) cur.hora={ini:h}; else if(!cur.hora.fim){ if(!h.d) h.d=''; cur.hora.fim=h } }) }
     var mm=l.match(/(?:^|\D)([38]000\d{6})(?!\d)/);
     if(mm && cur){ var q=l.match(/([\d.]+)\s*UN\b/), d=l.slice(l.indexOf(mm[1])+mm[1].length).replace(/\s+[\d.]+\s*UN\b.*$/,'').trim();
       cur.ex=cur.ex||[]; ult=cur.ex.filter(function(e){ return e.mm===mm[1] })[0]; if(!ult){ ult={mm:mm[1], d:d.slice(0,60), q:q? +q[1].replace(/\./g,'') : null, n:null}; cur.ex.push(ult) } }
@@ -123,6 +134,7 @@ function lerFicheiro(f){
   var n=f.name.toLowerCase();
   if(/\.pdf$/.test(n)) return f.arrayBuffer().then(textoPdf);
   if(/\.(xlsx|xlsm|xls)$/.test(n)) return A.loadX().then(function(){ return f.arrayBuffer() }).then(function(b){ var wb=XLSX.read(b,{type:'array'});
+    wb.SheetNames.forEach(function(s){ var sh=wb.Sheets[s]; Object.keys(sh).forEach(function(k){ var c=sh[k]; if(k[0]==='!' || !c || c.t!=='n' || !c.z || !XLSX.SSF.is_date(c.z)) return; c.w=XLSX.SSF.format(c.v%1? (c.v>=1? 'dd.mm.yyyy hh:mm' : 'hh:mm') : 'dd.mm.yyyy', c.v) }) });
     return wb.SheetNames.map(function(s){ return XLSX.utils.sheet_to_csv(wb.Sheets[s],{FS:'\t'}) }).join('\n') });
   return f.text() }
 function conferir(novas, antigo){
@@ -135,9 +147,9 @@ function pedirSap(ofs){ var f=A.get(COL,'_fila')||{}, s={}; (f.ofs||[]).concat(o
 function gravarPlano(){
   var P=E.pre; if(!P || !P.ofs.length) return Promise.resolve();
   var em=new Date().toISOString(), id='plano_'+em.replace(/\D/g,'').slice(0,14), lista=P.ofs.map(function(x){ return x.of }), maq={};
-  var ex={}; P.ofs.forEach(function(x){ if(x.maq) maq[x.of]=x.maq; if(x.ex && x.ex.some(function(e){ return e.n })) ex[x.of]=x.ex });
+  var ex={}, hora={}; P.ofs.forEach(function(x){ if(x.maq) maq[x.of]=x.maq; if(x.hora) hora[x.of]=x.hora; if(x.ex && x.ex.some(function(e){ return e.n })) ex[x.of]=x.ex });
   var pm=maqDoPlano(maq, P.nome), conf=conferir(lista, planosDe(pm)[0]);
-  return A.put(COL, id, {tipo:'plano', em:em, por:quem(), ficheiro:P.nome||'', maquina:pm, ofs:lista, maq:maq, ex:ex, conf:conf})
+  return A.put(COL, id, {tipo:'plano', em:em, por:quem(), ficheiro:P.nome||'', maquina:pm, ofs:lista, maq:maq, ex:ex, hora:hora, conf:conf})
     .then(function(){ return pedirSap(lista) }).then(function(){ E.pre=null; E.plano=null; if(pm) E.pm=pm; E.f=conf.prepMantidas.length||conf.prepSairam.length? 'conf' : 'por'; A.toast('Plano importado: '+lista.length+' OF. O SAP é lido pelo leitor do FLOW.'); A.render() }) }
 
 /* ---------- ficha do MM para a prepress (pedido da Prepress, 15/12/2026): cliente, montagem, cartolina base, verniz e exceções.
@@ -307,7 +319,7 @@ function modeloForm(){ var M=modeloQC(), txt=M.map(function(it){ return [it.g||'
 function linha(of, i, P){
   var s=sap(of), e=estado(of), d=ofDoc(of), a=s&&!s.erro? comPlano(analisa(s), of) : null, aberto=!!E.abre[of]&&!!a;
   /* pode marcar mesmo sem dados do SAP (Albino, 16/12/2026: OF preparadas ficavam presas «à espera do SAP»); sem SAP o visto fica sem impressão digital e não passa a «A verificar» */
-  var chk=d&&d.prep, pm=maqPlano(P), mq=(a&&a.maq)||(P.maq&&P.maq[of])||'';
+  var hp=fmtHora(P.hora&&P.hora[of]), chk=d&&d.prep, pm=maqPlano(P), mq=(a&&a.maq)||(P.maq&&P.maq[of])||'';
   var art='', exs='', cart='', cha='';
   if(a){ var pr=a.ex.filter(function(x){ return x.eu })[0]||a.ex[0], tot=a.ex.reduce(function(t,x){ return t+(x.n||0) },0);
     var nvo=mmsNovos(of, a); art=(nvo.length? iconeNovo(nvo.length) : '')+'<span class="pp-art">'+esc(pr? (pr.d||pr.mm) : '')+'</span>'+(a.ex.length>1? ' <span class="pill mute">+'+(a.ex.length-1)+' SKU</span>' : '');
@@ -317,7 +329,7 @@ function linha(of, i, P){
   var r='<tr class="pp-r'+(e.k==='ok'?' feito':'')+(aberto?' aberto':'')+(a?' pode':'')+'" data-of="'+esc(of)+'"'+(a? ' tabindex="0" aria-expanded="'+aberto+'"' : '')+'>'+
     '<td class="pp-ck"><label class="pp-lbl" title="Já preparado"><input type="checkbox" data-ck="'+esc(of)+'"'+(chk?' checked':'')+' aria-label="Já preparado: OF '+esc(of)+'"></label></td>'+
     '<td class="num muted">'+(i+1)+'</td>'+
-    '<td><b class="mono">'+esc(of)+'</b>'+(mq&&mq!==pm? ' <small class="muted">'+esc(mq)+'</small>' : '')+'</td>'+
+    '<td><b class="mono">'+esc(of)+'</b>'+(mq&&mq!==pm? ' <small class="muted">'+esc(mq)+'</small>' : '')+(hp? '<small class="pp-hora" title="Início e fim no plano">'+esc(hp)+'</small>' : '')+'</td>'+
     '<td class="pp-artc">'+(a? art : (s&&s.erro? '<span class="pill bad">'+esc(s.erro)+'</span>' : sapIco()+' <span class="muted small">à espera da SAP</span>'))+'</td>'+
     '<td class="num pp-nw">'+(a? exs : '')+'</td>'+
     '<td class="num pp-nw">'+(a? (a.rede? fN(a.rede.folhas)+' FL' : esc(a.folhas)) : '')+'</td>'+
@@ -328,7 +340,7 @@ function linha(of, i, P){
     '<td class="pp-chev">'+(a? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(aberto?'m6 15 6-6 6 6':'m6 9 6 6 6-6')+'"/></svg>' : '')+'</td></tr>';
   if(aberto) r+='<tr class="pp-dr"><td colspan="11"><div class="pp-x">'+
     '<div><h4>SKU e exemplares por folha'+(a.combinada? ' <span class="pill info">Folha combinada · '+a.ex.length+' SKU</span>' : '')+'</h4>'+pillsEx(a, of)+propFolha(of, a, P)+'</div>'+
-    '<div><h4>Cartolina e formato</h4>'+celMat(a.cart, true)+'<h4>Chapas</h4>'+celMat(a.chapas, true)+'<h4>Folhas</h4>'+(a.rede? fN(a.rede.folhas)+' FL <small class="muted">(OF mãe '+esc(a.rede.mae)+')</small>' : esc(a.folhas||'–'))+(a.ini? ' <small class="muted">· início '+esc(a.ini)+'</small>' : '')+'</div>'+
+    '<div>'+(hp? '<h4>No plano</h4><b class="mono">'+esc(hp)+'</b>' : '')+'<h4>Cartolina e formato</h4>'+celMat(a.cart, true)+'<h4>Chapas</h4>'+celMat(a.chapas, true)+'<h4>Folhas</h4>'+(a.rede? fN(a.rede.folhas)+' FL <small class="muted">(OF mãe '+esc(a.rede.mae)+')</small>' : esc(a.folhas||'–'))+(a.ini? ' <small class="muted">· início '+esc(a.ini)+'</small>' : '')+'</div>'+
     '<div><h4>Tintas e verniz</h4>'+celTintas(a)+'</div></div>'+blocoQC(of, a)+
     '<div class="acts"><button type="button" class="btn sm ghost" data-sapx="'+esc(of)+'" aria-expanded="'+!!E.sapx[of]+'">'+(E.sapx[of]? 'Fechar o SAP' : 'Tudo do SAP')+'</button></div>'+
     (E.sapx[of]? detalhe(of, s) : '')+'</td></tr>';
@@ -363,7 +375,7 @@ function leitorHtml(){
 function preHtml(){
   var P=E.pre, pm=maqDoPlano(P.ofs.reduce(function(o,x){ if(x.maq) o[x.of]=x.maq; return o },{}), P.nome), ant=planosDe(pm)[0], c=conferir(P.ofs.map(function(x){ return x.of }), ant);
   return '<div class="panel pp-pre"><b>'+esc(P.nome||'Plano')+': '+P.ofs.length+' OF encontradas'+(pm? ' · '+esc(pm) : '')+'</b>'+
-    (P.ofs.length? '<p class="small muted">Pela ordem do plano: '+P.ofs.slice(0,40).map(function(x){ return '<span class="mono">'+esc(x.of)+'</span>'+(x.maq? ' <small>'+esc(x.maq)+'</small>' : '') }).join(', ')+(P.ofs.length>40? '…' : '')+'</p>' : '<p>Não encontrei números de OF (12xxxxx). Confirme o ficheiro.</p>')+
+    (P.ofs.length? '<p class="small muted">Pela ordem do plano: '+P.ofs.slice(0,40).map(function(x){ return '<span class="mono">'+esc(x.of)+'</span>'+(x.hora? ' <small>'+esc(fmtHora(x.hora))+'</small>' : '')+(x.maq? ' <small>'+esc(x.maq)+'</small>' : '') }).join(', ')+(P.ofs.length>40? '…' : '')+'</p>' : '<p>Não encontrei números de OF (12xxxxx). Confirme o ficheiro.</p>')+
     (ant? painelConf(c, 'Conferência com o plano anterior da '+esc(pm)+' ('+esc(A.fdate((ant.em||'').slice(0,10)))+' '+esc((ant.em||'').slice(11,16))+')') : '<p class="small muted">Primeiro plano'+(pm? ' da '+esc(pm) : '')+': sem conferência.</p>')+
     '<div class="acts"><button class="btn ghost" id="ppCancela">Cancelar</button>'+(P.ofs.length? '<button class="btn primary" id="ppGrava">Importar este plano</button>' : '')+'</div></div>' }
 

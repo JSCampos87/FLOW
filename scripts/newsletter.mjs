@@ -50,10 +50,34 @@ function foto(alvo, png, w, h, perfil, espera) {
 }
 function ff(args) { execFileSync(FF, ['-y', '-loglevel', 'error', ...args], { stdio: 'inherit' }); }
 
-// 1. imagens dos ecrãs do FLOW (perfil com sessão iniciada)
+// 1. imagens dos ecrãs do FLOW: Edge sem janela com o perfil da newsletter, pelo protocolo de depuração (espera mesmo pelos dados)
+async function ecras(lista) {
+  if (!lista.length) return;
+  const PORTA = 9339, pr = spawn(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--remote-debugging-port=' + PORTA, '--user-data-dir=' + PERFIL, '--window-size=1440,900', 'about:blank'], { stdio: 'ignore' });
+  const dorme = ms => new Promise(r => setTimeout(r, ms));
+  try {
+    let alvos = null; for (let k = 0; k < 40 && !alvos; k++) { try { alvos = await (await fetch('http://127.0.0.1:' + PORTA + '/json/list')).json(); } catch (e) { await dorme(250); } }
+    const pg = (alvos || []).find(t => t.type === 'page'); if (!pg) throw new Error('O Edge não abriu (feche as janelas do perfil da newsletter).');
+    const ws = new WebSocket(pg.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error('sem ligação ao Edge')); });
+    let id = 0; const esp = {}; ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && esp[m.id]) { esp[m.id](m); delete esp[m.id]; } };
+    const cmd = (method, params) => new Promise(r => { const i = ++id; esp[i] = r; ws.send(JSON.stringify({ id: i, method, params: params || {} })); });
+    const val = async expr => ((await cmd('Runtime.evaluate', { expression: expr, returnByValue: true })).result || {}).result?.value;
+    await cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cmd('Page.navigate', { url: SITE });
+    let ok = false; for (let k = 0; k < 60 && !ok; k++) { await dorme(500); ok = await val('!!(window.App && App.S && App.S.db && App.S.uid && App.S.booted)'); }
+    if (!ok) throw new Error('Sem sessão no FLOW: corra "node scripts/newsletter.mjs login", entre no FLOW e feche a janela.');
+    await dorme(5000);
+    for (const x of lista) { console.log('Ecrã ' + x.n + ': #' + x.rota); await val('location.hash=' + JSON.stringify('#' + x.rota)); await dorme(4000);
+      /* aba a mostrar (ex.: Gráficos, Indicadores): ecrãs com nomes e dados de saúde mostram-se só pelos indicadores */
+      if (x.aba) { await val('(function(t){var b=[].slice.call(document.querySelectorAll(".tabs [role=tab]")).filter(function(e){return e.textContent.trim()===t})[0]; if(b) b.click(); return !!b})(' + JSON.stringify(x.aba) + ')'); await dorme(3500); }
+      await val('(function(){var s=document.getElementById("nlHide")||document.head.appendChild(document.createElement("style")); s.id="nlHide"; s.textContent="#toast,.toast{display:none!important}"})()');
+      const r = await cmd('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(x.png, Buffer.from(r.result.data, 'base64')); }
+    ws.close();
+  } finally { pr.kill(); }
+}
+await ecras(ed.itens.map((it, i) => ({ n: i + 1, rota: it.rota, aba: it.aba, png: path.join(DIR, 'shot_' + (i + 1) + '.png') })).filter(x => x.rota && !fs.existsSync(x.png)));
 ed.itens.forEach((it, i) => {
   const png = path.join(DIR, 'shot_' + (i + 1) + '.png');
-  if (it.rota && !fs.existsSync(png)) { console.log('Ecrã ' + (i + 1) + ': #' + it.rota); foto(SITE + '#' + it.rota, png, 1440, 900, true, 20000); }
   if (fs.existsSync(png)) { ff(['-i', png, '-vf', 'scale=1168:-2', '-q:v', '4', path.join(DIR, 'img_' + (i + 1) + '.jpg')]); it.img = 'img_' + (i + 1) + '.jpg'; it.shot = png; }
 });
 
@@ -81,7 +105,7 @@ ed.itens.forEach((it, i) => {
   slides.push(pagina(String(i + 1).padStart(2, '0') + '_item', `<img src="${A('logo.png')}" style="position:absolute;left:48px;top:36px;height:30px">
     <div style="position:absolute;left:48px;top:120px;width:410px"><div style="display:flex;align-items:center;gap:14px"><span class="num">${i + 1}</span><span class="tag">${esc(it.setor || '')}</span></div>
     <h2 class="h" style="font-size:52px;line-height:1.02;margin:26px 0 18px">${esc(it.titulo)}</h2><p style="font-size:24px;line-height:1.4;color:#33414b">${esc(curto)}</p></div>
-    ${it.shot ? `<div style="position:absolute;left:490px;top:70px;width:750px;height:560px;border-radius:16px;overflow:hidden;box-shadow:0 18px 50px rgba(20,33,43,.22);border:1px solid #dde3df;background:#fff"><img src="${url(it.shot)}" style="width:100%;display:block"></div>` : ''}
+    ${it.shot ? `<div style="position:absolute;left:480px;top:122px;width:768px;height:480px;border-radius:16px;overflow:hidden;box-shadow:0 18px 50px rgba(20,33,43,.22);border:1px solid #dde3df;background:#fff"><img src="${url(it.shot)}" style="width:100%;display:block"></div>` : ''}
     <div class="bar" style="width:${Math.round((i + 1) / n * 100)}%"></div>`));
 });
 slides.push(pagina('99_fim', `<img src="${A('banner.jpg')}" style="position:absolute;left:0;top:70px;width:1280px">

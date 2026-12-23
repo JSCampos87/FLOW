@@ -129,8 +129,8 @@ function caixa(html){
   o.innerHTML='<div class="lg-box"><img src="assets/logo.png" alt="Hinojosa" class="lg-logo"><h1>FLOW</h1>'+html+'</div>';
   document.body.appendChild(o); return o;
 }
-function errAuth(e){ var c=(e&&e.code)||''; return ({'auth/invalid-credential':'E-mail ou palavra-passe errados.','auth/wrong-password':'E-mail ou palavra-passe errados.','auth/user-not-found':'E-mail ou palavra-passe errados.',
-  'auth/invalid-login-credentials':'E-mail ou palavra-passe errados.','auth/email-already-in-use':'Já existe uma conta com este e-mail. Use “Entrar” ou “Esqueci-me da palavra-passe”.','auth/weak-password':'Palavra-passe fraca: use pelo menos 8 caracteres.',
+function errAuth(e){ var c=(e&&e.code)||''; return ({'auth/invalid-credential':'E-mail ou palavra-passe errados. Se ainda não tem conta no FLOW, use “Criar conta”; se esqueceu a palavra-passe, use “Esqueci-me da palavra-passe”.','auth/wrong-password':'E-mail ou palavra-passe errados. Se ainda não tem conta no FLOW, use “Criar conta”; se esqueceu a palavra-passe, use “Esqueci-me da palavra-passe”.','auth/user-not-found':'E-mail ou palavra-passe errados. Se ainda não tem conta no FLOW, use “Criar conta”; se esqueceu a palavra-passe, use “Esqueci-me da palavra-passe”.',
+  'auth/invalid-login-credentials':'E-mail ou palavra-passe errados. Se ainda não tem conta no FLOW, use “Criar conta”; se esqueceu a palavra-passe, use “Esqueci-me da palavra-passe”.','auth/email-already-in-use':'Já existe uma conta com este e-mail. Use “Entrar” ou “Esqueci-me da palavra-passe”.','auth/weak-password':'Palavra-passe fraca: use pelo menos 8 caracteres.',
   'auth/invalid-email':'E-mail inválido.','auth/too-many-requests':'Demasiadas tentativas. Espere uns minutos e tente de novo.','auth/network-request-failed':'Sem rede. Verifique a ligação.',
   'auth/operation-not-allowed':'O login por e-mail ainda não está ativo no Firebase (ver docs/SEGURANCA.md).'})[c] || ('Não foi possível ('+(c||e.message)+').') }
 function ecraEmail(auth, CFG, modo, msg){

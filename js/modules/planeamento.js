@@ -341,38 +341,37 @@ function relatorio(a, s){ var X=comparar(a, s), d=X.d, LT=window.KPILote, KF=fac
     if(F0){ L0=LT.calcular(F0, Object.assign({}, o, {ano:a-1, per:per.map(function(k){ return (a-1)+k.slice(4) })})); L0.rows.forEach(function(r){ mp0[r.k]=r }) }
     T=L.tot; T0=L0 && L0.tot; sem4='últimas '+L.per.length+' semanas (S'+(+per[0].slice(6))+'–S'+(+per[per.length-1].slice(6))+')';
     var nCli=L.rows.length, nCli0=L0? L0.rows.filter(function(r){ return r.fl>0 && !/^\(sem /.test(r.nome) }).length : null;
-    if(T0 && T0.ent){ var dl=var1(T.lote, T0.lote), de=var1(T.ent, T0.ent), df=var1(T.fl, T0.fl);
-      con.push('Lote médio nas '+sem4+': <b>'+milhar(T.lote)+'</b> folhas, '+(dl>=0? grn(pct(dl)) : red(pct(dl)))+' face às mesmas semanas de '+(a-1)+' ('+milhar(T0.lote)+').');
-      con.push('Entradas: <b>'+T.ent+'</b> ('+(de<=0? grn(pct(de)) : red(pct(de)))+' vs '+T0.ent+' em '+(a-1)+') para '+milhar(T.fl)+' folhas ('+pct(df)+'). Clientes com entradas: <b>'+nCli+'</b>'+(nCli0!=null? ' ('+(nCli-nCli0>0?'+':'')+(nCli-nCli0)+' vs '+(a-1)+')' : '')+'.');
-      con.push(dl<0 && df>=-0.05? 'O volume mantém-se mas o lote baixou: há mais setups para as mesmas folhas.' : dl<0? 'O lote baixou e o volume também: menos folhas repartidas por mais entradas.' : 'O lote subiu: menos setups por folha produzida.');
-      var pior=L.rows.filter(function(r){ var r0=mp0[r.k]; return r0 && r.ent>=3 && r0.ent>=3 && r.lote<r0.lote }).sort(function(p,q){ return (p.lote/mp0[p.k].lote)-(q.lote/mp0[q.k].lote) }).slice(0,3);
-      if(pior.length) con.push('Maiores quedas de lote face a '+(a-1)+': '+pior.map(function(r){ return esc(r.nome)+' ('+milhar(mp0[r.k].lote)+' → '+red(milhar(r.lote))+')' }).join(', ')+'.');
-    } else con.push('Lote médio nas '+sem4+': <b>'+milhar(T.lote)+'</b> folhas em '+T.ent+' entradas, '+nCli+' clientes (sem histórico de '+(a-1)+' para comparar).');
+    /* comparação com o ano anterior só no acumulado do ano: em 4 semanas os ciclos dos clientes podem estar desfasados (ex.: Cerealis entrou toda na S51 em 2025) */
+    var perY=[], perY0=[]; for(var j=1;j<=s;j++){ perY.push(wkId(a, j)); perY0.push(wkId(a-1, j)) }
+    Ly=limpa(LT.calcular(KF, Object.assign({}, o, {per:perY}))); if(F0){ Ly0=limpa(LT.calcular(F0, Object.assign({}, o, {ano:a-1, per:perY0}))); Ly0.rows.forEach(function(r){ my0[r.k]=r }) }
+    var myY={}; Ly.rows.forEach(function(r){ myY[r.k]=r }); var Ty=Ly.tot, Ty0=Ly0 && Ly0.tot;
+    con.push('Nas '+sem4+': <b>'+milhar(T.fl)+'</b> folhas, <b>'+T.ent+'</b> entradas, lote médio <b>'+milhar(T.lote)+'</b>, '+nCli+' clientes.');
+    if(Ty0 && Ty0.ent){ var dl=var1(Ty.lote, Ty0.lote), de=var1(Ty.ent, Ty0.ent), df=var1(Ty.fl, Ty0.fl);
+      con.push('Acumulado do ano (S1–S'+s+') face ao mesmo período de '+(a-1)+': lote médio <b>'+milhar(Ty.lote)+'</b> '+(dl>=0? grn(pct(dl)) : red(pct(dl)))+' ('+milhar(Ty0.lote)+'), entradas <b>'+milhar(Ty.ent)+'</b> '+(de<=0? grn(pct(de)) : red(pct(de)))+' ('+milhar(Ty0.ent)+'), folhas '+pct(df)+', clientes '+Ly.rows.length+' ('+Ly0.rows.length+' em '+(a-1)+').');
+      con.push(dl<0 && df>=-0.05? 'No ano, o volume mantém-se mas o lote baixou: há mais setups para as mesmas folhas.' : dl<0? 'No ano, o lote baixou e o volume também: menos folhas repartidas por mais entradas.' : 'No ano, o lote subiu: menos setups por folha produzida.');
+      var pior=Ly.rows.filter(function(r){ var r0=my0[r.k]; return r0 && r.ent>=10 && r0.ent>=10 && r.lote<r0.lote }).sort(function(p,q){ return (p.lote/my0[p.k].lote)-(q.lote/my0[q.k].lote) }).slice(0,3);
+      if(pior.length) con.push('Maiores quedas de lote no ano face a '+(a-1)+': '+pior.map(function(r){ return esc(r.nome)+' ('+milhar(my0[r.k].lote)+' → '+red(milhar(r.lote))+')' }).join(', ')+'.');
+    } else con.push('Sem histórico de '+(a-1)+' para comparar o acumulado do ano.');
     var baixo=L.rows.filter(function(r){ return r.ent>=4 && r.lote<T.lote*0.5 }).sort(function(p,q){ return q.ent-p.ent }).slice(0,3);
-    if(baixo.length) con.push('Muitas entradas com lote baixo (menos de metade da média): '+baixo.map(function(r){ return esc(r.nome)+' ('+r.ent+' entradas, lote '+milhar(r.lote)+')' }).join(', ')+'.');
+    if(baixo.length) con.push('Muitas entradas com lote baixo nas '+sem4+' (menos de metade da média): '+baixo.map(function(r){ return esc(r.nome)+' ('+r.ent+' entradas, lote '+milhar(r.lote)+')' }).join(', ')+'.');
     var dChip=function(v, v0, inv){ if(!v0) return ''; var x=v/v0-1; return Math.abs(x)<0.005? chip('0%', null) : chip(pct(x), inv? x<0 : x>0) };
-    var cab=['Cliente','Folhas','Entradas','Lote médio'].concat(L0? ['Entradas '+(a-1),'Lote '+(a-1),'Δ lote'] : []), num1=[0,1,1,1].concat(L0? [1,1,1] : []);
-    var lin=function(r){ var r0=mp0[r.k]; return ['<b>'+esc(r.nome)+'</b>', milhar(r.fl), r.ent, milhar(r.lote)].concat(L0? [r0? r0.ent : '–', r0? milhar(r0.lote) : '–', r0? dChip(r.lote, r0.lote) : ''] : []) };
+    var cab=['Cliente','Folhas','Entradas','Lote médio','Lote no ano'].concat(Ly0? ['Lote ano '+(a-1),'Δ lote ano'] : []), num1=[0,1,1,1,1].concat(Ly0? [1,1] : []);
+    var lin=function(r){ var y=myY[r.k], y0=my0[r.k]; return ['<b>'+esc(r.nome)+'</b>', milhar(r.fl), r.ent, milhar(r.lote), y? milhar(y.lote) : '–'].concat(Ly0? [y0? milhar(y0.lote) : '–', y && y0? dChip(y.lote, y0.lote) : ''] : []) };
     var tab=function(tit, nota, l){ return subt(tit, nota)+tabEmail(cab, l.map(lin), num1) };
-    an+=secao('2 · Lote médio e entradas', 'Clientes nas '+sem4, L0? 'Comparado com as mesmas semanas de '+(a-1)+'. Lote médio = folhas físicas ÷ entradas.' : '')+
+    an+=secao('2 · Lote médio e entradas', 'Clientes nas '+sem4, 'Lote médio = folhas físicas ÷ entradas. A comparação com '+(a-1)+' é feita no acumulado do ano: em 4 semanas os ciclos dos clientes podem estar desfasados.')+
       tab('Top 10 por volume', 'Mais folhas produzidas.', L.rows.slice().sort(function(p,q){ return q.fl-p.fl }).slice(0,10))+
       tab('Top 10 por entradas', 'Mais setups.', L.rows.slice().sort(function(p,q){ return q.ent-p.ent || q.fl-p.fl }).slice(0,10))+
       tab('Top 10 lotes médios mais baixos', 'Clientes com 3 ou mais entradas: onde cada setup rende menos folhas.', L.rows.filter(function(r){ return r.ent>=3 }).sort(function(p,q){ return p.lote-q.lote }).slice(0,10));
     var esc2=(cfg().clientes||[]).map(function(n){ return semAc(n).trim() }).filter(Boolean);
     if(esc2.length){ var sel=L.rows.filter(function(r){ var t=semAc(r.nome); return esc2.some(function(n){ return t.indexOf(n)>=0 }) });
       an+=tab('Clientes acompanhados', 'Escolhidos em Planeamento › Destinatários.', sel.sort(function(p,q){ return q.fl-p.fl })) }
-    /* ano acumulado + ciclos dos contratos nas últimas 10 semanas */
-    var perY=[], perY0=[]; for(var j=1;j<=s;j++){ perY.push(wkId(a, j)); perY0.push(wkId(a-1, j)) }
-    Ly=limpa(LT.calcular(KF, Object.assign({}, o, {per:perY}))); if(F0){ Ly0=LT.calcular(F0, Object.assign({}, o, {ano:a-1, per:perY0})); Ly0.rows.forEach(function(r){ my0[r.k]=r }) }
-    var myY={}; Ly.rows.forEach(function(r){ myY[r.k]=r });
+    /* ciclos dos contratos nas últimas 10 semanas */
     var G=grelhaCiclos(a, s, KF, F0), comCt=G.rows.filter(function(r){ return r.cy }).length, foraR=G.rows.filter(function(r){ return r.nFora }).sort(function(p,q){ return q.nFora-p.nFora });
     con.push(foraR.length? red(foraR.reduce(function(t,r){ return t+r.nFora },0)+' entradas fora do ciclo do contrato')+' nas últimas 10 semanas: '+foraR.slice(0,6).map(function(r){ return esc(r.nome)+' ('+r.fora.map(function(i){ return 'S'+G.W[i].sem }).join(', ')+')' }).join(', ')+'.'
       : 'Nas últimas 10 semanas todas as entradas respeitam os ciclos dos contratos ('+comCt+' clientes com ciclo definido).');
-    var Ty=Ly.tot, Ty0=Ly0 && Ly0.tot;
-    if(Ty0 && Ty0.ent) con.push('Acumulado do ano até à semana '+s+': <b>'+milhar(Ty.fl)+'</b> folhas, <b>'+Ty.ent+'</b> entradas, lote médio <b>'+milhar(Ty.lote)+'</b> ('+(Ty.lote>=Ty0.lote? grn(pct(Ty.lote/Ty0.lote-1)) : red(pct(Ty.lote/Ty0.lote-1)))+' vs '+(a-1)+').');
     var CEL='padding:4px 0;text-align:center;font:12px Consolas,Menlo,monospace;border-bottom:1px solid '+COR.ln+';width:30px;';
-    var grade=G.rows.map(function(r){ var y=myY[r.k]||{fl:0, ent:0, lote:null}; return {r:r, y:y} }).sort(function(p,q){ return (q.r.cy? 1:0)-(p.r.cy? 1:0) || q.y.fl-p.y.fl });
-    pAno=secao('3 · Acumulado do ano e ciclos', 'Clientes de '+a+' até à semana '+s, 'Cada quadrado é uma semana com entradas (o número é o nº de entradas). '+red('Vermelho')+' = entrada antes do tempo definido no contrato (ex.: de 2 em 2 semanas e voltou na semana seguinte).', true)+
+    var grade=G.rows.map(function(r){ var y=myY[r.k]||{fl:0, ent:0, lote:null}; return {r:r, y:y} }).sort(function(p,q){ return q.y.fl-p.y.fl }), nGrade=grade.length; grade=grade.slice(0,30);
+    pAno=secao('3 · Acumulado do ano e ciclos', 'Top 30 clientes de '+a+' até à semana '+s, 'Cada quadrado é uma semana com entradas (o número é o nº de entradas). '+red('Vermelho')+' = entrada antes do tempo definido no contrato (ex.: de 2 em 2 semanas e voltou na semana seguinte).', true)+
       tiles([{l:'Folhas no ano', v:milhar(Ty.fl), s:Ty0? 'vs '+milhar(Ty0.fl)+' em '+(a-1)+' '+dChip(Ty.fl, Ty0.fl) : ''},
         {l:'Entradas (setups)', v:milhar(Ty.ent), s:Ty0? 'vs '+milhar(Ty0.ent)+' '+dChip(Ty.ent, Ty0.ent, true) : ''},
         {l:'Lote médio', v:milhar(Ty.lote), s:Ty0? 'vs '+milhar(Ty0.lote)+' '+dChip(Ty.lote, Ty0.lote) : ''},
@@ -385,7 +384,7 @@ function relatorio(a, s){ var X=comparar(a, s), d=X.d, LT=window.KPILote, KF=fac
           r.ent.map(function(n, i){ var f=r.fora.indexOf(i)>=0; return '<td style="'+CEL+'">'+(n? '<span style="display:inline-block;min-width:20px;padding:2px 0;border-radius:3px;'+(f? 'background:'+COR.badBg+';color:'+COR.bad+';font-weight:700' : 'background:'+COR.cel+';color:'+COR.tx)+'">'+n+'</span>' : '')+'</td>' }).join('')+
           '<td style="'+TD+'text-align:right;font-family:Consolas,Menlo,monospace">'+milhar(y.fl)+'</td><td style="'+TD+'text-align:right;font-family:Consolas,Menlo,monospace">'+(y.ent||'')+'</td>'+
           '<td style="'+TD+'text-align:right;font-family:Consolas,Menlo,monospace">'+(y.lote? milhar(y.lote) : '')+'</td><td style="'+TD+'text-align:right">'+(y0 && y.lote? dChip(y.lote, y0.lote) : '')+'</td></tr>' }).join('')+'</table>'+
-      '<div style="font:12px Arial,sans-serif;color:'+COR.mu+'">Ciclos lidos dos Contratos logísticos (Planeamento › Contratos). Clientes sem ciclo aparecem com «–». Só clientes com entradas nas últimas 10 semanas.</div>';
+      '<div style="font:12px Arial,sans-serif;color:'+COR.mu+'">Ciclos lidos dos Contratos logísticos (Planeamento › Contratos). Clientes sem ciclo aparecem com «–». Top 30 clientes por volume no ano com entradas nas últimas 10 semanas'+(nGrade>30? ' (de '+nGrade+')' : '')+'. As conclusões contam todos.</div>';
   }
   /* cabeçalho e indicadores da semana */
   var head='<div style="border-bottom:2px solid '+COR.tx+';padding-bottom:10px;margin-bottom:14px"><div style="font:600 11px Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:'+COR.ac+'">FLOW · Gestão de produção · Impressão</div>'+
@@ -394,7 +393,7 @@ function relatorio(a, s){ var X=comparar(a, s), d=X.d, LT=window.KPILote, KF=fac
   var pE=pl3b? ex3b/pl3b : null;
   var tl=tiles([{l:'Folhas 3B executadas', v:milhar(ex3b), s:pl3b? 'planeado '+milhar(pl3b)+' '+chip(pctTxt(pE), pE>=0.95) : milhar(X.tot.exFl)+' folhas físicas', cor:pl3b && pE<0.9? COR.bad : COR.ac},
     {l:'Entradas (setups)', v:String(X.tot.exEnt||0), s:X.tot.plEnt? 'planeadas '+X.tot.plEnt+' '+chip((X.tot.exEnt-X.tot.plEnt>0?'+':'')+(X.tot.exEnt-X.tot.plEnt), X.tot.exEnt<=X.tot.plEnt) : ''},
-    {l:'Lote médio · 4 sem.', v:T? milhar(T.lote) : '–', s:T0 && T0.lote? 'vs '+milhar(T0.lote)+' em '+(a-1)+' '+chip(pct(T.lote/T0.lote-1), T.lote>=T0.lote) : ''},
+    {l:'Lote médio no ano', v:Ly? milhar(Ly.tot.lote) : '–', s:(T? '4 sem.: '+milhar(T.lote)+' ' : '')+(Ly0 && Ly0.tot.lote? chip(pct(Ly.tot.lote/Ly0.tot.lote-1)+' vs '+(a-1), Ly.tot.lote>=Ly0.tot.lote) : '')},
     {l:'Setups a mais', v:String(X.mais.reduce(function(t,r){ return t+r.dEnt },0)), s:X.mais.length+' clientes · '+X.fora.length+' fora do plano', cor:X.mais.length? COR.bad : COR.ac}]);
   var concl=secao('1 · Conclusões', 'O essencial da semana')+'<div style="background:'+COR.bg+';padding:12px 16px 12px 14px;margin:8px 0 0"><ul style="margin:0;padding-left:18px">'+con.map(function(c){ return '<li style="margin:4px 0;font:14px/1.45 Arial,sans-serif;color:'+COR.tx+'">'+c+'</li>' }).join('')+'</ul></div>';
   var plx=secao('4 · Planeado vs executado', 'Semana '+s+' por máquina e por cliente', 'Programado = planos de impressão importados na Preparação do plano.', true)+

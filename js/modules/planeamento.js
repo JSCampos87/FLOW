@@ -294,7 +294,7 @@ var COR={tx:'#14212b', mu:'#5a6771', ln:'#e3e8e5', ac:'#1f6b4a', bg:'#f4f7f5', z
 var TD='padding:6px 8px;border-bottom:1px solid '+COR.ln+';font:13px Arial,sans-serif;color:'+COR.tx+';', TH='padding:7px 8px;border-bottom:2px solid '+COR.tx+';font:600 11px Arial,sans-serif;text-transform:uppercase;letter-spacing:.04em;color:'+COR.mu+';text-align:left;';
 function tabEmail(cab, linhas, nums){ return '<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;margin:6px 0 20px">'+
   '<tr>'+cab.map(function(c, i){ return '<th style="'+TH+(nums && nums[i]? 'text-align:right;' : '')+'">'+c+'</th>' }).join('')+'</tr>'+
-  linhas.map(function(l, j){ return '<tr'+(j%2? ' style="background:'+COR.zb+'"' : '')+'>'+l.map(function(c, i){ return '<td style="'+TD+(nums && nums[i]? 'text-align:right;font-family:Consolas,Menlo,monospace;' : '')+'">'+(c==null? '' : c)+'</td>' }).join('')+'</tr>' }).join('')+
+  linhas.map(function(l, j){ return '<tr'+(j%2? ' style="background:'+COR.zb+'"' : '')+'>'+l.map(function(c, i){ return '<td style="'+TD+(nums && nums[i]? 'text-align:right;font-family:Consolas,Menlo,monospace;white-space:nowrap;' : '')+'">'+(c==null? '' : c)+'</td>' }).join('')+'</tr>' }).join('')+
   (linhas.length? '' : '<tr><td colspan="'+cab.length+'" style="'+TD+'color:'+COR.mu+'">Sem dados.</td></tr>')+'</table>' }
 /* bom: true verde, false vermelho, null neutro */
 function chip(txt, bom){ return '<span style="display:inline-block;padding:1px 7px;border-radius:10px;font:600 11px Arial,sans-serif;white-space:nowrap;background:'+(bom==null? COR.cel : bom? COR.okBg : COR.badBg)+';color:'+(bom==null? COR.mu : bom? COR.ok : COR.bad)+'">'+txt+'</span>' }
@@ -378,12 +378,12 @@ function relatorio(a, s){ var X=comparar(a, s), d=X.d, LT=window.KPILote, KF=fac
         {l:'Fora do ciclo (10 sem.)', v:String(foraR.reduce(function(t,r){ return t+r.nFora },0)), s:foraR.length+' clientes', cor:foraR.length? COR.bad : COR.ac}])+
       '<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;margin:10px 0 20px"><tr><th style="'+TH+'">Cliente</th><th style="'+TH+'">Ciclo</th>'+
         G.W.map(function(x){ return '<th style="'+TH+'text-align:center;padding:7px 0">S'+x.sem+'</th>' }).join('')+
-        '<th style="'+TH+'text-align:right">Folhas ano</th><th style="'+TH+'text-align:right">Entradas</th><th style="'+TH+'text-align:right">Lote médio</th><th style="'+TH+'text-align:right">vs '+(a-1)+'</th></tr>'+
+        '<th style="'+TH+'text-align:right">Folhas ano</th><th style="'+TH+'text-align:right">Entradas</th><th style="'+TH+'text-align:right">Ent. '+(a-1)+'</th><th style="'+TH+'text-align:right">Lote médio</th><th style="'+TH+'text-align:right">Lote '+(a-1)+'</th></tr>'+
       grade.map(function(g, j){ var r=g.r, y=g.y, y0=my0[r.k];
         return '<tr'+(j%2? ' style="background:'+COR.zb+'"' : '')+'><td style="'+TD+'"><b>'+esc(r.nome)+'</b></td><td style="'+TD+'color:'+COR.mu+';font-size:12px;white-space:nowrap">'+(r.cy? esc(r.cy.txt) : '–')+'</td>'+
           r.ent.map(function(n, i){ var f=r.fora.indexOf(i)>=0; return '<td style="'+CEL+'">'+(n? '<span style="display:inline-block;min-width:20px;padding:2px 0;border-radius:3px;'+(f? 'background:'+COR.badBg+';color:'+COR.bad+';font-weight:700' : 'background:'+COR.cel+';color:'+COR.tx)+'">'+n+'</span>' : '')+'</td>' }).join('')+
-          '<td style="'+TD+'text-align:right;font-family:Consolas,Menlo,monospace">'+milhar(y.fl)+'</td><td style="'+TD+'text-align:right;font-family:Consolas,Menlo,monospace">'+(y.ent||'')+'</td>'+
-          '<td style="'+TD+'text-align:right;font-family:Consolas,Menlo,monospace">'+(y.lote? milhar(y.lote) : '')+'</td><td style="'+TD+'text-align:right">'+(y0 && y.lote? dChip(y.lote, y0.lote) : '')+'</td></tr>' }).join('')+'</table>'+
+          '<td style="'+TD+'text-align:right;font-family:Consolas,Menlo,monospace;white-space:nowrap">'+milhar(y.fl)+'</td><td style="'+TD+'text-align:right;font-family:Consolas,Menlo,monospace;white-space:nowrap">'+(y.ent||'')+'</td><td style="'+TD+'text-align:right;white-space:nowrap">'+(y0? '<span style="font-family:Consolas,Menlo,monospace;color:'+COR.mu+'">'+y0.ent+'</span> '+dChip(y.ent, y0.ent, true) : '')+'</td>'+
+          '<td style="'+TD+'text-align:right;font-family:Consolas,Menlo,monospace;white-space:nowrap">'+(y.lote? milhar(y.lote) : '')+'</td><td style="'+TD+'text-align:right;white-space:nowrap">'+(y0 && y.lote? '<span style="font-family:Consolas,Menlo,monospace;color:'+COR.mu+'">'+milhar(y0.lote)+'</span> '+dChip(y.lote, y0.lote) : '')+'</td></tr>' }).join('')+'</table>'+
       '<div style="font:12px Arial,sans-serif;color:'+COR.mu+'">Ciclos lidos dos Contratos logísticos (Planeamento › Contratos). Clientes sem ciclo aparecem com «–». Top 30 clientes por volume no ano com entradas nas últimas 10 semanas'+(nGrade>30? ' (de '+nGrade+')' : '')+'. As conclusões contam todos.</div>';
   }
   /* cabeçalho e indicadores da semana */

@@ -1,4 +1,4 @@
-/* Indicadores › Consumo de chapas (#kpi-chapas, pedido do João, 22/12/2026).
+/* Oficina Técnica › Consumo de chapas (#kpi-chapas, pedido do João, 22/12/2026).
    A lista técnica de cada OF traz as chapas previstas, mas a pré-impressão decide o que faz de facto: converter para heptacromia
    (7 cores), seguir em pantones… conforme a máquina. O consumo real de chapas fica registado no Fiori «Pré-impressão»
    (ZSO_SHOPFLOOR-preimp, centro CTP › Componentes da operação 0010).
@@ -9,7 +9,7 @@
    Só contam as OF já começadas na CTP (antes disso o consumo é só a reserva = lista técnica). */
 (function(){
 var A=window.App, K=window.KPICore; if(!A) return;
-var S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, C='var(--c-ind)', COL='chapas';
+var S=A.S, $=A.$, esc=A.esc, fmt=A.fmt, C='var(--c-ofi)', COL='chapas';
 var EST={'02':'Em curso','03':'Parada','04':'Aguarda consumos','09':'Finalizada'};
 var L={ano:new Date().getFullYear(), col:'sem', ult:13, maq:[], cmp:true};
 var M={}, A_LER={};   /* meses lidos: M['2026-12']={ofs} */
@@ -45,7 +45,7 @@ function delta(a, b, inv){ if(b==null || !isFinite(b) || !b || a==null) return '
 
 /* ---------- ecrã ---------- */
 function html(){
-  var head=A.head({c:C, mod:'Indicadores · Pré-impressão', title:'Consumo de chapas', p:'Chapas consumidas de facto por máquina, registadas na CTP do Fiori (Pré-impressão), comparadas com a lista técnica e com o mesmo período do ano anterior. A lista técnica prevê as chapas, mas a pré-impressão pode converter para heptacromia ou seguir em pantones conforme a máquina.',
+  var head=A.head({c:C, mod:'Oficina Técnica', title:'Consumo de chapas', p:'Chapas consumidas de facto por máquina, registadas na CTP do Fiori (Pré-impressão), comparadas com a lista técnica e com o mesmo período do ano anterior. A lista técnica prevê as chapas, mas a pré-impressão pode converter para heptacromia ou seguir em pantones conforme a máquina.',
     acts:'<button class="btn" id="kcCsv">Exportar CSV</button>'});
   if(!S.db) return head+'<div class="panel empty">Sem ligação à base de dados.</div>';
   var F=lerAno(L.ano), F0=L.cmp? lerAno(L.ano-1) : [];

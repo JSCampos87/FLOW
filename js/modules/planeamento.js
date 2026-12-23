@@ -472,7 +472,7 @@ function html(){
   if(E.sem>nSem(E.ano)) E.sem=nSem(E.ano);
   var aba=A.tab('pl','sem'), ed=podeEditar();
   var head=A.head({c:C, mod:MOD, title:'Planeamento da impressão', p:'Encha a semana de cada máquina com os blocos dos clientes, conforme o orçamentado e os contratos logísticos. Feche o planeamento; na segunda-feira seguinte o FLOW compara com o programado e o executado no SAP e envia o relatório.',
-    acts:'<a class="btn ghost" href="#kpi-lote">Lote médio e entradas</a><button class="btn" id="plCont">Contratos</button><button class="btn" id="plCat">Blocos</button>'+(ed? '<button class="btn" id="plDest">Destinatários</button><button class="btn" id="plImp">Importar Excel</button>' : '')});
+    acts:'<a class="btn ghost" href="#kpi-lote">Lote médio e entradas</a><button class="btn" id="plPrevT">Relatório semanal</button><button class="btn" id="plCont">Contratos</button><button class="btn" id="plCat">Blocos</button>'+(ed? '<button class="btn" id="plDest">Destinatários</button><button class="btn" id="plImp">Importar Excel</button>' : '')});
   if(!S.db) return head+'<div class="panel empty">Sem ligação à base de dados.</div>';
   return head+A.tabs('pl', [['sem','Semana'], ['ano','Ano'], ['cmp','Planeado vs executado']], aba)+(aba==='ano'? abaAno() : aba==='cmp'? abaCmp() : abaSemana()) }
 function bind(r){
@@ -489,7 +489,7 @@ function bind(r){
   if($('plReabre')) $('plReabre').onclick=async function(){ var d=docSem(E.ano, E.sem); if(!d) return; try{ await gravar(d.id, {estado:'aberto', reaberto:{em:A.nowIso(), por:quem(), fechadoAntes:d.fechado||null}}); A.toast('Semana reaberta.') }catch(e){ A.toast('Não foi possível reabrir.') } };
   if($('plCopia')) $('plCopia').onclick=function(){ var p=anterior(E.ano, E.sem), d=A.get(COL, wkId(p.ano, p.sem)); if(!d) return;
     mudarSemana(function(x){ x.blocos=(d.blocos||[]).map(function(b){ return Object.assign({}, b, {id:novoId()}) }); x.maqs=Object.assign({}, d.maqs||{}) }) };
-  if($('plPrev')) $('plPrev').onclick=previa;
+  if($('plPrev')) $('plPrev').onclick=previa; if($('plPrevT')) $('plPrevT').onclick=previa;
   if($('plEnv')) $('plEnv').onclick=async function(){ var b=this; b.disabled=true; b.textContent='A enviar…'; try{ var n=await enviar(E.ano, E.sem, false); A.toast('Relatório enviado a '+n+' pessoas.'); re() }catch(e){ A.toast(e.message||'Não foi possível enviar.'); b.disabled=false; b.textContent='Enviar o relatório agora' } };
   r.querySelectorAll('[data-plal]').forEach(function(s){ s.onchange=function(){ ligarAlias(s.dataset.plal, s.value) } });
   var q=$('plQ'); if(q) q.oninput=function(){ E.q=q.value; clearTimeout(q._t); q._t=setTimeout(function(){ re(); var n=$('plQ'); if(n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length) } }, 200) };
